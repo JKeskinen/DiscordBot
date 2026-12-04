@@ -56,8 +56,8 @@ DARKEN_SECONDS = 1.0
 TEMPLATE_TEXT_TOP = 520         # omassa pohjakuvassa tekstit alkavat tästä (logolle jää tilaa ylös)
 ZOOM = 0.08                # taustakuvan hidas zoomaus videon aikana (8 %)
 BLUR_START = 1.2           # s tummennuksen alusta: sumennus alkaa, kun tekstit tulevat
-BLUR_MAX = 0.75            # sumennuksen voimakkuus lopussa (0–1); 1 = täysin sumea
-BLUR_RADIUS = 18           # sumean version säde (videopikseleinä)
+BLUR_MAX = 1.0             # sumennuksen osuus lopussa (0–1) BLUR_RADIUS-säteestä
+BLUR_RADIUS = 9            # sumennuksen säde lopussa (videopikseleinä)
 WEEKDAYS = ["ma", "ti", "ke", "to", "pe", "la", "su"]
 
 # Fontit haetaan järjestyksessä; ensimmäinen löytyvä käytetään.
@@ -540,16 +540,15 @@ def _smooth(t: float) -> float:
 
 
 def _soften(img: Image.Image, k: float) -> Image.Image:
-    """Sumentaa taustaa määrällä k (0–1).
+    """Sumentaa taustaa: k (0–1) kertoo säteen osuuden BLUR_RADIUS-maksimista.
 
-    Sumea versio lasketaan pienennettynä (nopea) ja sekoitetaan terävään liukuvasti,
-    joten sumennus voimistuu tasaisesti ilman säteen kokonaislukuhyppyjä.
+    Aito Gaussin sumennus liukulukusäteellä, joten se voimistuu tasaisesti ruudusta toiseen.
+    (Terävän ja sumean kuvan sekoitus näyttäisi usvalta eikä sumennukselta.)
     """
-    if k <= 0.01:
+    radius = BLUR_RADIUS * k
+    if radius < 0.3:
         return img
-    small = img.convert("RGB").resize((WIDTH // 4, HEIGHT // 4), Image.Resampling.BILINEAR)
-    blurred = small.filter(ImageFilter.GaussianBlur(BLUR_RADIUS / 4)).resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR)
-    return Image.blend(img.convert("RGB"), blurred, k)
+    return img.filter(ImageFilter.GaussianBlur(radius))
 
 
 def _fade(im: Image.Image, k: float) -> Image.Image:
