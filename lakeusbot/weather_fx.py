@@ -101,10 +101,16 @@ class WeatherEffect:
         k = 0.82 + 0.18 * math.sin(t * 1.3)
         return glow.point(lambda a: int(a * k)) if k < 1 else glow
 
-    def layer(self, t: float) -> Image.Image:
-        """Efektikerros hetkellä t (sekunteina), RGBA videon koossa."""
+    def layer(self, t: float, sun_at: tuple[float, float] | None = None) -> Image.Image:
+        """Efektikerros hetkellä t (sekunteina), RGBA videon koossa.
+
+        sun_at: auringon paikka kuvassa (videon pikseleinä). Silloin hehku ja valonsäteet
+        lähtevät kuvan omasta auringosta; muuten hehku tulee oikeasta yläkulmasta.
+        """
         img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        if self.sun:
+        if self.sun and sun_at is not None:
+            img = Image.alpha_composite(img, _sunbeams(t, sun_at[0] / SCALE, sun_at[1] / SCALE))
+        elif self.sun:
             glow = Image.new("RGBA", (W, H), SUN_COLOR + (0,))
             glow.putalpha(self._sun(t))
             img = Image.alpha_composite(img, glow)
@@ -142,3 +148,42 @@ def _sun_glow() -> Image.Image:
             if dist < 1:
                 px[x, y] = int(SUN_ALPHA * (1 - dist) ** 2.2)
     return glow.filter(ImageFilter.GaussianBlur(4))
+
+
+@lru_cache(maxsize=1)
+def _beam_sources() -> tuple[Image.Image, Image.Image]:
+    """Keskitetty hehku ja valonsäteet kaksinkertaiselle pohjalle (L-kuvat, 1/4-koossa)."""
+    rnd = random.Random(11)
+    cx, cy = W, H                                     # keskipiste 2W×2H-kuvassa
+    glow = Image.new("L", (W * 2, H * 2), 0)
+    d = ImageDraw.Draw(glow)
+    for r, a in ((W * 0.9, 40), (W * 0.5, 70), (W * 0.25, 120), (W * 0.08, 230)):
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=a)
+    glow = glow.filter(ImageFilter.GaussianBlur(W * 0.08))
+    rays = Image.new("L", (W * 2, H * 2), 0)
+    d = ImageDraw.Draw(rays)
+    length = H * 1.4
+    for _ in range(26):
+        ang = rnd.uniform(0, math.tau)
+        spread = math.radians(rnd.uniform(0.8, 2.6))
+        a = rnd.randint(12, 32)
+        d.polygon([(cx, cy),
+                   (cx + length * math.cos(ang - spread), cy + length * math.sin(ang - spread)),
+                   (cx + length * math.cos(ang + spread), cy + length * math.sin(ang + spread))], fill=a)
+    # Säteet hiipuvat etäisyyden mukana
+    falloff = Image.radial_gradient("L").resize((W * 2, H * 2)).point(lambda v: int(max(0, 255 - v * 1.6)))
+    rays = ImageChops.multiply(rays.filter(ImageFilter.GaussianBlur(2.5)), falloff)
+    return glow, rays
+
+
+def _sunbeams(t: float, x: float, y: float) -> Image.Image:
+    """Auringon hehku ja hitaasti kääntyvät, väreilevät valonsäteet pisteestä (x, y) (1/4-koossa)."""
+    glow, rays = _beam_sources()
+    rays = rays.rotate(math.sin(t * 0.35) * 4, resample=Image.Resampling.BILINEAR, center=(W, H))
+    k = 0.75 + 0.25 * math.sin(t * 1.1)
+    mask = ImageChops.add(glow, rays.point(lambda v: int(v * k)))
+    left, top = int(W - x), int(H - y)
+    mask = mask.crop((left, top, left + W, top + H))
+    out = Image.new("RGBA", (W, H), SUN_COLOR + (0,))
+    out.putalpha(mask.point(lambda v: v * SUN_ALPHA // 150))
+    return out

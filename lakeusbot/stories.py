@@ -81,6 +81,7 @@ class Brand:
     photos: tuple[str, ...] = ()     # taustakuvat radalta (tiedostot); tyhjä = tumma pohja
     template: str = ""               # oma pohjakuva 1080×1920 (logo mukana), käytetään sellaisenaan
     video: str = ""                  # taustavideo kelitervehdykseen (esim. MP4 radalta), tyhjä = kuva
+    sun_point: tuple[float, float] | None = None  # auringon paikka taustakuvassa (0–1, 0–1), valonsäteille
 
     @classmethod
     def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "", template: str = "",
@@ -492,6 +493,16 @@ def _video_frames(path: str, count: int, fps: int):
         proc.wait()
 
 
+def _photo_point(path: str, rel: tuple[float, float]) -> tuple[float, float]:
+    """Kohta alkuperäisessä kuvassa (0–1) -> kohta tarinan kokoon rajatussa kuvassa (pikseleinä)."""
+    from PIL import ImageOps
+
+    w0, h0 = ImageOps.exif_transpose(Image.open(path)).size
+    scale = max(WIDTH / w0, HEIGHT / h0)
+    sw, sh = w0 * scale, h0 * scale
+    return rel[0] * sw - (sw - WIDTH) * 0.5, rel[1] * sh - (sh - HEIGHT) * 0.45
+
+
 def _media(brand: Brand, total: int, fps: int):
     """Taustan ruudut: video, hitaasti zoomautuva kuva tai None (tumma pohja)."""
     if brand.template:
@@ -523,8 +534,14 @@ def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps
     plain = _background(brand) if media is None else None
     base, layers = _greeting_layers(brand, g)
     fx = WeatherEffect(g.sky) if g.sky else None
+    photo = _pick_photo(brand) if media is not None and not brand.video else None
+    sun = _photo_point(photo, brand.sun_point) if photo and brand.sun_point else None
     for n in range(total):
         t = n / fps
+        sun_at = None
+        if sun is not None:                                   # seuraa zoomausta
+            f = 1 + ZOOM * n / max(total - 1, 1)
+            sun_at = (WIDTH / 2 + (sun[0] - WIDTH / 2) * f, HEIGHT / 2 + (sun[1] - HEIGHT / 2) * f)
         if media is not None:
             src = next(media, None)
             if src is None:                                   # video loppui kesken
@@ -536,7 +553,7 @@ def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps
             frame = plain.copy()
         frame = frame.convert("RGBA")
         if fx is not None:
-            frame = Image.alpha_composite(frame, fx.layer(t))
+            frame = Image.alpha_composite(frame, fx.layer(t, sun_at))
         logo_k = _ease((t - intro - 0.6) / 0.8) if intro else 1.0
         if logo_k > 0:
             frame.alpha_composite(_fade(base, logo_k))
