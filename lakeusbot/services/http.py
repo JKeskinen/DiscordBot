@@ -1,0 +1,51 @@
+"""Yhteinen HTTP-asiakas kaikille verkkohauille.
+
+Kaikki haut kulkevat tämän luokan kautta, jotta:
+- samaan palveluun tehdään korkeintaan muutama pyyntö kerrallaan (kohteliaisuus),
+- epäonnistunut haku yritetään uudelleen pari kertaa,
+- botti ei jäädy hakujen ajaksi (asynkroninen aiohttp).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+
+import aiohttp
+
+log = logging.getLogger(__name__)
+
+USER_AGENT = "Mozilla/5.0 (compatible; LakeusBotti/2.0; +https://github.com/JKeskinen/DiscordBot)"
+
+
+class FetchError(Exception):
+    """Haku epäonnistui kaikista yrityksistä huolimatta."""
+
+
+class HttpClient:
+    def __init__(self, session: aiohttp.ClientSession, concurrency: int = 3, retries: int = 3):
+        self._session = session
+        self._sem = asyncio.Semaphore(concurrency)
+        self._retries = retries
+
+    async def get_text(self, url: str, *, headers: dict[str, str] | None = None, timeout: float = 30) -> str:
+        """Hakee sivun tekstinä. Heittää `FetchError`-poikkeuksen, jos haku ei onnistu."""
+        all_headers = {"User-Agent": USER_AGENT, **(headers or {})}
+        last_error: Exception | None = None
+        async with self._sem:
+            for attempt in range(1, self._retries + 1):
+                try:
+                    async with self._session.get(
+                        url, headers=all_headers, timeout=aiohttp.ClientTimeout(total=timeout)
+                    ) as resp:
+                        if resp.status == 404:
+                            raise FetchError(f"404: {url}")
+                        resp.raise_for_status()
+                        return await resp.text(errors="replace")
+                except FetchError:
+                    raise
+                except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+                    last_error = exc
+                    if attempt < self._retries:
+                        log.warning("Haku epäonnistui (%s/%s): %s – %s", attempt, self._retries, url, exc)
+                        await asyncio.sleep(2 * attempt)
+        raise FetchError(f"{url}: {last_error}")

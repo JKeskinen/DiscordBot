@@ -1,0 +1,147 @@
+# LakeusBotti
+
+Discord-botti frisbeegolfaajille. Botti seuraa Metrixin ja PDGA:n tietoja ja
+kertoo Discordissa:
+
+- tulevat kisat (PDGA koko Suomesta, viikko- ja parikisat lähimaakunnista)
+- ilmoittautumisten avautumiset ja kisat, joissa paikat ovat vähissä
+- viikkareiden palkintosijat ja seuran pelaajien menestyksen
+- pelaajien PDGA- ja Metrix-tiedot
+- PDGA:n hyväksymien kiekkojen tiedot ja uudet kiekot
+
+Kaikki tiedot haetaan taustalla SQLite-tietokantaan, joten komennot vastaavat
+heti eivätkä odota Metrixiä.
+
+## Komennot
+
+Komennot ovat Discordin slash-komentoja: kirjoita `/`, niin Discord näyttää
+komennot ja niiden valinnat.
+
+| Komento | Mitä tekee |
+|---|---|
+| `/kisat` | Tulevat kisat. Valinnat: tyyppi, päivien määrä, maakunta, näytä vain itselle |
+| `/tanaan` | Tämän päivän kisat |
+| `/viikkarit` | Tämän viikon viikko- ja parikisat (oletus oma maakunta) |
+| `/haku` | Hae kisaa nimellä, radalla tai paikkakunnalla (ehdottaa kirjoittaessa) |
+| `/luokka` | Kisat, joissa on tietty luokka (`MA3`) tai luokka ratingillesi (`896`) |
+| `/ilmot` | Auki olevat ja seuraavan viikon aikana avautuvat ilmoittautumiset |
+| `/paikat` | Kisat, joissa paikkoja on vähän jäljellä |
+| `/tulokset` | Viikkareiden palkintosijat tältä viikolta tai yhden kisan tulokset |
+| `/seura tilasto` · `/seura jasenet` | Seuran pelaajien palkintosijat ja seuratut pelaajat |
+| `/pdga profiili` · `/pdga linkita` · `/pdga poista` | PDGA-profiili ja oman numeron tallennus |
+| `/metrix profiili` · `/metrix linkita` · `/metrix poista` | Metrix-rating ja oman numeron tallennus |
+| `/kiekko` | PDGA-hyväksytyn kiekon tiedot, kuva ja lentonumerot |
+| `/ohje` · `/tila` | Komentolista ja botin tila |
+
+Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta* -oikeus):
+
+| Komento | Mitä tekee |
+|---|---|
+| `/asetukset kanava` | Valitse kanava kullekin ilmoitustyypille |
+| `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti |
+| `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
+| `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
+
+## Automaattiset ilmoitukset
+
+| Ilmoitus | Kanava (`/asetukset kanava`) | Milloin |
+|---|---|---|
+| Uudet PDGA-kisat koko Suomesta | PDGA-kisat | kisalistan päivityksessä (3 h välein) |
+| Uudet viikko- ja parikisat omasta maakunnasta | Viikko- ja parikisat | samoin |
+| Ilmoittautuminen alkaa huomenna / alkoi | PDGA-kisat tai Viikko- ja parikisat | kisasivujen päivityksessä (30 min välein) |
+| Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | samoin |
+| Viikkarin palkintosijat ja seuran pelaajien podiumit | Tulokset ja seuramenestys | tunnin välein pelattujen kisojen jälkeen |
+| Uudet PDGA-hyväksytyt kiekot | Uudet kiekot | kerran vuorokaudessa |
+
+Ensimmäisellä käynnistyksellä botti tallentaa kaikki löydetyt kisat ja kiekot
+hiljaa, ettei kanavalle tule satoja ilmoituksia kerralla.
+
+## Asennus omalle koneelle (kokeilu)
+
+Tarvitaan Python 3.11 tai uudempi.
+
+```bash
+git clone https://github.com/JKeskinen/DiscordBot.git
+cd DiscordBot
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+cp .env.example .env               # Windows: copy .env.example .env
+```
+
+Täytä `.env`-tiedostoon vähintään `DISCORD_TOKEN` ja `DISCORD_GUILD_ID`.
+Selitykset kaikille asetuksille ovat `.env.example`-tiedostossa.
+
+```bash
+python -m pytest                       # testit (eivät tarvitse verkkoa)
+python -m lakeusbot --scrape-only      # hakee tiedot tietokantaan ilman Discordia
+python -m lakeusbot                    # käynnistää botin
+```
+
+### Botin luominen Discordiin
+
+1. Avaa <https://discord.com/developers/applications> ja luo uusi sovellus.
+2. Välilehti **Bot** → **Reset Token** → kopioi token `.env`-tiedoston kohtaan `DISCORD_TOKEN`.
+   Botti ei tarvitse yhtään "Privileged Gateway Intents" -oikeutta.
+3. Välilehti **OAuth2 → URL Generator**: valitse scopet `bot` ja `applications.commands`
+   ja oikeudet *Send Messages*, *Embed Links* ja *View Channels*. Avaa saatu linkki ja
+   lisää botti palvelimelle.
+4. Aja botti ja aseta ilmoituskanavat Discordissa komennolla `/asetukset kanava`.
+
+### Vanhan botin tietojen siirto
+
+Vanhan botin `data/discordbot.db`-tiedostosta voi siirtää pelaajien
+PDGA/Metrix-linkitykset ja lentonumerot:
+
+```bash
+python scripts/migrate_old_db.py polku/vanhaan/discordbot.db
+```
+
+## Asennus palvelimelle (Debian / Proxmox LXC)
+
+```bash
+apt install -y python3 python3-venv git
+useradd --system --create-home --home-dir /opt/lakeusbot lakeusbot
+sudo -u lakeusbot git clone https://github.com/JKeskinen/DiscordBot.git /opt/lakeusbot/app
+cd /opt/lakeusbot/app
+sudo -u lakeusbot python3 -m venv .venv
+sudo -u lakeusbot .venv/bin/pip install -r requirements.txt
+sudo -u lakeusbot cp .env.example .env && sudo -u lakeusbot nano .env
+```
+
+Ota palvelu käyttöön (palvelutiedosto olettaa yllä käytetyn kansion `/opt/lakeusbot/app`):
+
+```bash
+cp lakeusbot.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now lakeusbot
+journalctl -u lakeusbot -f          # lokit
+```
+
+Päivitys uuteen versioon:
+
+```bash
+cd /opt/lakeusbot/app && sudo -u lakeusbot git pull
+sudo -u lakeusbot .venv/bin/pip install -r requirements.txt
+systemctl restart lakeusbot
+```
+
+Tietokanta on tiedostossa `data/lakeusbot.sqlite3`. Varmuuskopioi se, jos haluat
+säilyttää linkitykset, seuran jäsenlistan, tulokset ja lentonumerot.
+Lokit ovat kansiossa `data/logs/`.
+
+## Rajoitukset
+
+- **PDGA:n pelaajasivut** ovat Cloudflare-suojauksen takana. Jos sivu ei aukea botille,
+  `/pdga profiili` näyttää linkin profiiliin ilman ratingia.
+- **Metrixin pelaajasivut** vaativat kirjautumisen. Ilman `METRIX_COOKIE`-asetusta
+  `/metrix profiili` näyttää vain linkin, eikä seuran pelaajia tunnisteta automaattisesti
+  (jäsenet voi lisätä käsin komennolla `/seura lisaa`).
+- **Tjing-kisojen** paikkatilannetta ei haeta. Kisan tiedoissa näytetään linkki Tjingiin.
+- **Tasoitustulokset (HC)** näytetään, kun Metrix julkaisee ne tulosrajapinnassa.
+- **Lentonumerot** eivät tule PDGA:lta, vaan ne tallennetaan itse (`/lentonumerot`).
+
+## Lisää tietoa
+
+- [docs/ARKKITEHTUURI.md](docs/ARKKITEHTUURI.md) – miten botti on rakennettu
+- [docs/MUOKKAUSOHJE.md](docs/MUOKKAUSOHJE.md) – näin lisäät komennon, asetuksen tai ilmoituksen

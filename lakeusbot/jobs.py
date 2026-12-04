@@ -1,0 +1,284 @@
+"""Ajastetut taustatehtävät ja automaattiset ilmoitukset.
+
+| Tehtävä              | Väli (oletus) | Mitä tekee                                                   |
+|----------------------|---------------|--------------------------------------------------------------|
+| refresh_competitions | 3 h           | hakee kisalistat, ilmoittaa uudet kisat                      |
+| refresh_details      | 30 min        | hakee kisasivuja: ilmoittautumisajat, paikat, luokat;        |
+|                      |               | ilmoittaa avautuvat ilmoittautumiset ja vähissä olevat paikat|
+| refresh_results      | 1 h           | hakee pelattujen viikkareiden tulokset, ilmoittaa ne ja      |
+|                      |               | seuran pelaajien palkintosijat                               |
+| refresh_discs        | 24 h          | hakee PDGA:n kiekkolistan, ilmoittaa uudet kiekot            |
+
+Ensimmäisellä käynnistyksellä (tyhjä tietokanta) kaikki tallennetaan hiljaa,
+ettei kanavalle tule satoja vanhoja ilmoituksia.
+
+Jokainen tehtävä on myös kutsuttavissa käsin (esim. `/paivita`).
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import timedelta
+from typing import TYPE_CHECKING
+
+from discord.ext import commands, tasks
+
+from . import formatting as fmt
+from .dates import fmt_date
+from .models import Kind
+from .services import metrix_lists, pdga_discs
+from .services.http import FetchError
+from .services.metrix_competition import parse_competition_page
+from .services.metrix_results import fetch_results
+from .services.players import fetch_metrix_player
+
+if TYPE_CHECKING:
+    from .bot import LakeusBot
+    from .db import CompRow
+
+log = logging.getLogger(__name__)
+
+DETAILS_HORIZON_DAYS = 120       # kuinka pitkälle eteenpäin kisasivuja tarkistetaan
+DETAILS_RECHECK_S = 6 * 3600     # kisasivun tiedot päivitetään 6 tunnin välein
+DETAILS_PER_RUN = 25             # montako kisasivua yhdellä kierroksella
+REG_SOON_WINDOW_S = 24 * 3600    # "ilmoittautuminen alkaa huomenna" -muistutus
+SPOTS_LEVELS = (50, 25, 10, 5)   # paikkahälytysten rajat (% paikoista jäljellä)
+
+
+def spots_level(remaining: int, max_players: int) -> int | None:
+    """Pienin raja, jonka alle paikkamäärä on pudonnut. Esim. 8/100 jäljellä -> 10."""
+    if max_players <= 0 or remaining <= 0:
+        return None
+    pct = 100 * remaining / max_players
+    hit = [lvl for lvl in SPOTS_LEVELS if pct <= lvl]
+    return min(hit) if hit else None
+
+
+class Jobs(commands.Cog):
+    def __init__(self, bot: "LakeusBot"):
+        self.bot = bot
+        self.db = bot.db
+        cfg = bot.config
+        self.refresh_competitions.change_interval(minutes=cfg.scrape_interval_min)
+        self.refresh_details.change_interval(minutes=cfg.details_interval_min)
+        self.refresh_results.change_interval(minutes=cfg.results_interval_min)
+        self.refresh_discs.change_interval(minutes=cfg.discs_interval_min)
+        self._lists_lock = asyncio.Lock()
+
+    async def cog_load(self) -> None:
+        for loop in (self.refresh_competitions, self.refresh_details, self.refresh_results, self.refresh_discs):
+            loop.start()
+
+    async def cog_unload(self) -> None:
+        for loop in (self.refresh_competitions, self.refresh_details, self.refresh_results, self.refresh_discs):
+            loop.cancel()
+
+    # ------------------------------------------------------------------ #
+    # 1. Kisalistat ja uudet kisat
+    # ------------------------------------------------------------------ #
+    async def update_competitions(self) -> tuple[int, int]:
+        """Hakee kaikki kisalistat. Palauttaa (kisoja yhteensä, uusia)."""
+        cfg = self.bot.config
+        async with self._lists_lock:
+            now = self.bot.now()
+            sources = metrix_lists.build_sources(
+                cfg.country, cfg.watched_regions, cfg.pdga_lookahead_days, cfg.area_lookahead_days, cfg.finland_lookahead_days
+            )
+            report = await metrix_lists.fetch_all(self.bot.http_client, sources, now.date(), cfg.timezone)
+            if not report.competitions:
+                log.warning("Metrix ei palauttanut kisoja (epäonnistuneet lähteet: %s)", report.failed_sources)
+                return 0, 0
+            first_run = await self.db.count_competitions() == 0
+            silent = first_run and not cfg.announce_on_first_run
+            new_ids = await self.db.upsert_competitions(report.competitions, now, mark_announced=silent)
+            if not silent:
+                await self.announce_new_competitions()
+            log.info("Kisalistat päivitetty: %d kisaa, %d uutta", len(report.competitions), len(new_ids))
+            return len(report.competitions), len(new_ids)
+
+    async def announce_new_competitions(self) -> None:
+        """Ilmoittaa uudet PDGA-kisat (koko Suomi) ja oman maakunnan viikko- ja parikisat."""
+        now = self.bot.now()
+        rows = await self.db.unannounced()
+        pdga = [r for r in rows if r.kind is Kind.PDGA and r.start_at and r.start_at > now]
+        weekly = [
+            r for r in rows
+            if r.kind in (Kind.VIIKKOKISA, Kind.PARIKISA) and r.region == self.bot.config.home_region
+            and r.start_at and r.start_at > now
+        ]
+        if pdga and await self.bot.send_to("pdga", embeds=fmt.new_competitions_embeds(pdga)):
+            await self.db.mark([r.id for r in pdga], "announced")
+        if weekly and await self.bot.send_to("weekly", embeds=fmt.new_competitions_embeds(weekly)):
+            await self.db.mark([r.id for r in weekly], "announced")
+        # Muut (menneet, muiden maakuntien viikkarit) merkitään hiljaa käsitellyiksi.
+        posted = {r.id for r in pdga + weekly}
+        rest = [r.id for r in rows if r.id not in posted]
+        if rest:
+            await self.db.mark(rest, "announced")
+
+    @tasks.loop(minutes=180)
+    async def refresh_competitions(self) -> None:
+        try:
+            await self.update_competitions()
+        except Exception:
+            log.exception("Kisalistojen päivitys epäonnistui")
+
+    # ------------------------------------------------------------------ #
+    # 2. Kisasivut: ilmoittautumiset ja paikat
+    # ------------------------------------------------------------------ #
+    async def update_details(self, limit: int = DETAILS_PER_RUN) -> int:
+        """Hakee kisasivuja ja tallentaa ilmoittautumis- ja paikkatiedot. Palauttaa haettujen määrän."""
+        now = self.bot.now()
+        todo = await self.db.needs_details(
+            now, now + timedelta(days=DETAILS_HORIZON_DAYS), DETAILS_RECHECK_S, limit, self.bot.config.watched_regions
+        )
+        done = 0
+        for row in todo:
+            try:
+                page = parse_competition_page(await self.bot.http_client.get_text(row.url), self.bot.config.timezone)
+            except FetchError as exc:
+                log.warning("Kisasivun %s haku epäonnistui: %s", row.id, exc)
+                continue
+            await self.db.save_details(row.id, page.details, page.classes, now)
+            done += 1
+            await asyncio.sleep(1)  # kohtelias tahti Metrixille
+        return done
+
+    async def announce_registrations(self) -> None:
+        """Muistutus päivää ennen ilmoittautumisen alkua ja ilmoitus sen auetessa."""
+        now = self.bot.now()
+        soon, opened = await self.db.due_registration_notices(now, REG_SOON_WINDOW_S)
+        for rows, text, column in (
+            (soon, "⏰ Ilmoittautuminen alkaa {when}", "reg_soon_notified"),
+            (opened, "✅ Ilmoittautuminen on auki!", "reg_open_notified"),
+        ):
+            for row in rows:
+                if not self._is_followed(row):
+                    await self.db.mark([row.id], column)
+                    continue
+                embed = fmt.competition_embed(row)
+                embed.description = text.format(when=fmt_date(row.reg_opens_at))
+                if await self.bot.send_to(self._channel_for(row), embeds=[embed]):
+                    await self.db.mark([row.id], column)
+
+    async def announce_low_spots(self) -> None:
+        """Hälyttää, kun kisan vapaat paikat putoavat alle 50/25/10/5 %."""
+        alerts: list["CompRow"] = []
+        for row, last_level in await self.db.spots_alert_candidates(self.bot.now()):
+            level = spots_level(row.remaining or 0, row.max_players or 0)
+            if level is not None and (last_level is None or level < last_level):
+                alerts.append(row)
+                await self.db.mark([row.id], "spots_alert_level", level)
+        if alerts:
+            alerts.sort(key=lambda r: (r.remaining or 0) / (r.max_players or 1))
+            pages = fmt.paginate("Vähiin käyvät paikat näissä kisoissa!", [fmt.spots_line(r) for r in alerts], fmt.WARNING)
+            await self.bot.send_to("spots", embeds=pages)
+
+    def _is_followed(self, row: "CompRow") -> bool:
+        """Ilmoitetaanko tästä kisasta: PDGA-kisat aina, muut vain omasta maakunnasta."""
+        return row.kind is Kind.PDGA or row.region == self.bot.config.home_region
+
+    @staticmethod
+    def _channel_for(row: "CompRow") -> str:
+        return "pdga" if row.kind is Kind.PDGA else "weekly"
+
+    @tasks.loop(minutes=30)
+    async def refresh_details(self) -> None:
+        try:
+            await self.update_details()
+            await self.announce_registrations()
+            await self.announce_low_spots()
+        except Exception:
+            log.exception("Kisasivujen päivitys epäonnistui")
+
+    # ------------------------------------------------------------------ #
+    # 3. Tulokset ja seuramenestys
+    # ------------------------------------------------------------------ #
+    async def update_results(self) -> int:
+        """Hakee pelattujen viikkareiden tulokset lähimaakunnista. Palauttaa löytyneiden määrän."""
+        now = self.bot.now()
+        found = 0
+        members = await self.db.club_member_ids()
+        for row in await self.db.needs_results(now, self.bot.config.watched_regions):
+            try:
+                results = await fetch_results(self.bot.http_client, row.id)
+            except (FetchError, ValueError) as exc:
+                log.warning("Tulosten haku epäonnistui (%s): %s", row.id, exc)
+                results = None
+            await self.db.mark([row.id], "results_checked_at", int(now.timestamp()))
+            if results is None:
+                continue
+            found += 1
+            await self.db.save_results(results, now)
+            await self.db.mark([row.id], "results_posted")
+            podium_members = await self._record_club_podiums(row, results, members)
+            if row.region == self.bot.config.home_region:
+                await self.bot.send_to("results", embeds=[fmt.results_embed(row, results, members)])
+            if podium_members:
+                text = "🏆 **Seuran pelaajat palkintopallilla!**\n" + "\n".join(podium_members)
+                await self.bot.send_to("results", content=text)
+            await asyncio.sleep(1)
+        return found
+
+    async def _record_club_podiums(self, row: "CompRow", results, members: set[str]) -> list[str]:
+        """Kirjaa seuran pelaajien top 3 -sijat. Palauttaa uudet sijat tekstinä ilmoitusta varten."""
+        cfg = self.bot.config
+        lines = []
+        for class_name, podium in results.podium_by_class().items():
+            for r in podium:
+                if not r.metrix_id:
+                    continue
+                if r.metrix_id not in members and cfg.metrix_cookie:
+                    # Tuntematon pelaaja: tarkistetaan profiilista, kuuluuko hän seuraan.
+                    profile = await fetch_metrix_player(self.bot.http_client, r.metrix_id, cfg.metrix_cookie)
+                    if any(cfg.club_name.lower() in c.lower() for c in profile.clubs):
+                        await self.db.add_club_member(r.metrix_id, r.name, self.bot.now())
+                        members.add(r.metrix_id)
+                if r.metrix_id in members and await self.db.add_podium(r.metrix_id, r.name, row, class_name, r.place or 0):
+                    lines.append(f"{fmt.MEDALS.get(r.place, '•')} {r.name} – {row.name} ({class_name})")
+        return lines
+
+    @tasks.loop(minutes=60)
+    async def refresh_results(self) -> None:
+        try:
+            await self.update_results()
+        except Exception:
+            log.exception("Tulosten päivitys epäonnistui")
+
+    # ------------------------------------------------------------------ #
+    # 4. PDGA-kiekot
+    # ------------------------------------------------------------------ #
+    async def update_discs(self) -> tuple[int, int]:
+        """Päivittää kiekkolistan. Palauttaa (kiekkoja yhteensä, uusia)."""
+        discs = await pdga_discs.fetch_discs(self.bot.http_client)
+        if not discs:
+            return 0, 0
+        first_run = await self.db.count_discs() == 0
+        new = await self.db.upsert_discs(discs, self.bot.now(), mark_announced=first_run)
+        pending = await self.db.unannounced_discs()
+        if pending and await self.bot.send_to("discs", embeds=[fmt.new_discs_embed(pending)]):
+            await self.db.mark_discs_announced([d.cert_number for d in pending])
+        return len(discs), len(new)
+
+    @tasks.loop(minutes=24 * 60)
+    async def refresh_discs(self) -> None:
+        try:
+            await self.update_discs()
+        except Exception:
+            log.exception("Kiekkolistan päivitys epäonnistui")
+
+    # ------------------------------------------------------------------ #
+    @refresh_competitions.before_loop
+    @refresh_discs.before_loop
+    async def _wait_ready(self) -> None:
+        await self.bot.wait_until_ready()
+
+    @refresh_details.before_loop
+    @refresh_results.before_loop
+    async def _wait_ready_and_lists(self) -> None:
+        await self.bot.wait_until_ready()
+        await asyncio.sleep(120)  # annetaan ensimmäisen listahaun valmistua
+
+
+async def setup(bot: "LakeusBot") -> None:
+    await bot.add_cog(Jobs(bot))

@@ -1,0 +1,75 @@
+"""Päivämäärien jäsennys ja muotoilu.
+
+Metrix näyttää päivämäärät amerikkalaisessa muodossa (KK/PP/VV), esimerkiksi
+`12/5/26 12:00` = 5.12.2026 klo 12. Pistemuoto (`5.12.2026`) tulkitaan
+suomalaisittain (PP.KK.VVVV).
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+_FORMATS = (
+    "%m/%d/%y %H:%M",
+    "%m/%d/%y",
+    "%m/%d/%Y %H:%M",
+    "%m/%d/%Y",
+    "%d.%m.%Y %H:%M:%S",
+    "%d.%m.%Y %H:%M",
+    "%d.%m.%Y",
+    "%d.%m.%y %H:%M",
+    "%d.%m.%y",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%d",
+    "%b %d, %Y",  # PDGA: "Dec 22, 2025"
+)
+_OFFSET_RE = re.compile(r"\s*[+-]\d{2}:\d{2}$")  # Metrix lisää joskus aikavyöhykkeen, esim. "+02:00"
+
+WEEKDAYS = ["ma", "ti", "ke", "to", "pe", "la", "su"]
+
+
+def parse_datetime(text: str, tz: ZoneInfo) -> datetime | None:
+    """Muuttaa tekstin aikaleimaksi tai palauttaa None, jos muoto on tuntematon."""
+    text = _OFFSET_RE.sub("", " ".join((text or "").split()))
+    if not text:
+        return None
+    for fmt in _FORMATS:
+        try:
+            return datetime.strptime(text, fmt).replace(tzinfo=tz)
+        except ValueError:
+            continue
+    return None
+
+
+def parse_date_range(text: str, tz: ZoneInfo) -> tuple[datetime | None, datetime | None]:
+    """Jäsentää muodon "alku - loppu". Palauttaa (alku, loppu), loppu voi olla None."""
+    parts = [p.strip() for p in re.split(r"\s+-\s+", text or "") if p.strip()]
+    if not parts:
+        return None, None
+    start = parse_datetime(parts[0], tz)
+    end = parse_datetime(parts[-1], tz) if len(parts) > 1 else None
+    return start, end
+
+
+def fmt_date(dt: datetime | None, with_time: bool = True) -> str:
+    """Suomalainen muoto, esim. "la 5.12.2026 klo 12:00"."""
+    if dt is None:
+        return "?"
+    s = f"{WEEKDAYS[dt.weekday()]} {dt.day}.{dt.month}.{dt.year}"
+    if with_time and (dt.hour or dt.minute):
+        s += f" klo {dt.hour}:{dt.minute:02d}"
+    return s
+
+
+def fmt_short(dt: datetime | None) -> str:
+    """Lyhyt muoto listoihin, esim. "la 5.12."."""
+    if dt is None:
+        return "?"
+    return f"{WEEKDAYS[dt.weekday()]} {dt.day}.{dt.month}."
+
+
+def discord_relative(dt: datetime) -> str:
+    """Discordin aikaleima, joka näkyy jokaiselle omassa ajassaan (esim. "2 päivän päästä")."""
+    return f"<t:{int(dt.timestamp())}:R>"

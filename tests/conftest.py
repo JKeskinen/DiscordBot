@@ -1,0 +1,35 @@
+"""Yhteiset testiapurit.
+
+Testit käyttävät `tests/samples/`-kansion lyhennettyjä esimerkkisivuja, jotka on
+tallennettu oikeilta sivustoilta (pelaajien nimet korvattu keksityillä).
+Jos Metrix muuttaa sivujaan, tallenna uusi esimerkki ja aja testit.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from lakeusbot.db import Database
+
+SAMPLES = Path(__file__).parent / "samples"
+TZ = ZoneInfo("Europe/Helsinki")
+
+
+def sample(name: str) -> str:
+    return (SAMPLES / name).read_text(encoding="utf-8")
+
+
+@pytest.fixture
+async def db():
+    database = Database(":memory:", TZ)
+    await database.open()
+    yield database
+    await database.close()
+
+
+@pytest.fixture
+def now() -> datetime:
+    return datetime(2026, 12, 4, 12, 0, tzinfo=TZ)

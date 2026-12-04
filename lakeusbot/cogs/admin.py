@@ -1,0 +1,159 @@
+"""Ylläpito ja ohje: /ohje, /tila, /paivita, /asetukset.
+
+/ohje ja /tila näkyvät kaikille. /paivita ja /asetukset näkyvät oletuksena vain
+käyttäjille, joilla on "Hallitse palvelinta" -oikeus (Discordin
+Palvelinasetukset → Integraatiot → botti -näkymästä oikeuksia voi muuttaa).
+"""
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from .. import formatting as fmt
+from ..bot import CHANNEL_KEYS
+from ..models import Kind
+
+if TYPE_CHECKING:
+    from ..bot import LakeusBot
+    from ..jobs import Jobs
+
+log = logging.getLogger(__name__)
+
+# /ohje-komennon sisältö: (otsikko, [(komento, selitys), ...])
+HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
+    ("🏆 Kisat", [
+        ("/kisat", "tulevat kisat; valitse tyyppi, päivien määrä ja maakunta"),
+        ("/tanaan", "tämän päivän kisat"),
+        ("/viikkarit", "tämän viikon viikko- ja parikisat"),
+        ("/haku", "hae kisaa nimellä, radalla tai paikkakunnalla"),
+        ("/luokka", "kisat, joissa on tietty luokka (MA3) tai luokka ratingillesi (896)"),
+        ("/ilmot", "auki olevat ja pian avautuvat ilmoittautumiset"),
+        ("/paikat", "kisat, joissa paikkoja on vähän jäljellä"),
+    ]),
+    ("📊 Tulokset ja seura", [
+        ("/tulokset", "viikkareiden palkintosijat tai yhden kisan tulokset"),
+        ("/seura tilasto", "seuran pelaajien palkintosijat"),
+        ("/seura jasenet", "seuratut seuran pelaajat"),
+    ]),
+    ("👤 Pelaajat", [
+        ("/pdga profiili", "PDGA-profiili; /pdga linkita tallentaa oman numerosi"),
+        ("/metrix profiili", "Metrix-rating ja kierrokset; /metrix linkita tallentaa oman numerosi"),
+    ]),
+    ("🥏 Kiekot", [
+        ("/kiekko", "PDGA-hyväksytyn kiekon tiedot ja kuva"),
+    ]),
+    ("🔧 Ylläpito", [
+        ("/tila", "botin ja tietokannan tila"),
+        ("/paivita", "hae tiedot heti (ylläpitäjä)"),
+        ("/asetukset kanava", "valitse ilmoituskanavat (ylläpitäjä)"),
+        ("/seura lisaa · /seura poista", "hallitse seuran pelaajia (ylläpitäjä)"),
+        ("/lentonumerot", "tallenna kiekon lentonumerot (ylläpitäjä)"),
+    ]),
+]
+
+CHANNEL_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in CHANNEL_KEYS.items()]
+REFRESH_CHOICES = [
+    app_commands.Choice(name="Kisalistat", value="competitions"),
+    app_commands.Choice(name="Ilmoittautumiset ja paikat", value="details"),
+    app_commands.Choice(name="Tulokset", value="results"),
+    app_commands.Choice(name="Kiekot", value="discs"),
+]
+
+
+class Admin(commands.Cog):
+    def __init__(self, bot: "LakeusBot"):
+        self.bot = bot
+        self.db = bot.db
+
+    @property
+    def jobs(self) -> "Jobs":
+        return self.bot.get_cog("Jobs")  # type: ignore[return-value]
+
+    # -------------------------------------------------------------- #
+    @app_commands.command(name="ohje", description="Botin komennot")
+    async def ohje(self, interaction: discord.Interaction) -> None:
+        e = discord.Embed(title="LakeusBotti – komennot", color=fmt.NEUTRAL)
+        for title, commands_ in HELP_SECTIONS:
+            e.add_field(name=title, value="\n".join(f"`{c}` – {d}" for c, d in commands_), inline=False)
+        e.set_footer(text="Kirjoita / ja komennon nimi, niin Discord näyttää valinnat.")
+        await interaction.response.send_message(embed=e, ephemeral=True)
+
+    @app_commands.command(name="tila", description="Botin ja tietokannan tila")
+    async def tila(self, interaction: discord.Interaction) -> None:
+        stats = await self.db.stats()
+        e = discord.Embed(title="LakeusBotti – tila", color=fmt.NEUTRAL)
+        counts = "\n".join(f"{Kind(k).plural}: {v}" for k, v in sorted(stats.items())) or "Ei vielä kisoja."
+        e.add_field(name="Kisoja tietokannassa", value=counts)
+        e.add_field(name="Kiekkoja", value=str(await self.db.count_discs()))
+        e.add_field(name="Viive", value=f"{self.bot.latency * 1000:.0f} ms")
+
+        channels = []
+        for key, label in CHANNEL_KEYS.items():
+            cid = await self.bot.channel_id(key)
+            channels.append(f"{label}: {f'<#{cid}>' if cid else 'ei asetettu'}")
+        e.add_field(name="Ilmoituskanavat", value="\n".join(channels), inline=False)
+
+        if jobs := self.jobs:
+            loops = [
+                ("Kisalistat", jobs.refresh_competitions),
+                ("Kisasivut", jobs.refresh_details),
+                ("Tulokset", jobs.refresh_results),
+                ("Kiekot", jobs.refresh_discs),
+            ]
+            lines = []
+            for label, loop in loops:
+                nxt = loop.next_iteration
+                lines.append(f"{label}: {'seuraava ' + discord.utils.format_dt(nxt, 'R') if nxt else 'ei käynnissä'}")
+            e.add_field(name="Taustahaut", value="\n".join(lines), inline=False)
+        await interaction.response.send_message(embed=e, ephemeral=True)
+
+    # -------------------------------------------------------------- #
+    @app_commands.command(name="paivita", description="Hae tiedot heti (ylläpitäjä)")
+    @app_commands.describe(mita="Mitkä tiedot haetaan")
+    @app_commands.choices(mita=REFRESH_CHOICES)
+    @app_commands.default_permissions(manage_guild=True)
+    async def paivita(self, interaction: discord.Interaction, mita: app_commands.Choice[str]) -> None:
+        jobs = self.jobs
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            if mita.value == "competitions":
+                total, new = await jobs.update_competitions()
+                text = f"Kisalistat päivitetty: {total} kisaa, {new} uutta."
+            elif mita.value == "details":
+                count = await jobs.update_details()
+                await jobs.announce_registrations()
+                await jobs.announce_low_spots()
+                text = f"Kisasivuja päivitetty: {count}."
+            elif mita.value == "results":
+                text = f"Uusia tuloksia: {await jobs.update_results()}."
+            else:
+                total, new = await jobs.update_discs()
+                text = f"Kiekkolista päivitetty: {total} kiekkoa, {new} uutta."
+        except Exception as exc:  # näytetään virhe ylläpitäjälle, loki saa koko jäljen
+            log.exception("Käsin käynnistetty päivitys epäonnistui")
+            text = f"Päivitys epäonnistui: {exc}"
+        await interaction.followup.send(text, ephemeral=True)
+
+    asetukset = app_commands.Group(
+        name="asetukset",
+        description="Botin asetukset (ylläpitäjä)",
+        default_permissions=discord.Permissions(manage_guild=True),
+    )
+
+    @asetukset.command(name="kanava", description="Valitse kanava, jolle tietyt ilmoitukset postataan")
+    @app_commands.describe(tyyppi="Ilmoitusten tyyppi", kanava="Kanava (jätä tyhjäksi poistaaksesi)")
+    @app_commands.choices(tyyppi=CHANNEL_CHOICES)
+    async def asetukset_kanava(
+        self, interaction: discord.Interaction, tyyppi: app_commands.Choice[str], kanava: discord.TextChannel | None = None
+    ) -> None:
+        await self.db.set_setting(f"channel.{tyyppi.value}", str(kanava.id) if kanava else "")
+        text = f"{tyyppi.name}: {kanava.mention}" if kanava else f"{tyyppi.name}: kanava poistettu (käytetään .env-asetusta, jos on)"
+        await interaction.response.send_message(text, ephemeral=True)
+
+
+async def setup(bot: "LakeusBot") -> None:
+    await bot.add_cog(Admin(bot))
