@@ -120,6 +120,9 @@ Ilman `julkaise:True`-valintaa komennot tekevät pelkän esikatselun.
 - **Viikon tulokset seuran jäseniltä** (sunnuntaisin klo 20, `CLUB_WEEK_HOUR`) julkaistaan samoin
   automaattisesti, jos viikolla on tuloksia. Tiedot tulevat Metrixin seuran aktiivisuussyötteestä
   (`METRIX_CLUB_ID`, botin Metrix-tili). Käsin: `/tarina viikko julkaise:True`.
+- **Kotiradan viikkarin tulokset** (luokittain top 3) julkaistaan automaattisesti heti, kun tulokset
+  löytyvät: tarinana ja tavallisena julkaisuna (lyhyt Reel-video, koska kuvan julkaisu syötteeseen
+  vaatisi julkisen verkko-osoitteen). Käsin: `/tarina viikkari julkaise:True`.
 - **Muut tarinat** julkaistaan käsin `/tarina`-komennoilla.
 - Jos Discordiin on asetettu somekanava (`/asetukset kanava social`), sinne lähetetään
   lisäksi kopio. Ilman kanavaa Discordiin ei lähetetä mitään.

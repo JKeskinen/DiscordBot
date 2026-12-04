@@ -39,6 +39,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 if TYPE_CHECKING:
     from .db import CompRow
+    from .models import CompetitionResults, ResultRow
     from .services.metrix_activity import CompetitionBlock
     from .services.weather import Forecast
 
@@ -481,23 +482,29 @@ def _week_height(lines: list[tuple[str, str, str]]) -> int:
     return sum(WEEK_ROW_HEIGHTS[kind] for kind, _, _ in lines)
 
 
-def render_club_week(brand: Brand, blocks: list["CompetitionBlock"], won: list[str], today: date | None = None) -> bytes:
+def _render_rows(brand: Brand, title: str, subtitle: str, count: int, make_lines, today: date | None) -> bytes:
+    """Tulostarinan pohja: otsikko ja rivit. `make_lines(n)` antaa rivit n ensimmäisestä ryhmästä.
+
+    Paljon rivejä → teksti pienenee; viimeisenä keinona viimeisiä ryhmiä jätetään pois.
+    """
     img = _decorate(_week_background(brand, today), brand)
     d = ImageDraw.Draw(img)
     width = WIDTH - 2 * MARGIN
     y = _header_bottom(brand)
-    for line in _wrap(d, WEEK_TITLE, _font(58, True), width, 3):
+    for line in _wrap(d, title, _font(58, True), width, 3):
         _center(d, y, line, _font(58, True), TEXT)
         y += 72
+    if subtitle:
+        _center(d, y + 4, _fit(d, subtitle, _font(36), width), _font(36), MUTED)
+        y += 56
     y += 40
 
     room = SAFE_BOTTOM - y
-    # Pienennetään tekstiä, jos rivejä on paljon; viimeisenä keinona jätetään kisoja pois.
-    lines = _week_lines(blocks, won)
+    lines = make_lines(count)
     scale = next((k for k in (1.0, 0.9, 0.8, 0.7) if _week_height(lines) * k <= room), 0.62)
-    while len(blocks) > 1 and _week_height(lines) * scale > room:
-        blocks = blocks[:-1]
-        lines = _week_lines(blocks, won)
+    while count > 1 and _week_height(lines) * scale > room:
+        count -= 1
+        lines = make_lines(count)
     fonts = {
         "comp": _font(round(42 * scale), True), "player": _font(round(38 * scale)),
         "cheer": _font(round(46 * scale), True), "win": _font(round(40 * scale), True),
@@ -520,6 +527,10 @@ def render_club_week(brand: Brand, blocks: list["CompetitionBlock"], won: list[s
             _text(d, (WIDTH - MARGIN - right_w, y), right, font=f, fill=TEXT)
         y += round((64 if kind == "comp" else 52) * scale)
     return _png(img)
+
+
+def render_club_week(brand: Brand, blocks: list["CompetitionBlock"], won: list[str], today: date | None = None) -> bytes:
+    return _render_rows(brand, WEEK_TITLE, "", len(blocks), lambda n: _week_lines(blocks[:n], won), today)
 
 
 def _week_background(brand: Brand, today: date | None) -> Image.Image:
@@ -545,6 +556,38 @@ def club_week_caption(brand: Brand, blocks: list["CompetitionBlock"], won: list[
 
 def club_week_story(brand: Brand, blocks: list["CompetitionBlock"], won: list[str], today: date | None = None) -> Story:
     return Story(render_club_week(brand, blocks, won, today), "viikon-tulokset.png", club_week_caption(brand, blocks, won))
+
+
+# ------------------------------------------------------------------ #
+# Kotiradan viikkarin tulokset (luokittain top 3)
+# ------------------------------------------------------------------ #
+def _podium_lines(podiums: list[tuple[str, list["ResultRow"]]]) -> list[tuple[str, str, str]]:
+    lines: list[tuple[str, str, str]] = []
+    for class_name, rows in podiums:
+        lines.append(("comp", class_name, ""))
+        lines += [("player", f"{r.place}. {r.name}", r.to_par) for r in rows]
+        lines.append(("gap", "", ""))
+    return lines[:-1] if lines else lines
+
+
+def weekly_results_story(brand: Brand, results: "CompetitionResults", when: datetime | None = None,
+                         url: str = "") -> Story:
+    """Viikkarin tulokset: jokaisen luokan kolme parasta. Taustana kauden kuva."""
+    name = results.name.replace("&rarr;", "→")
+    podiums = list(results.podium_by_class().items())
+    subtitle = _when(when) if when else ""
+    data = _render_rows(brand, f"Tulokset: {name}", subtitle, len(podiums),
+                        lambda n: _podium_lines(podiums[:n]), when.date() if when else None)
+    lines = [f"🏆 Tulokset: {name}", ""]
+    for class_name, rows in podiums:
+        lines.append(class_name)
+        lines += [f"{r.place}. {r.name} {r.to_par}".rstrip() for r in rows]
+        lines.append("")
+    lines.append("Kiitos kaikille heittäjille! 🥏")
+    if url:
+        lines.append(f"Kaikki tulokset: {url}")
+    lines += ["", f"#frisbeegolf #discgolf #viikkokisat {brand.hashtag}"]
+    return Story(data, "viikkarin-tulokset.png", "\n".join(lines))
 
 
 # ------------------------------------------------------------------ #

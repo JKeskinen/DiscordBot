@@ -56,3 +56,16 @@ def test_week_and_winner():
     assert "Hienoa suorittamista!\nOnnittelut voitosta Touko Sinisalmi!" in caption
     story = club_week_story(Brand("Lakeus Disc Golf"), blocks, winners(blocks))
     assert story.data[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_weekly_results_story():
+    from lakeusbot.stories import weekly_results_story
+
+    res = CompetitionResults("700", "Ahonkylän viikkarit 2026 → vko 49", [
+        ResultRow(1, "Aino", "MPO", to_par="-4"), ResultRow(2, "Eero", "MPO", to_par="-1"),
+        ResultRow(1, "Liisa", "FPO", to_par="+2"), ResultRow(5, "Ville", "MPO", to_par="+6"),
+    ])
+    story = weekly_results_story(Brand("Lakeus Disc Golf"), res, datetime(2026, 12, 2, 18, tzinfo=TZ), "https://x")
+    assert story.data[:4] == b"\x89PNG"
+    assert "MPO\n1. Aino -4\n2. Eero -1" in story.caption and "Ville" not in story.caption
+    assert "Kaikki tulokset: https://x" in story.caption

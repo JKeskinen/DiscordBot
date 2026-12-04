@@ -75,3 +75,11 @@ def test_still_video():
     Image.new("RGB", (1080, 1920), (20, 20, 20)).save(buf, "PNG")
     data = stories.still_video(buf.getvalue(), seconds=3)
     assert data[4:8] == b"ftyp" and len(data) > 1000
+
+
+async def test_feed_video(monkeypatch):
+    monkeypatch.setattr(instagram, "POLL_SECONDS", 0)
+    session = FakeSession([(200, {"id": "c1"}), (200, {}), (200, {"status_code": "FINISHED"}), (200, {"id": "m1"})])
+    assert await InstagramClient(session, "123", "t").publish_feed_video(b"v", "Tulokset") == "m1"
+    data = session.calls[0][2]["data"]
+    assert data["media_type"] == "REELS" and data["share_to_feed"] == "true" and data["caption"] == "Tulokset"

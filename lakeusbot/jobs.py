@@ -224,6 +224,9 @@ class Jobs(commands.Cog):
             podiums = await self._record_club_results(row, results, members)
             if row.region == self.bot.config.home_region and row.kind is not Kind.PDGA:
                 await self.bot.send_to("results", embeds=[fmt.results_embed(row, results, members)])
+            social = self.bot.get_cog("Social")
+            if social is not None:   # kotiradan viikkari myös Instagramiin
+                await social.publish_weekly_results(row, results)
             if podiums:
                 await self.congratulate(podiums)
             await asyncio.sleep(1)
