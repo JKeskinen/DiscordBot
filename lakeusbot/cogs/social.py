@@ -3,6 +3,7 @@
     /tarina kisat [paivia]         tulevat kisat kotiradalla (kuva)
     /tarina tapahtuma ...          seuran oma tapahtuma, esim. talkoot (kuva)
     /tarina keli                   animoitu kelitervehdys (video)
+    /tarina viikko                 tämän viikon tuloksia seuran jäseniltä (Metrixin seuran aktiivisuus)
     /rata tila                     onko kotirata auki, ja mistä tieto tulee
     /rata kiinni [syy]             ylläpitäjä merkitsee radan kiinni (ohittaa automaattisen tiedon)
     /rata auki                     ylläpitäjä merkitsee radan auki
@@ -18,6 +19,9 @@ se julkaistaan Instagramiin (INSTAGRAM_AUTO_PUBLISH) ja/tai Discordin somekanava
 (`/asetukset kanava` → Somejulkaisut), jos sellainen on asetettu. Rata auki: "Nyt on oikein
 hyvä keli tulla heittämään!". Rata kiinni: "<rata> on tänään kiinni, mutta sää on
 komia!" ja lähiradat.
+
+Viikon tulokset -tarina tehdään automaattisesti sunnuntaisin klo CLUB_WEEK_HOUR
+(oletus 20) ja julkaistaan samoin kuin kelitervehdys, jos viikolla on tuloksia.
 
 Tiedot: sää Ilmatieteen laitokselta (services/weather.py), radan tila ja
 lähiradat frisbeegolfradat.fi:stä (services/fgr.py), kuvat stories.py:ssä.
@@ -39,10 +43,13 @@ from discord.ext import commands, tasks
 from ..services.fgr import ATTRIBUTION, CourseStatus, FgrClient
 from ..services.http import FetchError
 from ..services.instagram import InstagramClient, InstagramError
+from ..services.metrix_activity import ACTIVITY_URL, build_week, parse_activity, played_between, week_start, winners
+from ..services.metrix_results import fetch_results
 from ..services.weather import Forecast, fetch_forecast
 from ..stories import (
     Brand,
     Story,
+    club_week_story,
     event_story,
     greeting_texts,
     greeting_video,
@@ -58,6 +65,7 @@ log = logging.getLogger(__name__)
 
 OVERRIDE_KEY = "course.override"        # "" = automaattinen, "open", "closed:<syy>"
 LAST_GREETING_KEY = "greeting.last_date"
+LAST_CLUB_WEEK_KEY = "club_week.last_date"
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
 JULKAISE_OHJE = "True = julkaise heti Instagramiin tarinana. Oletus: vain esikatselu sinulle."
 
@@ -76,9 +84,13 @@ class Social(commands.Cog):
         if cfg.greeting_hour is not None and 0 <= cfg.greeting_hour <= 23:
             self.daily_greeting.change_interval(time=time(hour=cfg.greeting_hour, tzinfo=cfg.timezone))
             self.daily_greeting.start()
+        if cfg.club_week_hour is not None and 0 <= cfg.club_week_hour <= 23:
+            self.weekly_results.change_interval(time=time(hour=cfg.club_week_hour, tzinfo=cfg.timezone))
+            self.weekly_results.start()
 
     async def cog_unload(self) -> None:
         self.daily_greeting.cancel()
+        self.weekly_results.cancel()
 
     @property
     def brand(self) -> Brand:
@@ -167,6 +179,27 @@ class Social(commands.Cog):
         story = await asyncio.to_thread(greeting_video, self.brand, g)
         return story, g.nice
 
+    async def build_club_week(self, now: datetime | None = None) -> Story | None:
+        """Tämän viikon (ma–nyt) tulokset seuran jäseniltä. None, jos tuloksia ei ole tai syöte ei aukea."""
+        cfg = self.bot.config
+        if not cfg.metrix_club_id or not self.bot.metrix:
+            return None
+        text = await self.bot.metrix.fetch_page(ACTIVITY_URL.format(id=cfg.metrix_club_id))
+        if text is None:
+            return None
+        now = now or self.bot.now()
+        week = played_between(parse_activity(text, cfg.timezone), week_start(now), now)
+        if not week:
+            return None
+        results = {}
+        for comp_id in {a.competition_id for a in week}:
+            try:
+                results[comp_id] = await fetch_results(self.bot.http_client, comp_id)
+            except (FetchError, ValueError) as exc:     # sijoitus jää pois, tulos tulee syötteestä
+                log.warning("Kisan %s tulosten haku epäonnistui: %s", comp_id, exc)
+        blocks = build_week(week, results)
+        return await asyncio.to_thread(club_week_story, self.brand, blocks, winners(blocks), now.date())
+
     # -------------------------------------------------------------- #
     # Lähetys
     # -------------------------------------------------------------- #
@@ -238,6 +271,18 @@ class Social(commands.Cog):
     async def tarina_keli(self, interaction: discord.Interaction, julkaise: bool = False) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         story, _ = await self.build_greeting()
+        await self._reply(interaction, story, julkaise)
+
+    @tarina.command(name="viikko", description="Tämän viikon tuloksia seuran jäseniltä (Metrix)")
+    @app_commands.describe(julkaise=JULKAISE_OHJE)
+    async def tarina_viikko(self, interaction: discord.Interaction, julkaise: bool = False) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        story = await self.build_club_week()
+        if story is None:
+            await interaction.followup.send(
+                "Tällä viikolla ei ole vielä seuran jäsenten tuloksia, tai seuran aktiivisuussyöte ei aukea "
+                "(tarvitaan METRIX_CLUB_ID ja Metrix-kirjautuminen).", ephemeral=True)
+            return
         await self._reply(interaction, story, julkaise)
 
     # -------------------------------------------------------------- #
@@ -315,7 +360,43 @@ class Social(commands.Cog):
             await self.db.set_setting(LAST_GREETING_KEY, today)
         return done
 
+    # -------------------------------------------------------------- #
+    # Viikon tulokset sunnuntai-iltana
+    # -------------------------------------------------------------- #
+    @tasks.loop(time=time(hour=20))
+    async def weekly_results(self) -> None:
+        try:
+            now = self.bot.now()
+            if now.weekday() == 6:
+                await self.post_club_week(now)
+        except Exception:
+            log.exception("Viikon tulokset -tarina epäonnistui")
+
+    async def post_club_week(self, now: datetime | None = None) -> bool:
+        """Julkaisee viikon tulokset (kerran viikossa), jos tuloksia on."""
+        now = now or self.bot.now()
+        if await self.db.get_setting(LAST_CLUB_WEEK_KEY) == now.date().isoformat():
+            return False
+        story = await self.build_club_week(now)
+        if story is None:
+            log.info("Viikon tulokset ohitettu: ei tuloksia")
+            return False
+        done = False
+        if self.bot.config.instagram_auto and self.instagram.configured:
+            try:
+                await self.publish_instagram(story)
+                done = True
+            except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
+                log.warning("Viikon tulosten Instagram-julkaisu epäonnistui: %s", exc)
+        content, file = self._message(story)
+        if await self.bot.send_to("social", content=content, files=[file]):
+            done = True
+        if done:
+            await self.db.set_setting(LAST_CLUB_WEEK_KEY, now.date().isoformat())
+        return done
+
     @daily_greeting.before_loop
+    @weekly_results.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
 

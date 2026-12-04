@@ -117,6 +117,9 @@ Ilman `julkaise:True`-valintaa komennot tekevät pelkän esikatselun.
 - **Aamun kelitervehdys** (klo 8 hyvän kelin päivinä) julkaistaan automaattisesti, kun
   `INSTAGRAM_AUTO_PUBLISH=true`. Arvolla `false` tervehdys tehdään vain käsin:
   `/tarina keli julkaise:True`.
+- **Viikon tulokset seuran jäseniltä** (sunnuntaisin klo 20, `CLUB_WEEK_HOUR`) julkaistaan samoin
+  automaattisesti, jos viikolla on tuloksia. Tiedot tulevat Metrixin seuran aktiivisuussyötteestä
+  (`METRIX_CLUB_ID`, botin Metrix-tili). Käsin: `/tarina viikko julkaise:True`.
 - **Muut tarinat** julkaistaan käsin `/tarina`-komennoilla.
 - Jos Discordiin on asetettu somekanava (`/asetukset kanava social`), sinne lähetetään
   lisäksi kopio. Ilman kanavaa Discordiin ei lähetetä mitään.

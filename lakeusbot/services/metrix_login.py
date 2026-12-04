@@ -73,6 +73,37 @@ class MetrixAccount:
             self._cache[metrix_id] = (time.monotonic(), player)
         return player
 
+    async def fetch_page(self, url: str) -> str | None:
+        """Hakee kirjautumista vaativan sivun (esim. seuran aktiivisuussyöte) tekstinä.
+
+        Palauttaa None, jos kirjautumistietoja ei ole tai kirjautuminen ei onnistu.
+        """
+        if not self.configured:
+            return None
+        if self._login_failed_at and time.monotonic() - self._login_failed_at < LOGIN_RETRY_SECONDS:
+            return None
+        try:
+            if self._cookie:
+                text = await self._http.get_text(url, headers={"Cookie": self._cookie}, timeout=20)
+                return None if _is_login_page(text) else text
+            async with self._lock:
+                if not self._logged_in:
+                    await self.login()
+            text = await self._http.get_text(url, timeout=20)
+            if _is_login_page(text):
+                async with self._lock:
+                    await self.login()
+                text = await self._http.get_text(url, timeout=20)
+                if _is_login_page(text):
+                    self._login_failed_at = time.monotonic()
+                    self._logged_in = False
+                    log.warning("Metrix-kirjautuminen ei onnistunut. Tarkista METRIX_EMAIL ja METRIX_PASSWORD.")
+                    return None
+            return text
+        except FetchError as exc:
+            log.warning("Metrix-sivun haku epäonnistui (%s): %s", url, exc)
+            return None
+
     async def _fetch(self, metrix_id: str, url: str) -> MetrixPlayer:
         try:
             if self._cookie:
@@ -95,3 +126,8 @@ class MetrixAccount:
         except FetchError as exc:
             log.warning("Metrix-pelaajasivun haku epäonnistui (%s): %s", metrix_id, exc)
             return MetrixPlayer(metrix_id=metrix_id, url=url, available=False)
+
+
+def _is_login_page(text: str) -> bool:
+    """Metrix näyttää kirjautumislomakkeen, jos sivu vaatii kirjautumisen."""
+    return 'name="password"' in text or "name='password'" in text

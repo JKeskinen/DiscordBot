@@ -1,0 +1,58 @@
+"""Seuran aktiivisuussyötteen luku ja viikon tulokset -tarina."""
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from lakeusbot.models import CompetitionResults, ResultRow
+from lakeusbot.services.metrix_activity import build_week, parse_activity, played_between, week_start, winners
+from lakeusbot.stories import Brand, club_week_caption, club_week_story
+
+TZ = ZoneInfo("Europe/Helsinki")
+
+
+def row(pid, name, event, comp, text, when):
+    return (
+        f'<tr data-name="{name}" data-eventname="{event}"><td>'
+        f'<a href="https://discgolfmetrix.com/player/{pid}">{name}</a> {text}</td>'
+        f'<td><a href="https://discgolfmetrix.com/{comp}">{event}</a>'
+        f'<span class="competition-date">{when}</span></td></tr>'
+    )
+
+
+ROWS = "".join([
+    row(1, "Harri Paavola", "FGK viikkarit &rarr; vko 49", 501, "pelasi kierroksen: +8 | Ahonkylä", "2.12.2026 18:00"),
+    row(2, "Janne Sinisalmi", "Karvalakki tour &rarr; Kierros 1", 502, "pelasi kierroksen: +10 | Rata", "5.12.2026 12:00"),
+    row(3, "Touko Sinisalmi", "Karvalakki tour &rarr; Kierros 1", 502, "pelasi kierroksen: +9 | Rata", "5.12.2026 12:00"),
+    row(4, "Vanha Pelaaja", "Viime viikko", 400, "pelasi kierroksen: -2", "28.11.2026 12:00"),
+    row(5, "Tuleva Pelaaja", "Tuleva kisa", 600, "pelaa:", "12.12.2026 10:00"),
+])
+# Sama taulukko kahdesti (mobiili + tietokone), kuten Metrixissä
+PAGE = f'<div class="show-for-small-only"><table>{ROWS}</table></div><div class="show-for-medium"><table>{ROWS}</table></div>'
+
+
+def test_parse_activity():
+    acts = parse_activity(PAGE, TZ)
+    assert len(acts) == 5
+    harri = acts[0]
+    assert (harri.metrix_id, harri.competition_id, harri.to_par, harri.played) == ("1", "501", "+8", True)
+    assert harri.competition == "FGK viikkarit"
+    assert harri.start_at == datetime(2026, 12, 2, 18, 0, tzinfo=TZ)
+    assert acts[-1].played is False
+
+
+def test_week_and_winner():
+    now = datetime(2026, 12, 6, 20, 0, tzinfo=TZ)
+    week = played_between(parse_activity(PAGE, TZ), week_start(now), now)
+    assert {a.name for a in week} == {"Harri Paavola", "Janne Sinisalmi", "Touko Sinisalmi"}
+    results = {"502": CompetitionResults("502", "Karvalakki", [
+        ResultRow(1, "Touko Sinisalmi", "MA3", to_par="+9", metrix_id="3"),
+        ResultRow(4, "Janne Sinisalmi", "MPO", to_par="+10", metrix_id="2"),
+    ])}
+    blocks = build_week(week, results)
+    assert [b.name for b in blocks] == ["FGK viikkarit", "Karvalakki tour"]
+    assert [p.name for p in blocks[1].players] == ["Touko Sinisalmi", "Janne Sinisalmi"]
+    assert winners(blocks) == ["Touko Sinisalmi"]
+    caption = club_week_caption(Brand("Lakeus Disc Golf"), blocks, winners(blocks))
+    assert caption.startswith("Tämän viikon tuloksia seuran jäseniltä.\n\nFGK viikkarit\nHarri Paavola +8")
+    assert "Hienoa suorittamista!\nOnnittelut voitosta Touko Sinisalmi!" in caption
+    story = club_week_story(Brand("Lakeus Disc Golf"), blocks, winners(blocks))
+    assert story.data[:8] == b"\x89PNG\r\n\x1a\n"

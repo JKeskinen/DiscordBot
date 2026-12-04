@@ -39,6 +39,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 if TYPE_CHECKING:
     from .db import CompRow
+    from .services.metrix_activity import CompetitionBlock
     from .services.weather import Forecast
 
 RGB = tuple[int, int, int]
@@ -452,6 +453,98 @@ def event_story(brand: Brand, title: str, when: str, place: str = "", text: str 
                                      "", text, "", f"#frisbeegolf #discgolf {brand.hashtag}") if p is not None)
     caption = re.sub(r"\n{3,}", "\n\n", caption).strip()
     return Story(render_event(brand, title, when, place, text), "tapahtuma.png", caption)
+
+
+# ------------------------------------------------------------------ #
+# Viikon tulokset seuran jäseniltä (Metrixin seuran aktiivisuussyöte)
+# ------------------------------------------------------------------ #
+WEEK_TITLE = "Tämän viikon tuloksia seuran jäseniltä."
+WEEK_CHEER = "Hienoa suorittamista!"
+
+
+def _week_lines(blocks: list["CompetitionBlock"], won: list[str]) -> list[tuple[str, str, str]]:
+    """Tarinan rivit: (tyyppi, vasen teksti, oikea teksti). Tyypit: comp, player, gap, cheer, win."""
+    lines: list[tuple[str, str, str]] = []
+    for b in blocks:
+        lines.append(("comp", b.name, ""))
+        lines += [("player", p.name, p.to_par) for p in b.players]
+        lines.append(("gap", "", ""))
+    lines.append(("cheer", WEEK_CHEER, ""))
+    lines += [("win", f"Onnittelut voitosta {name}!", "") for name in won]
+    return lines
+
+
+WEEK_ROW_HEIGHTS = {"comp": 64, "player": 52, "gap": 24, "cheer": 70, "win": 56}
+
+
+def _week_height(lines: list[tuple[str, str, str]]) -> int:
+    return sum(WEEK_ROW_HEIGHTS[kind] for kind, _, _ in lines)
+
+
+def render_club_week(brand: Brand, blocks: list["CompetitionBlock"], won: list[str], today: date | None = None) -> bytes:
+    img = _decorate(_week_background(brand, today), brand)
+    d = ImageDraw.Draw(img)
+    width = WIDTH - 2 * MARGIN
+    y = _header_bottom(brand)
+    for line in _wrap(d, WEEK_TITLE, _font(58, True), width, 3):
+        _center(d, y, line, _font(58, True), TEXT)
+        y += 72
+    y += 40
+
+    room = SAFE_BOTTOM - y
+    # Pienennetään tekstiä, jos rivejä on paljon; viimeisenä keinona jätetään kisoja pois.
+    lines = _week_lines(blocks, won)
+    scale = next((k for k in (1.0, 0.9, 0.8, 0.7) if _week_height(lines) * k <= room), 0.62)
+    while len(blocks) > 1 and _week_height(lines) * scale > room:
+        blocks = blocks[:-1]
+        lines = _week_lines(blocks, won)
+    fonts = {
+        "comp": _font(round(42 * scale), True), "player": _font(round(38 * scale)),
+        "cheer": _font(round(46 * scale), True), "win": _font(round(40 * scale), True),
+    }
+    for kind, left, right in lines:
+        if kind == "gap":
+            y += round(24 * scale)
+            continue
+        f = fonts[kind]
+        if kind in ("cheer", "win"):
+            if kind == "cheer":
+                y += round(16 * scale)
+            _center(d, y, _fit(d, left, f, width), f, TEXT)
+            y += round((54 if kind == "cheer" else 56) * scale)
+            continue
+        x = MARGIN + (0 if kind == "comp" else 40)
+        right_w = d.textlength(right, font=f) if right else 0
+        _text(d, (x, y), _fit(d, left, f, WIDTH - MARGIN - x - right_w - 30), font=f, fill=TEXT)
+        if right:
+            _text(d, (WIDTH - MARGIN - right_w, y), right, font=f, fill=TEXT)
+        y += round((64 if kind == "comp" else 52) * scale)
+    return _png(img)
+
+
+def _week_background(brand: Brand, today: date | None) -> Image.Image:
+    """Kesäkuva kesällä, talvikuva talvella (tummennettuna), muuten tavallinen tausta."""
+    if not brand.template:
+        photo = _pick_photo(brand, today)
+        if photo:
+            return _photo_background(photo).copy()
+    return _background(brand)
+
+
+def club_week_caption(brand: Brand, blocks: list["CompetitionBlock"], won: list[str]) -> str:
+    lines = [WEEK_TITLE, ""]
+    for b in blocks:
+        lines.append(b.name)
+        lines += [f"{p.name} {p.to_par}".rstrip() for p in b.players]
+        lines.append("")
+    lines.append(WEEK_CHEER)
+    lines += [f"Onnittelut voitosta {name}! 🏆" for name in won]
+    lines += ["", f"#frisbeegolf #discgolf {brand.hashtag}"]
+    return "\n".join(lines)
+
+
+def club_week_story(brand: Brand, blocks: list["CompetitionBlock"], won: list[str], today: date | None = None) -> Story:
+    return Story(render_club_week(brand, blocks, won, today), "viikon-tulokset.png", club_week_caption(brand, blocks, won))
 
 
 # ------------------------------------------------------------------ #
