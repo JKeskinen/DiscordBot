@@ -15,6 +15,9 @@ Julkaisu kulkee kolmessa vaiheessa:
     3. odotetaan, että säiliön status_code on FINISHED, ja
        POST /<IG_ID>/media_publish creation_id=<säiliö>                -> julkaistun tarinan id
 
+Tavallinen julkaisu (esim. viikkarin tulokset) tehdään Reel-videona (media_type=REELS,
+share_to_feed=true), koska kuvan julkaisu syötteeseen vaatisi julkisen verkko-osoitteen.
+
 Kuvatarinat (esim. tulevat kisat) muutetaan ensin lyhyeksi videoksi, koska suora
 lähetys koneelta onnistuu rajapinnassa vain videoille.
 
@@ -77,13 +80,25 @@ class InstagramClient:
 
     async def publish_story_video(self, video: bytes) -> str:
         """Julkaisee MP4-videon tarinana ja palauttaa julkaisun id:n."""
+        fields = {"media_type": "STORIES"}
+        if self.tags:   # merkityt tilit saavat ilmoituksen ja voivat jakaa tarinan omaansa
+            fields["user_tags"] = json.dumps([{"username": t} for t in self.tags])
+        return await self._publish_video(video, fields)
+
+    async def publish_feed_video(self, video: bytes, caption: str) -> str:
+        """Julkaisee MP4-videon tavallisena julkaisuna (Reel, näkyy myös tilin syötteessä).
+
+        Kuvan julkaisu syötteeseen vaatisi julkisen verkko-osoitteen, joten kuva julkaistaan
+        lyhyenä videona samoin kuin tarinat.
+        """
+        return await self._publish_video(video, {"media_type": "REELS", "share_to_feed": "true", "caption": caption[:2200]})
+
+    async def _publish_video(self, video: bytes, fields: dict[str, str]) -> str:
         if not self.configured:
             raise InstagramError("Instagram-tunnuksia ei ole asetettu (INSTAGRAM_USER_ID, INSTAGRAM_ACCESS_TOKEN)")
-        # 1. Säiliö. Merkityt tilit saavat ilmoituksen ja voivat jakaa tarinan omaansa.
-        fields = {"media_type": "STORIES", "upload_type": "resumable", "access_token": self.token}
-        if self.tags:
-            fields["user_tags"] = json.dumps([{"username": t} for t in self.tags])
-        container = await self._json("POST", f"{GRAPH}/{self.user_id}/media", "säiliön luonti", data=fields)
+        # 1. Säiliö
+        data = {**fields, "upload_type": "resumable", "access_token": self.token}
+        container = await self._json("POST", f"{GRAPH}/{self.user_id}/media", "säiliön luonti", data=data)
         cid = container["id"]
         # 2. Videon tavut suoraan koneelta
         await self._json("POST", f"{RUPLOAD}/{cid}", "videon lähetys", data=video, headers={
@@ -94,7 +109,7 @@ class InstagramClient:
         published = await self._json("POST", f"{GRAPH}/{self.user_id}/media_publish", "julkaisu", data={
             "creation_id": cid, "access_token": self.token,
         })
-        log.info("Tarina julkaistu Instagramiin: %s", published.get("id"))
+        log.info("Julkaistu Instagramiin (%s): %s", fields.get("media_type"), published.get("id"))
         return published.get("id", "")
 
     async def _wait_finished(self, container_id: str) -> None:

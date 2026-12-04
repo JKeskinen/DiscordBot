@@ -4,6 +4,7 @@
     /tarina tapahtuma ...          seuran oma tapahtuma, esim. talkoot (kuva)
     /tarina keli                   animoitu kelitervehdys (video)
     /tarina viikko                 tämän viikon tuloksia seuran jäseniltä (Metrixin seuran aktiivisuus)
+    /tarina viikkari [kisa]        kotiradan viikkarin tulokset (luokittain top 3), oletus viimeisin
     /rata tila                     onko kotirata auki, ja mistä tieto tulee
     /rata kiinni [syy]             ylläpitäjä merkitsee radan kiinni (ohittaa automaattisen tiedon)
     /rata auki                     ylläpitäjä merkitsee radan auki
@@ -19,6 +20,9 @@ se julkaistaan Instagramiin (INSTAGRAM_AUTO_PUBLISH) ja/tai Discordin somekanava
 (`/asetukset kanava` → Somejulkaisut), jos sellainen on asetettu. Rata auki: "Nyt on oikein
 hyvä keli tulla heittämään!". Rata kiinni: "<rata> on tänään kiinni, mutta sää on
 komia!" ja lähiradat.
+
+Kotiradan viikkarin tulokset julkaistaan automaattisesti heti, kun ne löytyvät (jobs.py):
+tarinana ja tavallisena julkaisuna (Reel-video), jos INSTAGRAM_AUTO_PUBLISH=true.
 
 Viikon tulokset -tarina tehdään automaattisesti sunnuntaisin klo CLUB_WEEK_HOUR
 (oletus 20) ja julkaistaan samoin kuin kelitervehdys, jos viikolla on tuloksia.
@@ -45,12 +49,14 @@ from ..services.http import FetchError
 from ..services.instagram import InstagramClient, InstagramError
 from ..services.metrix_activity import ACTIVITY_URL, build_week, parse_activity, played_between, week_start, winners
 from ..services.metrix_results import fetch_results
+from ..models import Kind
 from ..services.weather import Forecast, fetch_forecast
 from ..stories import (
     Brand,
     Story,
     club_week_story,
     event_story,
+    weekly_results_story,
     greeting_texts,
     greeting_video,
     still_video,
@@ -60,6 +66,7 @@ from ..stories import (
 if TYPE_CHECKING:
     from ..bot import LakeusBot
     from ..db import CompRow
+    from ..models import CompetitionResults
 
 log = logging.getLogger(__name__)
 
@@ -200,6 +207,39 @@ class Social(commands.Cog):
         blocks = build_week(week, results)
         return await asyncio.to_thread(club_week_story, self.brand, blocks, winners(blocks), now.date())
 
+    def is_home_weekly(self, row: "CompRow") -> bool:
+        return row.kind in (Kind.VIIKKOKISA, Kind.PARIKISA) and course_matches(row.course, self.bot.config.home_course)
+
+    async def latest_home_weekly(self, comp_id: str | None = None) -> tuple["CompRow", "CompetitionResults"] | None:
+        """Annettu kisa tai viimeisin kotiradan viikkari, jolla on tulokset (30 päivän ajalta)."""
+        if comp_id:
+            row, res = await self.db.get_competition(comp_id), await self.db.get_results(comp_id)
+            return (row, res) if row and res else None
+        now = self.bot.now()
+        found = [(r, res) for r, res in await self.db.results_between(now - timedelta(days=30), now, None)
+                 if self.is_home_weekly(r)]
+        return found[-1] if found else None
+
+    def weekly_story(self, row: "CompRow", results: "CompetitionResults") -> Story:
+        return weekly_results_story(self.brand, results, row.start_at, f"{row.url}&view=result")
+
+    async def publish_weekly_results(self, row: "CompRow", results: "CompetitionResults") -> bool:
+        """Kotiradan viikkarin tulokset Instagramiin: tarina ja tavallinen julkaisu (Reel).
+
+        Kutsutaan jobs.py:stä, kun tulokset löytyvät. Vain jos INSTAGRAM_AUTO_PUBLISH=true.
+        """
+        cfg = self.bot.config
+        if not (cfg.instagram_auto and self.instagram.configured and self.is_home_weekly(row)):
+            return False
+        story = await asyncio.to_thread(self.weekly_story, row, results)
+        try:
+            await self.publish_instagram(story)
+            await self.publish_instagram_feed(story)
+            return True
+        except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
+            log.warning("Viikkarin tulosten Instagram-julkaisu epäonnistui: %s", exc)
+            return False
+
     # -------------------------------------------------------------- #
     # Lähetys
     # -------------------------------------------------------------- #
@@ -216,7 +256,15 @@ class Social(commands.Cog):
             video = await asyncio.to_thread(still_video, story.data)
         return await self.instagram.publish_story_video(video)
 
-    async def _reply(self, interaction: discord.Interaction, story: Story, publish: bool = False) -> None:
+    async def publish_instagram_feed(self, story: Story) -> str:
+        """Julkaisee kuvan tavallisena julkaisuna (lyhyt Reel-video) saatetekstin kanssa."""
+        video = story.data
+        if not story.filename.endswith(".mp4"):
+            video = await asyncio.to_thread(still_video, story.data)
+        return await self.instagram.publish_feed_video(video, story.caption)
+
+    async def _reply(self, interaction: discord.Interaction, story: Story, publish: bool = False,
+                     feed: bool = False) -> None:
         """Esikatselu ylläpitäjälle (vain hänelle) ja pyydettäessä julkaisu Instagramiin."""
         content, file = self._message(story)
         if publish:
@@ -226,6 +274,9 @@ class Social(commands.Cog):
                 try:
                     await self.publish_instagram(story)
                     content += "\n✅ Julkaistu Instagramiin tarinana."
+                    if feed:
+                        await self.publish_instagram_feed(story)
+                        content += "\n✅ Julkaistu myös tavallisena julkaisuna."
                 except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
                     log.warning("Instagram-julkaisu epäonnistui: %s", exc)
                     content += f"\n⚠️ Instagram-julkaisu epäonnistui: {exc}"
@@ -284,6 +335,19 @@ class Social(commands.Cog):
                 "(tarvitaan METRIX_CLUB_ID ja Metrix-kirjautuminen).", ephemeral=True)
             return
         await self._reply(interaction, story, julkaise)
+
+    @tarina.command(name="viikkari", description="Kotiradan viikkarin tulokset (luokittain top 3)")
+    @app_commands.describe(kisa="Kisan numero Metrixissä. Oletus: viimeisin kotiradan viikkari",
+                           julkaise="True = julkaise tarinana ja tavallisena julkaisuna. Oletus: esikatselu")
+    async def tarina_viikkari(self, interaction: discord.Interaction, kisa: str | None = None,
+                              julkaise: bool = False) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        found = await self.latest_home_weekly(kisa.strip() if kisa else None)
+        if found is None:
+            await interaction.followup.send("Kotiradan viikkarin tuloksia ei löytynyt (30 päivän ajalta).", ephemeral=True)
+            return
+        story = await asyncio.to_thread(self.weekly_story, *found)
+        await self._reply(interaction, story, julkaise, feed=True)
 
     # -------------------------------------------------------------- #
     # /rata
