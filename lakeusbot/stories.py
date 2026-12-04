@@ -23,7 +23,6 @@ Jos ffmpeg puuttuu, video tallennetaan animoituna GIF-kuvana.
 from __future__ import annotations
 
 import io
-import math
 import re
 import shutil
 import subprocess
@@ -416,7 +415,7 @@ def upcoming_story(brand: Brand, course: str, comps: list["CompRow"]) -> Story:
 # ------------------------------------------------------------------ #
 @dataclass
 class Greeting:
-    """Tervehdyksen tekstit. `nice` = komia keli (aurinko), muuten pilvi."""
+    """Tervehdyksen tekstit. `nice` = komia keli."""
 
     title: str
     sub: str
@@ -472,7 +471,7 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, Image.Imag
             yy += f.size + gap
         return im
 
-    y = _header_bottom(brand) + 330          # aurinko/pilvi piirretään väliin
+    y = _header_bottom(brand) + 120
     title_lines = [(t, _font(62, True), TEXT) for t in _wrap(probe, g.title, _font(62, True), width, 3)]
     layers.append((layer(title_lines), y, 0.4))
     y += layers[-1][0].height + 20
@@ -489,48 +488,20 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, Image.Imag
     return background, base, layers
 
 
-def _draw_sun(d: ImageDraw.ImageDraw, cx: int, cy: int, t: float, color: RGB) -> None:
-    r = 95
-    for i in range(12):
-        a = t * 0.6 + i * math.pi / 6
-        inner, outer = r + 28, r + 70 + 10 * math.sin(t * 4 + i)
-        d.line([(cx + inner * math.cos(a), cy + inner * math.sin(a)), (cx + outer * math.cos(a), cy + outer * math.sin(a))], fill=color, width=14)
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color)
-
-
-def _draw_cloud(d: ImageDraw.ImageDraw, cx: int, cy: int, t: float) -> None:
-    cx += int(25 * math.sin(t * 1.2))
-    for dx, dy, r in ((-90, 20, 70), (0, -20, 95), (95, 15, 75), (0, 45, 70)):
-        d.ellipse([cx + dx - r, cy + dy - r, cx + dx + r, cy + dy + r], fill=(205, 208, 214))
-
-
-def _draw_disc(d: ImageDraw.ImageDraw, t: float, top: int, color: RGB) -> None:
-    """Kiekko lentää hyzer-kaarta vasemmalta oikealle ja takaisin näkyviin silmukassa."""
-    p = (t % 3.0) / 3.0
-    x = -120 + p * (WIDTH + 240)
-    y = top + 250 - math.sin(p * math.pi) * 160
-    w, h = 170, 56
-    tilt = 10 * math.sin(p * math.pi)
-    d.ellipse([x - w / 2, y - h / 2 + tilt, x + w / 2, y + h / 2 - tilt], fill=color, outline=TEXT, width=4)
-    d.ellipse([x - w / 4, y - h / 5, x + w / 4, y + h / 5], outline=BACKGROUND_TOP, width=3)
-
-
 def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps: int = VIDEO_FPS):
     """Tuottaa videon ruudut (PIL-kuvia) yksi kerrallaan."""
     background, base, layers = _greeting_layers(brand, g)
     zoom = ZOOM if _pick_photo(brand) else 0.0       # liukuväriä ei kannata zoomata
-    icon_y = _header_bottom(brand) + 150
+    line_y = _header_bottom(brand) + 60               # kultainen viiva otsikon yllä
     total = seconds * fps
     for n in range(total):
         t = n / fps
         frame = _zoom(background, 1 + zoom * n / max(total - 1, 1)) if zoom else background.copy()
         frame.paste(base, (0, 0), base)
         d = ImageDraw.Draw(frame)
-        if g.nice:
-            _draw_sun(d, WIDTH // 2, icon_y, t, brand.accent)
-        else:
-            _draw_cloud(d, WIDTH // 2, icon_y, t)
-        _draw_disc(d, t, icon_y - 200, brand.accent)
+        half = 120 * _ease(t / 0.8)                   # viiva piirtyy keskeltä reunoille
+        if half > 0:
+            d.rectangle([WIDTH / 2 - half, line_y, WIDTH / 2 + half, line_y + 8], fill=brand.accent)
         for im, y, start in layers:
             k = _ease((t - start) / 0.6)
             if k <= 0:
