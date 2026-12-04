@@ -371,6 +371,7 @@ class Jobs(commands.Cog):
     @refresh_competitions.before_loop
     @refresh_discs.before_loop
     @daily_digest.before_loop
+    @refresh_club_members.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
 
