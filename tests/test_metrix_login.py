@@ -11,8 +11,10 @@ class FakeHttp:
     def __init__(self):
         self.logged_in = False
         self.posts = []
+        self.gets = 0
 
     async def get_text(self, url, headers=None, timeout=30):
+        self.gets += 1
         if url == LOGIN_URL:
             return LOGIN_PAGE
         if headers and "Cookie" in headers:
@@ -39,18 +41,31 @@ async def test_login_with_email_and_password():
     assert len(http.posts) == 1   # kirjautuminen tehdään vain kerran
 
 
+async def test_profile_is_cached():
+    http = FakeHttp()
+    account = MetrixAccount(http, email="botti@example.com", password="oikea")
+    await account.fetch_player("1")
+    gets = http.gets
+    await account.fetch_player("1")
+    assert http.gets == gets   # toinen haku tuli muistista
+
+
 async def test_relogin_when_session_expires():
     http = FakeHttp()
     account = MetrixAccount(http, email="botti@example.com", password="oikea")
     await account.fetch_player("1")
     http.logged_in = False         # istunto vanheni
-    assert (await account.fetch_player("1")).available
+    assert (await account.fetch_player("2")).available
     assert len(http.posts) == 2
 
 
-async def test_wrong_password():
-    player = await MetrixAccount(FakeHttp(), email="botti@example.com", password="väärä").fetch_player("1")
-    assert player.available is False
+async def test_wrong_password_is_not_retried_immediately():
+    http = FakeHttp()
+    account = MetrixAccount(http, email="botti@example.com", password="väärä")
+    assert (await account.fetch_player("1")).available is False
+    posts = len(http.posts)
+    assert (await account.fetch_player("2")).available is False
+    assert len(http.posts) == posts   # ei uutta kirjautumisyritystä heti
 
 
 async def test_cookie_is_used_without_login():

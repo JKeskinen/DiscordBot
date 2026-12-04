@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 
 from .http import FetchError, HttpClient
 from .players import METRIX_PLAYER_URL, MetrixPlayer, parse_metrix_player
@@ -23,6 +24,8 @@ from .players import METRIX_PLAYER_URL, MetrixPlayer, parse_metrix_player
 log = logging.getLogger(__name__)
 
 LOGIN_URL = "https://discgolfmetrix.com/?u=login"
+CACHE_SECONDS = 6 * 3600   # sama profiili haetaan Metrixistä enintään kerran 6 tunnissa
+LOGIN_RETRY_SECONDS = 3600  # epäonnistuneen kirjautumisen jälkeen odotetaan tunti ennen uutta yritystä
 
 
 class MetrixAccount:
@@ -33,6 +36,8 @@ class MetrixAccount:
         self._cookie = cookie
         self._logged_in = False
         self._lock = asyncio.Lock()
+        self._cache: dict[str, tuple[float, MetrixPlayer]] = {}   # metrix_id -> (hakuaika, profiili)
+        self._login_failed_at: float | None = None
 
     @property
     def configured(self) -> bool:
@@ -49,10 +54,26 @@ class MetrixAccount:
         log.info("Kirjauduttu Metrixiin")
 
     async def fetch_player(self, metrix_id: str) -> MetrixPlayer:
-        """Hakee pelaajasivun. Palauttaa `available=False`, jos kirjautuminen puuttuu tai epäonnistuu."""
+        """Hakee pelaajasivun. Palauttaa `available=False`, jos kirjautuminen puuttuu tai epäonnistuu.
+
+        Onnistunut haku pidetään muistissa `CACHE_SECONDS` sekuntia, jotta
+        kirjautuneita hakuja tulee Metrixiin mahdollisimman vähän.
+        """
         url = METRIX_PLAYER_URL.format(id=metrix_id)
         if not self.configured:
             return MetrixPlayer(metrix_id=metrix_id, url=url, available=False)
+        cached = self._cache.get(metrix_id)
+        if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
+            return cached[1]
+        if self._login_failed_at and time.monotonic() - self._login_failed_at < LOGIN_RETRY_SECONDS:
+            # Ei toistuvia epäonnistuneita kirjautumisia, ettei Metrix merkitse tiliä epäilyttäväksi.
+            return MetrixPlayer(metrix_id=metrix_id, url=url, available=False)
+        player = await self._fetch(metrix_id, url)
+        if player.available:
+            self._cache[metrix_id] = (time.monotonic(), player)
+        return player
+
+    async def _fetch(self, metrix_id: str, url: str) -> MetrixPlayer:
         try:
             if self._cookie:
                 return parse_metrix_player(await self._http.get_text(url, headers={"Cookie": self._cookie}, timeout=20), metrix_id)
@@ -67,6 +88,8 @@ class MetrixAccount:
                     await self.login()
                 player = parse_metrix_player(await self._http.get_text(url, timeout=20), metrix_id)
                 if not player.available:
+                    self._login_failed_at = time.monotonic()
+                    self._logged_in = False
                     log.warning("Metrix-kirjautuminen ei onnistunut. Tarkista METRIX_EMAIL ja METRIX_PASSWORD.")
             return player
         except FetchError as exc:
