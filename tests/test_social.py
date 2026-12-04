@@ -144,6 +144,34 @@ def test_own_template(tmp_path):
     assert stories.Brand.from_config("x", "", "", "", str(tmp_path / "puuttuu.png")).template == ""
 
 
+def test_forecast_url_latlon():
+    from lakeusbot.services.weather import forecast_url
+
+    assert "latlon=62.7500%2C22.6200" in forecast_url("Seinäjoki", (62.75, 22.62))
+    assert "place=Sein" in forecast_url("Seinäjoki")
+
+
+def test_weather_effects():
+    from lakeusbot.weather_fx import SKIES, WeatherEffect, sky_for_symbol
+
+    assert [sky_for_symbol(s) for s in (1, 2, 3, 32, 52, 92, None)] == [
+        "aurinko", "puolipilvi", "pilvi", "sade", "lumi", "sumu", "puolipilvi"]
+    for sky in SKIES:
+        layer = WeatherEffect(sky).layer(1.5)
+        assert layer.size == (1080, 1920) and layer.mode == "RGBA"
+        assert layer.getchannel("A").getextrema()[1] > 0          # jotain näkyy
+
+
+def test_greeting_with_photo_timeline(tmp_path):
+    Image.new("RGB", (1200, 2000), (240, 240, 240)).save(tmp_path / "rata.jpg")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", str(tmp_path))
+    g = stories.greeting_texts("Ahonkylä", True, Forecast("x", 8, 3, 0, 1), 5, [])
+    assert g.sky == "aurinko"
+    frames = list(stories.greeting_frames(brand, g, seconds=4, fps=5))
+    # Alussa kuva näkyy kirkkaana, lopussa se on tummennettu tekstien alle.
+    assert sum(frames[0].getpixel((540, 1000))) > sum(frames[-1].getpixel((540, 1000))) + 200
+
+
 def test_course_matches():
     assert course_matches("Ahonkylä Disc Golf → Kevät 2024", "Ahonkylä Disc Golf")
     assert not course_matches("Joupin frisbeegolfrata", "Ahonkylä Disc Golf")

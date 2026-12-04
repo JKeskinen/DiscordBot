@@ -73,7 +73,11 @@ kuva vaihtuu päivittäin, ja videossa taustakuva zoomautuu hitaasti.
 
 Oman ulkoasun voi suunnitella itse (esim. Canva tai Figma): tee 1080×1920 PNG-pohja, jossa on
 tausta, logo ja koristeet, ja jätä tekstille tilaa 520 px kohdalta alaspäin. Aseta
-`STORY_TEMPLATE=data/pohja.png`, jolloin botti kirjoittaa vain tekstit pohjan päälle. Aseta myös somekanava
+`STORY_TEMPLATE=data/pohja.png`, jolloin botti kirjoittaa vain tekstit pohjan päälle.
+
+Kelivideossa taustakuva (tai `CLUB_VIDEO`-videopätkä radalta) näkyy ensin kirkkaana, sitten se
+tummuu, logo ja tekstit tulevat esiin, ja päällä on päivän ennusteen mukainen haalea sääefekti
+(aurinko, pilviharso, sade, lumi tai sumu). Ennuste haetaan kotiradan koordinaateille. Aseta myös somekanava
 komennolla `/asetukset kanava` → *Somejulkaisut*.
 
 ## Automaattiset ilmoitukset

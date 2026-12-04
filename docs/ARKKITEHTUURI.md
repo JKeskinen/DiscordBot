@@ -34,6 +34,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/formatting.py` | Kaikki Discord-upotukset ja listarivit |
 | `lakeusbot/jobs.py` | Taustatehtävät (`tasks.loop`) ja automaattiset ilmoitukset |
 | `lakeusbot/scoring.py` | Seuran pistekisan säännöt (`points_for`), pistetaulukko ja jaksot (viikko, kuukausi, kausi) |
+| `lakeusbot/weather_fx.py` | Haaleat sääefektit videoon: aurinko, pilviharso, sade, lumi, sumu |
 | `lakeusbot/stories.py` | Instagram-tarinat (1080×1920): tulevat kisat, tapahtumat ja animoitu kelitervehdys (MP4) |
 | `lakeusbot/cogs/competitions.py` | `/kisat`, `/tanaan`, `/viikkarit`, `/haku`, `/luokka`, `/ilmot`, `/paikat` |
 | `lakeusbot/cogs/results.py` | `/tulokset`, `/seura` (myös pistekisa) |

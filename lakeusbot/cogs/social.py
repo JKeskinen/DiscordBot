@@ -76,7 +76,7 @@ class Social(commands.Cog):
     @property
     def brand(self) -> Brand:
         c = self.bot.config
-        return Brand.from_config(c.club_name, c.club_color, c.club_logo, c.club_photos, c.story_template)
+        return Brand.from_config(c.club_name, c.club_color, c.club_logo, c.club_photos, c.story_template, c.club_video)
 
     @property
     def fgr(self) -> FgrClient:
@@ -100,10 +100,12 @@ class Social(commands.Cog):
             return CourseStatus(False, override.partition(":")[2], "ylläpitäjä"), course
         return auto, course
 
-    async def forecast(self) -> Forecast | None:
+    async def forecast(self, course=None) -> Forecast | None:
+        """Päivän ennuste kotiradan koordinaateilla (jos tiedossa), muuten WEATHER_PLACE-paikkakunnalle."""
         cfg = self.bot.config
+        latlon = (course.lat, course.lng) if course is not None and course.lat and course.lng else None
         try:
-            return await fetch_forecast(self.bot.http_client, cfg.weather_place, self.bot.now(), cfg.timezone)
+            return await fetch_forecast(self.bot.http_client, cfg.weather_place, self.bot.now(), cfg.timezone, latlon)
         except Exception as exc:  # noqa: BLE001 - säätä ei saatu: tervehdys tehdään ilman sitä
             log.warning("Sääennustetta ei saatu: %s", exc)
             return None
@@ -132,7 +134,7 @@ class Social(commands.Cog):
         """Kelitervehdys. Palauttaa (tarina, onko keli komia)."""
         cfg = self.bot.config
         status, course = await self.course_status()
-        forecast = await self.forecast()
+        forecast = await self.forecast(course)
         nearby = [] if status.is_open else await self.nearby(course)
         next_comp = ""
         if status.is_open:

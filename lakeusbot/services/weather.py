@@ -81,10 +81,12 @@ class Forecast:
         return ", ".join(parts)
 
 
-def forecast_url(place: str) -> str:
+def forecast_url(place: str, latlon: tuple[float, float] | None = None) -> str:
+    """Kyselyn osoite. Koordinaatit (esim. radan sijainti) ovat tarkempia kuin paikkakunnan nimi."""
+    where = {"latlon": f"{latlon[0]:.4f},{latlon[1]:.4f}"} if latlon else {"place": place}
     return FMI_URL + "?" + urlencode({
         "service": "WFS", "version": "2.0.0", "request": "getFeature",
-        "storedquery_id": STORED_QUERY, "place": place, "parameters": PARAMETERS, "timestep": "60",
+        "storedquery_id": STORED_QUERY, **where, "parameters": PARAMETERS, "timestep": "60",
     })
 
 
@@ -125,7 +127,8 @@ def parse_forecast(xml_text: str, place: str, day: datetime, tz: ZoneInfo) -> Fo
     return fc
 
 
-async def fetch_forecast(http: HttpClient, place: str, day: datetime, tz: ZoneInfo) -> Forecast:
+async def fetch_forecast(http: HttpClient, place: str, day: datetime, tz: ZoneInfo,
+                         latlon: tuple[float, float] | None = None) -> Forecast:
     """Hakee päivän ennusteen. Virhetilanteessa nostaa FetchError/ValueError (ET.ParseError)."""
-    text = await http.get_text(forecast_url(place))
+    text = await http.get_text(forecast_url(place, latlon))
     return parse_forecast(text, place, day, tz)
