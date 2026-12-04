@@ -19,7 +19,7 @@ import aiohttp
 from .bot import LakeusBot
 from .config import Config
 from .db import Database
-from .services import metrix_lists, pdga_discs
+from .services import metrix_lists, pdga_cache, pdga_discs
 from .services.http import HttpClient
 
 
@@ -65,9 +65,13 @@ async def scrape_only(config: Config) -> None:
                 d = page.details
                 print(f"  Kisasivu {row.name}: ilm. {d.registered}/{d.max_players}, luokkia {len(page.classes)}")
 
-            discs = await pdga_discs.fetch_discs(http)
-            new_discs = await db.upsert_discs(discs, now, mark_announced=True)
-            print(f"Kiekkoja: {len(discs)} (uusia {len(new_discs)})")
+            # PDGA sallii haut vain kerran päivässä: sama päivämerkintä kuin botilla.
+            if await pdga_cache.claim_daily_run(db, now):
+                discs = await pdga_discs.fetch_discs(http)
+                new_discs = await db.upsert_discs(discs, now, mark_announced=True)
+                print(f"Kiekkoja: {len(discs)} (uusia {len(new_discs)})")
+            else:
+                print("Kiekot: PDGA-haku on jo tehty tänään (sallittu kerran päivässä)")
     finally:
         await db.close()
 

@@ -8,13 +8,19 @@
 | refresh_results      | 1 h           | hakee pelattujen viikkareiden ja PDGA-kisojen tulokset,      |
 |                      |               | kirjaa seuran pelaajien tulokset pistekisaan ja onnittelee   |
 |                      |               | palkintosijoista                                             |
-| refresh_discs        | 24 h          | hakee PDGA:n kiekkolistan, ilmoittaa uudet kiekot            |
+| refresh_discs        | KERRAN PÄIVÄSSÄ | kaikki PDGA-haut: kiekkolista (uudet kiekot ja niiden    |
+|                      | (klo PDGA_HOUR) | kuvat) ja linkitettyjen pelaajien PDGA-profiilit         |
 | daily_digest         | klo 7.00      | aamukooste: tulevat PDGA-kisat ja viikon viikkarit           |
 
 Ensimmäisellä käynnistyksellä (tyhjä tietokanta) kaikki tallennetaan hiljaa,
 ettei kanavalle tule satoja vanhoja ilmoituksia.
 
 Jokainen tehtävä on myös kutsuttavissa käsin (esim. `/paivita`).
+
+PDGA:n palveluihin (pdga.com, api.pdga.com) saa tehdä hakuja vain KERRAN PÄIVÄSSÄ
+(PDGA:n vaatimus 5.12.2026). Viimeisimmän haun päivä tallennetaan tietokantaan
+(`pdga.last_run`), joten uudelleenkäynnistyskään ei aiheuta uutta hakua. Komennot
+/pdga ja /kiekko näyttävät vain tallennettuja tietoja.
 """
 from __future__ import annotations
 
@@ -30,7 +36,7 @@ from . import formatting as fmt
 from .dates import fmt_date
 from .models import Kind
 from .scoring import ClubResult
-from .services import metrix_lists, pdga_discs
+from .services import metrix_lists, pdga_cache, pdga_discs
 from .services.metrix_club import fetch_club_members
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
@@ -67,7 +73,6 @@ class Jobs(commands.Cog):
         self.refresh_competitions.change_interval(minutes=cfg.scrape_interval_min)
         self.refresh_details.change_interval(minutes=cfg.details_interval_min)
         self.refresh_results.change_interval(minutes=cfg.results_interval_min)
-        self.refresh_discs.change_interval(minutes=cfg.discs_interval_min)
         self.daily_digest.change_interval(time=dtime(cfg.digest_hour, cfg.digest_minute, tzinfo=cfg.timezone))
         self._lists_lock = asyncio.Lock()
         self._club_checked: set[str] = set()   # pelaajat, joiden seura on jo tarkistettu profiilista
@@ -279,24 +284,38 @@ class Jobs(commands.Cog):
     # ------------------------------------------------------------------ #
     # 4. PDGA-kiekot
     # ------------------------------------------------------------------ #
-    async def update_discs(self) -> tuple[int, int]:
-        """Päivittää kiekkolistan. Palauttaa (kiekkoja yhteensä, uusia)."""
-        discs = await pdga_discs.fetch_discs(self.bot.http_client)
-        if not discs:
-            return 0, 0
-        first_run = await self.db.count_discs() == 0
-        new = await self.db.upsert_discs(discs, self.bot.now(), mark_announced=first_run)
-        pending = await self.db.unannounced_discs()
-        if pending and await self.bot.send_to("discs", embeds=[fmt.new_discs_embed(pending)]):
-            await self.db.mark_discs_announced([d.cert_number for d in pending])
-        return len(discs), len(new)
+    async def update_discs(self) -> tuple[int, int] | None:
+        """PDGA:n päivittäinen haku: kiekkolista, uusien kiekkojen kuvat ja pelaajaprofiilit.
 
-    @tasks.loop(minutes=24 * 60)
+        Tehdään enintään kerran päivässä (PDGA:n vaatimus). Palauttaa (kiekkoja, uusia)
+        tai None, jos tämän päivän haku on jo tehty.
+        """
+        now = self.bot.now()
+        if not await pdga_cache.claim_daily_run(self.db, now):
+            log.info("PDGA-haku ohitettu: tämän päivän haku on jo tehty")
+            return None
+        total = new_count = 0
+        discs = await pdga_discs.fetch_discs(self.bot.http_client)
+        if discs:
+            first_run = await self.db.count_discs() == 0
+            new = await self.db.upsert_discs(discs, now, mark_announced=first_run)
+            total, new_count = len(discs), len(new)
+            if not first_run:
+                await pdga_cache.fetch_disc_images(self.db, self.bot.http_client, new)
+            pending = await self.db.unannounced_discs()
+            if pending and await self.bot.send_to("discs", embeds=[fmt.new_discs_embed(pending)]):
+                await self.db.mark_discs_announced([d.cert_number for d in pending])
+        await pdga_cache.refresh_players(self.db, self.bot.http_client, self.bot.pdga_api, now)
+        return total, new_count
+
+    @tasks.loop(minutes=60)
     async def refresh_discs(self) -> None:
+        """Tarkistaa tunnin välein, onko PDGA_HOUR ohitettu; itse haku kerran päivässä."""
         try:
-            await self.update_discs()
+            if self.bot.now().hour >= self.bot.config.pdga_hour:
+                await self.update_discs()
         except Exception:
-            log.exception("Kiekkolistan päivitys epäonnistui")
+            log.exception("PDGA:n päivittäinen haku epäonnistui")
 
     async def update_club_members(self) -> int:
         """Lisää seuran Metrix-jäsenlistan pelaajat botin jäsenlistaan. Palauttaa uusien määrän.

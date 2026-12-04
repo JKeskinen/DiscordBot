@@ -8,6 +8,10 @@ kertoo Discordissa:
 - viikkareiden palkintosijat ja seuran pelaajien menestyksen
 - pelaajien PDGA- ja Metrix-tiedot
 - PDGA:n hyväksymien kiekkojen tiedot ja uudet kiekot
+
+> **PDGA:han haetaan vain kerran päivässä** (PDGA:n vaatimus). Kiekkolista, kiekkojen kuvat ja
+> pelaajien PDGA-profiilit haetaan yhdellä kertaa aamuisin (`PDGA_HOUR`), ja komennot näyttävät
+> tallennetut tiedot. PDGA-kisat tulevat Metrixistä, eivät PDGA:sta.
 - seuran sisäisen pistekisan ja onnittelut palkintosijoista (vain Discordissa)
 - Instagram-tarinat tulevista kisoista, tapahtumista ja kelistä
 

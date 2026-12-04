@@ -93,7 +93,8 @@ class Config:
     digest_minute: int = 0
     details_interval_min: int = 30
     results_interval_min: int = 60
-    discs_interval_min: int = 24 * 60
+    discs_interval_min: int = 24 * 60     # ei käytössä: PDGA-haut tehdään kerran päivässä (pdga_hour)
+    pdga_hour: int = 4                    # PDGA:n päivittäinen haku tämän tunnin jälkeen
     # Hakujen laajuus päivinä
     pdga_lookahead_days: int = 365
     area_lookahead_days: int = 60
@@ -156,6 +157,7 @@ class Config:
             details_interval_min=_int("DETAILS_INTERVAL_MIN", 30),
             results_interval_min=_int("RESULTS_INTERVAL_MIN", 60),
             discs_interval_min=_int("DISCS_INTERVAL_MIN", 24 * 60),
+            pdga_hour=_int("PDGA_HOUR", 4),
             pdga_lookahead_days=_int("PDGA_LOOKAHEAD_DAYS", 365),
             area_lookahead_days=_int("AREA_LOOKAHEAD_DAYS", 60),
             finland_lookahead_days=_int("FINLAND_LOOKAHEAD_DAYS", 14),
