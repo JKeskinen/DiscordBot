@@ -50,7 +50,7 @@ TEXT: RGB = (250, 250, 246)
 MUTED: RGB = (165, 165, 170)
 CARD: RGB = (44, 44, 50)
 MAX_UPCOMING = 4
-VIDEO_SECONDS, VIDEO_FPS = 8, 25
+VIDEO_SECONDS, VIDEO_FPS = 8, 30
 INTRO_SECONDS = 1.6             # taustakuva/-video näkyy ensin kirkkaana, sitten tummuu tekstien alle
 DARKEN_SECONDS = 1.0
 TEMPLATE_TEXT_TOP = 520         # omassa pohjakuvassa tekstit alkavat tästä (logolle jää tilaa ylös)
@@ -266,8 +266,9 @@ def _zoom(img: Image.Image, factor: float) -> Image.Image:
     """Rajaa keskeltä ja suurentaa (hidas zoomaus videossa)."""
     if factor <= 1.0:
         return img.copy()
-    w, h = int(WIDTH / factor), int(HEIGHT / factor)
-    left, top = (WIDTH - w) // 2, (HEIGHT - h) // 2
+    # Liukulukurajaus: kokonaisluvuilla rajaus hyppisi pikselin kerrallaan epätasaisin välein.
+    w, h = WIDTH / factor, HEIGHT / factor
+    left, top = (WIDTH - w) / 2, (HEIGHT - h) / 2
     return img.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR, box=(left, top, left + w, top + h))
 
 
@@ -584,7 +585,7 @@ def encode_video(frames, fps: int = VIDEO_FPS) -> tuple[bytes, str]:
             out = Path(tmp) / "video.mp4"
             cmd = [
                 exe, "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}",
-                "-r", str(fps), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23",
+                "-r", str(fps), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
                 "-movflags", "+faststart", str(out),
             ]
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)

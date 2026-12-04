@@ -116,24 +116,37 @@ class WeatherEffect:
             img = Image.alpha_composite(img, glow)
         if self.cloud_alpha:
             speed = 2.0 if self.sky == "sumu" else 5.0      # pikseliä sekunnissa (1/4-koossa)
-            x = int(t * speed) % W
-            mask = self.clouds.crop((x, 0, x + W, H)).point(lambda v: v * self.cloud_alpha // 255)
+            x = (t * speed) % W                              # liukuluku: siirto alipikselitarkasti
+            mask = _shift(self.clouds, x, 0).point(lambda v: v * self.cloud_alpha // 255)
             cloud = Image.new("RGBA", (W, H), CLOUD_COLOR + (0,))
             cloud.putalpha(mask)
             img = Image.alpha_composite(img, cloud)
+        img = img.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR)
         if self.drops or self.flakes:
-            particles = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+            # Hiukkaset piirretään täydessä koossa, jotta ne liikkuvat tasaisesti (ei 4 px:n hyppyjä),
+            # ja pehmennetään kevyesti, ettei pienten pisteiden muoto välky ruudusta toiseen.
+            particles = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
             d = ImageDraw.Draw(particles)
+            s = SCALE
             for x0, y0, speed, a in self.drops:
-                y = (y0 + t * speed * 60) % (H + 20) - 10
-                x = (x0 - t * 25) % W
-                d.line([(x, y), (x - 1.2, y + speed * 2.4)], fill=(220, 228, 240, int(RAIN_ALPHA * a)), width=1)
+                y = ((y0 + t * speed * 60) % (H + 20) - 10) * s
+                x = ((x0 - t * 25) % W) * s
+                d.line([(x, y), (x - 1.2 * s, y + speed * 2.4 * s)], fill=(220, 228, 240, int(RAIN_ALPHA * a)), width=3)
             for x0, y0, speed, size, phase, a in self.flakes:
-                y = (y0 + t * speed * 25) % (H + 6) - 3
-                x = (x0 + math.sin(t * 0.9 + phase) * 4) % W
-                d.ellipse([x - size, y - size, x + size, y + size], fill=(255, 255, 255, int(SNOW_ALPHA * a)))
-            img = Image.alpha_composite(img, particles)
-        return img.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR)
+                y = ((y0 + t * speed * 25) % (H + 6) - 3) * s
+                x = ((x0 + math.sin(t * 0.9 + phase) * 4) % W) * s
+                r = size * s
+                d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, int(SNOW_ALPHA * a)))
+            img = Image.alpha_composite(img, particles.filter(ImageFilter.GaussianBlur(1.6)))
+        return img
+
+
+def _shift(img: Image.Image, x: float, y: float) -> Image.Image:
+    """W×H-ikkuna kohdasta (x, y) liukulukutarkkuudella (bilineaarinen interpolointi).
+
+    Kokonaislukurajaus hyppäisi 1/4-koossa neljä videopikseliä kerrallaan, mikä näkyy nykimisenä.
+    """
+    return img.transform((W, H), Image.Transform.AFFINE, (1, 0, x, 0, 1, y), Image.Resampling.BILINEAR)
 
 
 @lru_cache(maxsize=1)
@@ -182,8 +195,7 @@ def _sunbeams(t: float, x: float, y: float) -> Image.Image:
     rays = rays.rotate(math.sin(t * 0.35) * 4, resample=Image.Resampling.BILINEAR, center=(W, H))
     k = 0.75 + 0.25 * math.sin(t * 1.1)
     mask = ImageChops.add(glow, rays.point(lambda v: int(v * k)))
-    left, top = int(W - x), int(H - y)
-    mask = mask.crop((left, top, left + W, top + H))
+    mask = _shift(mask, W - x, H - y)                # alipikselitarkka rajaus, ei nykäyksiä
     out = Image.new("RGBA", (W, H), SUN_COLOR + (0,))
     out.putalpha(mask.point(lambda v: v * SUN_ALPHA // 150))
     return out
