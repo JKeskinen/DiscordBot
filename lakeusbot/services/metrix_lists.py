@@ -109,6 +109,30 @@ def classify(tier: str, name: str, course: str) -> Kind:
 # --------------------------------------------------------------------------- #
 # Listasivun jäsennys
 # --------------------------------------------------------------------------- #
+# Suomen maakunnat. Metrixissä sama maakunta voi olla kirjoitettu eri tavoin
+# ("Keski-suomi") tai paikan kohdalla voi olla pelkkä kaupunki ("Kerava").
+FINNISH_REGIONS = [
+    "Ahvenanmaa", "Etelä-Karjala", "Etelä-Pohjanmaa", "Etelä-Savo", "Kainuu", "Kanta-Häme",
+    "Keski-Pohjanmaa", "Keski-Suomi", "Kymenlaakso", "Lappi", "Pirkanmaa", "Pohjanmaa",
+    "Pohjois-Karjala", "Pohjois-Pohjanmaa", "Pohjois-Savo", "Päijät-Häme", "Satakunta",
+    "Uusimaa", "Varsinais-Suomi",
+]
+_REGION_BY_LOWER = {r.lower(): r for r in FINNISH_REGIONS}
+
+
+def split_location(text: str) -> tuple[str, str]:
+    """Erottaa Metrixin paikkatekstistä maakunnan ja kaupungin.
+
+    "Etelä-Pohjanmaa, Seinäjoki" -> ("Etelä-Pohjanmaa", "Seinäjoki")
+    "Keski-suomi, Jyväskylä"     -> ("Keski-Suomi", "Jyväskylä")
+    "Kerava"                     -> ("", "Kerava")
+    """
+    parts = [p.strip() for p in text.split(",") if p.strip()]
+    region = next((_REGION_BY_LOWER[p.lower()] for p in parts if p.lower() in _REGION_BY_LOWER), "")
+    others = [p for p in parts if p.lower() not in _REGION_BY_LOWER]
+    return region, (others[-1] if others else "")
+
+
 _ID_RE = re.compile(r"/(\d+)")
 _PLAYERS_RE = re.compile(r"(\d+)")
 
@@ -154,13 +178,7 @@ def _parse_card(a: Tag, source: Source, tz: ZoneInfo) -> Competition | None:
             fields[role] = li.get_text(" ", strip=True)
 
     start, end = parse_date_range(fields.get("date", ""), tz)
-    region, city = "", ""
-    if "location" in fields:
-        parts = [p.strip() for p in fields["location"].split(",")]
-        if len(parts) >= 2:
-            region, city = parts[0], parts[-1]
-        else:
-            city = parts[0]
+    region, city = split_location(fields.get("location", ""))
     players = None
     if "players" in fields:
         pm = _PLAYERS_RE.search(fields["players"])
@@ -178,7 +196,7 @@ def _parse_card(a: Tag, source: Source, tz: ZoneInfo) -> Competition | None:
         end_at=end,
         date_raw=fields.get("date", ""),
         course=course,
-        region=region or source.region,
+        region=source.region or region,   # maakuntahaun maakunta on varmin tieto
         city=city,
         players=players,
         registration_status=fields.get("registration", ""),
@@ -250,7 +268,8 @@ async def fetch_all(http: HttpClient, sources: list[Source], today: date, tz: Zo
             prev.sources |= c.sources
             if _KIND_PRIORITY[c.kind] < _KIND_PRIORITY[prev.kind]:
                 prev.kind = c.kind
-            prev.region = prev.region or c.region
+            if c.region and (not prev.region or any(k.startswith("alue:") for k in c.sources)):
+                prev.region = c.region
             prev.city = prev.city or c.city
     report.competitions = list(merged.values())
     return report
