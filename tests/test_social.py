@@ -1,0 +1,183 @@
+"""Seuran pistekisa, onnittelut ja Instagram-tarinat."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+
+from PIL import Image
+
+from lakeusbot import formatting as fmt
+from lakeusbot import stories
+from lakeusbot.cogs.social import course_matches
+from lakeusbot.db import ClassInfo, CompRow
+from lakeusbot.models import Kind
+from lakeusbot.scoring import ClubResult, period_start, points_for, standings
+from lakeusbot.services import fgr
+from lakeusbot.services.weather import Forecast, parse_forecast
+
+from .conftest import TZ, sample
+
+BRAND = stories.Brand("Lakeus Disc Golf")
+
+
+def result(mid, name, place, kind=Kind.VIIKKOKISA, comp="c1", cls="MA3", played_at=None) -> ClubResult:
+    return ClubResult(mid, name, comp, f"Kisa {comp}", kind, cls, place, "-3", played_at)
+
+
+# ------------------------------------------------------------------ #
+# Pisteytys
+# ------------------------------------------------------------------ #
+def test_points():
+    assert points_for(1, Kind.VIIKKOKISA) == 6
+    assert points_for(3, Kind.PARIKISA) == 3
+    assert points_for(7, Kind.VIIKKOKISA) == 1
+    assert points_for(None, Kind.VIIKKOKISA) == 1
+    assert points_for(1, Kind.PDGA) == 12
+
+
+def test_standings_order():
+    table = standings([
+        result("a", "Aino", 1), result("b", "Bertta", 7), result("b", "Bertta", 2, comp="c2"),
+        result("c", "Cecilia", 1, comp="c2"),
+    ])
+    # Aino 6, Cecilia 6 (yhtä monta voittoa -> nimen mukaan), Bertta 1 + 4 = 5
+    assert [(s.name, s.points) for s in table] == [("Aino", 6), ("Cecilia", 6), ("Bertta", 5)]
+    assert table[2].played == 2 and table[2].podiums == 1
+
+
+def test_period_start(now):
+    since, label = period_start("viikko", now)
+    assert since.weekday() == 0 and since <= now and label == "viikko 49"
+    assert period_start("kuukausi", now) == (datetime(2026, 12, 1, tzinfo=TZ), "joulukuu 2026")
+    assert period_start("kausi", now)[0] == datetime(2026, 1, 1, tzinfo=TZ)
+
+
+# ------------------------------------------------------------------ #
+# Tietokanta
+# ------------------------------------------------------------------ #
+async def test_club_results(db, now):
+    ts = int(now.timestamp())
+    r = result("111", "Aino", 1, played_at=ts)
+    assert await db.add_club_result(r) is True
+    assert await db.add_club_result(r) is False          # sama tulos vain kerran
+    await db.add_club_result(result("111", "Aino", 5, comp="old", played_at=ts - 60 * 86400))
+    got = await db.club_results_between(now - timedelta(days=7), None)
+    assert [g.competition_id for g in got] == ["c1"]
+
+    await db.set_player(42, metrix="111")
+    assert await db.discord_ids_for(["111", "999"]) == {"111": "42"}
+
+
+def test_congrats_embed():
+    e = fmt.congrats_embed([result("a", "Aino", 1), result("b", "Bertta", 3, kind=Kind.PDGA)], "Lakeus Disc Golf")
+    assert "Lakeus Disc Golf" in e.title
+    assert "Aino" in e.description and "Bertta" in e.description
+
+
+# ------------------------------------------------------------------ #
+# Tarinat
+# ------------------------------------------------------------------ #
+def _size(data: bytes) -> tuple[int, int]:
+    import io
+
+    return Image.open(io.BytesIO(data)).size
+
+
+def _comp(i: int, start: datetime) -> CompRow:
+    return CompRow(
+        str(i), f"Ahonkylän viikkari #{i}", f"https://discgolfmetrix.com/{i}", "Weekly", Kind.VIIKKOKISA, "",
+        start, None, "", "Ahonkylä Disc Golf → Kevät 2024", "Etelä-Pohjanmaa", "Ilmajoki", None, "",
+        None, None, 40, 12, "", [ClassInfo("MA3", "", None, 5)],
+    )
+
+
+def test_upcoming_story(now):
+    comps = [_comp(i, now + timedelta(days=i)) for i in range(1, 7)]
+    story = stories.upcoming_story(BRAND, "Ahonkylä Disc Golf", comps)
+    assert _size(story.data) == (1080, 1920)
+    assert story.caption.count("Ilmoittaudu:") == stories.MAX_UPCOMING
+    assert "https://discgolfmetrix.com/1" in story.caption
+
+
+def test_event_story():
+    story = stories.event_story(BRAND, "Ahonkylän talkoot", "la 12.12. klo 10", "Ahonkylä", "Kahvia tarjolla.")
+    assert _size(story.data) == (1080, 1920)
+    assert story.caption.startswith("📣 Ahonkylän talkoot") and "📍 Ahonkylä" in story.caption
+
+
+def test_greeting_texts():
+    nice = Forecast("Seinäjoki", temperature=8, wind=3, symbol=1)
+    cold = Forecast("Seinäjoki", temperature=-4, wind=3, symbol=1)
+    g = stories.greeting_texts("Ahonkylä", False, nice, 5, ["Honkakylä"], reason="talvikausi")
+    assert g.nice and "kiinni (talvikausi)" in g.title and "komia" in g.sub and g.items == ("Honkakylä",)
+    g = stories.greeting_texts("Ahonkylä", True, nice, 5, ["Honkakylä"], next_comp="Viikkari")
+    assert g.nice and "hyvä keli" in g.title and g.items == ("Viikkari",)
+    assert not stories.greeting_texts("Ahonkylä", True, cold, 5, []).nice
+
+
+def test_greeting_video_frames():
+    g = stories.greeting_texts("Ahonkylä", False, Forecast("x", 8, 3, 0, 1), 5, ["Honkakylä", "Kalajärvi"], footer="lähde: x")
+    frames = list(stories.greeting_frames(BRAND, g, seconds=1, fps=4))
+    assert len(frames) == 4 and frames[0].size == (1080, 1920)
+    data, ext = stories.encode_video(iter(frames), fps=4)
+    assert ext in ("mp4", "gif") and len(data) > 1000
+    assert "lähde: x" in stories.greeting_caption(BRAND, g)
+
+
+def test_photo_background(tmp_path):
+    Image.new("RGB", (1600, 1200), (250, 250, 250)).save(tmp_path / "rata.jpg")
+    (tmp_path / "muistiinpano.txt").write_text("ei kuva")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", str(tmp_path))
+    assert brand.photos == (str(tmp_path / "rata.jpg"),)
+    img = stories._canvas(brand)
+    assert img.size == (1080, 1920)
+    assert max(img.getpixel((540, 1000))) < 120      # valkoinen kuva tummennettu tekstin alle
+    frames = list(stories.greeting_frames(brand, stories.Greeting("Otsikko", "ala"), seconds=1, fps=2))
+    assert len(frames) == 2 and frames[1].size == (1080, 1920)      # zoomaus ei muuta kokoa
+    assert stories.find_photos("") == ()
+
+
+def test_own_template(tmp_path):
+    Image.new("RGB", (1080, 1920), (10, 80, 160)).save(tmp_path / "pohja.png")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", "", str(tmp_path / "pohja.png"))
+    img = stories._canvas(brand)
+    assert img.getpixel((540, 200)) == (10, 80, 160)        # pohja sellaisenaan, ei logoa eikä tummennusta
+    assert stories.Brand.from_config("x", "", "", "", str(tmp_path / "puuttuu.png")).template == ""
+
+
+def test_course_matches():
+    assert course_matches("Ahonkylä Disc Golf → Kevät 2024", "Ahonkylä Disc Golf")
+    assert not course_matches("Joupin frisbeegolfrata", "Ahonkylä Disc Golf")
+    assert not course_matches("Mikä tahansa", "")
+
+
+# ------------------------------------------------------------------ #
+# Sää ja frisbeegolfradat.fi
+# ------------------------------------------------------------------ #
+def test_parse_forecast(now):
+    fc = parse_forecast(sample("fmi_forecast.xml"), "Seinäjoki", now, TZ)
+    # Vain klo 9–18: 21:n sadetta ja 7:n pakkasta ei lasketa
+    assert fc.temperature == 7.2 and fc.wind == 6.1
+    assert fc.symbol == 3 and fc.is_dry and fc.is_nice(5) and not fc.is_nice(8)
+    assert fc.summary == "+7 °C, pilvistä, tuulta 6 m/s"
+
+
+def test_fgr_status():
+    course = fgr.parse_course(sample("fgr_course.json"))
+    assert course.name == "Ahonkylän frisbeegolfrata" and course.holes == 18 and course.winter == "2"
+    closures = fgr.parse_closures(sample("fgr_news.json"))
+    assert closures == ["Metsätyöt väylillä 3-7"]
+    assert fgr.decide_status(course, closures, date(2026, 6, 1)).reason == "Metsätyöt väylillä 3-7"
+    assert fgr.decide_status(course, [], date(2026, 12, 4)) == fgr.CourseStatus(False, "talvikausi", "talvi")
+    assert fgr.decide_status(course, [], date(2026, 6, 1)).is_open
+
+
+def test_fgr_nearby():
+    courses = fgr.parse_course_list(sample("fgr_courses.json"))
+    home = courses[0]
+    winter = [c.slug for c in fgr.pick_nearby(home, courses, date(2026, 12, 4))]
+    # Talvella talvipelattavat ensin, kotirata ja suljetut pois
+    assert winter[:2] == ["ahonkyla-discgolf-puttirata", "honkakylan-frisbeegolfrata"]
+    assert "ahonkyla-discgolf" not in winter and "suljettu-rata" not in winter
+    summer = [c.slug for c in fgr.pick_nearby(home, courses, date(2026, 6, 1))]
+    assert summer[0] == "ahonkyla-discgolf-puttirata"       # lähin
+    assert courses[2].label == "Frisbeegolf Kalajärvi (Seinäjoki)"

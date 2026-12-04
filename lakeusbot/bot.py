@@ -30,6 +30,7 @@ EXTENSIONS = [
     "lakeusbot.cogs.results",
     "lakeusbot.cogs.players",
     "lakeusbot.cogs.discs",
+    "lakeusbot.cogs.social",
     "lakeusbot.cogs.admin",
     "lakeusbot.jobs",
 ]
@@ -41,6 +42,7 @@ CHANNEL_KEYS = {
     "results": "Tulokset ja seuramenestys",
     "spots": "Paikat vähissä",
     "discs": "Uudet kiekot",
+    "social": "Somejulkaisut (Instagram-tarinat)",
 }
 
 
@@ -120,7 +122,10 @@ class LakeusBot(commands.Bot):
             return int(stored)
         return getattr(self.config.channels, key)
 
-    async def send_to(self, key: str, *, embeds: list[discord.Embed] | None = None, content: str | None = None) -> bool:
+    async def send_to(
+        self, key: str, *, embeds: list[discord.Embed] | None = None, content: str | None = None,
+        files: list[discord.File] | None = None,
+    ) -> bool:
         """Lähettää viestin ilmoituskanavalle. Palauttaa True, jos lähetys onnistui."""
         channel_id = await self.channel_id(key)
         if not channel_id:
@@ -132,7 +137,8 @@ class LakeusBot(commands.Bot):
                 channel = await self.fetch_channel(channel_id)
             embeds = embeds or []
             for i in range(0, max(len(embeds), 1), 10):  # Discord sallii 10 upotusta per viesti
-                await channel.send(content=content if i == 0 else None, embeds=embeds[i : i + 10])
+                first = i == 0
+                await channel.send(content=content if first else None, embeds=embeds[i : i + 10], files=(files or []) if first else [])
             return True
         except discord.HTTPException:
             log.exception("Viestin lähetys kanavalle %s (%s) epäonnistui", key, channel_id)

@@ -1,0 +1,4 @@
+{"data": [
+ {"id": "n1", "slug": "rata-uudistuu", "title": "Rata uudistuu", "scope": "course", "kind": "notice", "endsAt": null, "course": {"slug": "ahonkyla-discgolf", "name": "Ahonkylän frisbeegolfrata"}},
+ {"id": "n2", "slug": "metsatyot", "title": "Metsätyöt väylillä 3-7", "scope": "course", "kind": "closure", "endsAt": "2026-12-10T21:59:59.999Z", "course": {"slug": "ahonkyla-discgolf", "name": "Ahonkylän frisbeegolfrata"}}
+], "meta": {"total": 2, "take": 20, "skip": 0}}

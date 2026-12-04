@@ -4,3 +4,5 @@ aiosqlite>=0.20
 beautifulsoup4>=4.12
 python-dotenv>=1.0
 tzdata
+pillow>=10.1
+imageio-ffmpeg>=0.5

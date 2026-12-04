@@ -5,8 +5,9 @@
 | refresh_competitions | 3 h           | hakee kisalistat, ilmoittaa uudet kisat                      |
 | refresh_details      | 30 min        | hakee kisasivuja: ilmoittautumisajat, paikat, luokat;        |
 |                      |               | ilmoittaa avautuvat ilmoittautumiset ja vähissä olevat paikat|
-| refresh_results      | 1 h           | hakee pelattujen viikkareiden tulokset, ilmoittaa ne ja      |
-|                      |               | seuran pelaajien palkintosijat                               |
+| refresh_results      | 1 h           | hakee pelattujen viikkareiden ja PDGA-kisojen tulokset,      |
+|                      |               | kirjaa seuran pelaajien tulokset pistekisaan ja onnittelee   |
+|                      |               | palkintosijoista                                             |
 | refresh_discs        | 24 h          | hakee PDGA:n kiekkolistan, ilmoittaa uudet kiekot            |
 
 Ensimmäisellä käynnistyksellä (tyhjä tietokanta) kaikki tallennetaan hiljaa,
@@ -26,6 +27,7 @@ from discord.ext import commands, tasks
 from . import formatting as fmt
 from .dates import fmt_date
 from .models import Kind
+from .scoring import ClubResult
 from .services import metrix_lists, pdga_discs
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
@@ -195,7 +197,10 @@ class Jobs(commands.Cog):
     # 3. Tulokset ja seuramenestys
     # ------------------------------------------------------------------ #
     async def update_results(self) -> int:
-        """Hakee pelattujen viikkareiden tulokset lähimaakunnista. Palauttaa löytyneiden määrän."""
+        """Hakee pelattujen kisojen tulokset (lähimaakuntien viikkarit ja PDGA-kisat).
+
+        Palauttaa löytyneiden tulosten määrän.
+        """
         now = self.bot.now()
         found = 0
         members = await self.db.club_member_ids()
@@ -211,33 +216,50 @@ class Jobs(commands.Cog):
             found += 1
             await self.db.save_results(results, now)
             await self.db.mark([row.id], "results_posted")
-            podium_members = await self._record_club_podiums(row, results, members)
-            if row.region == self.bot.config.home_region:
+            podiums = await self._record_club_results(row, results, members)
+            if row.region == self.bot.config.home_region and row.kind is not Kind.PDGA:
                 await self.bot.send_to("results", embeds=[fmt.results_embed(row, results, members)])
-            if podium_members:
-                text = "🏆 **Seuran pelaajat palkintopallilla!**\n" + "\n".join(podium_members)
-                await self.bot.send_to("results", content=text)
+            if podiums:
+                await self.congratulate(podiums)
             await asyncio.sleep(1)
         return found
 
-    async def _record_club_podiums(self, row: "CompRow", results, members: set[str]) -> list[str]:
-        """Kirjaa seuran pelaajien top 3 -sijat. Palauttaa uudet sijat tekstinä ilmoitusta varten."""
+    async def _record_club_results(self, row: "CompRow", results, members: set[str]) -> list[ClubResult]:
+        """Kirjaa seuran pelaajien tulokset pistekisaan. Palauttaa uudet palkintosijat onnittelua varten.
+
+        Palkintosijalle päässeen tuntemattoman pelaajan seura tarkistetaan
+        Metrix-profiilista (kerran), ja seuran pelaaja lisätään jäsenlistaan.
+        """
         cfg = self.bot.config
-        lines = []
-        for class_name, podium in results.podium_by_class().items():
+        for podium in results.podium_by_class().values():
             for r in podium:
-                if not r.metrix_id:
-                    continue
-                if r.metrix_id not in members and r.metrix_id not in self._club_checked and self.bot.metrix.configured:
-                    # Tuntematon pelaaja: tarkistetaan profiilista (kerran), kuuluuko hän seuraan.
+                if r.metrix_id and r.metrix_id not in members and r.metrix_id not in self._club_checked and self.bot.metrix.configured:
                     self._club_checked.add(r.metrix_id)
                     profile = await self.bot.metrix.fetch_player(r.metrix_id)
                     if any(cfg.club_name.lower() in c.lower() for c in profile.clubs):
                         await self.db.add_club_member(r.metrix_id, r.name, self.bot.now())
                         members.add(r.metrix_id)
-                if r.metrix_id in members and await self.db.add_podium(r.metrix_id, r.name, row, class_name, r.place or 0):
-                    lines.append(f"{fmt.MEDALS.get(r.place, '•')} {r.name} – {row.name} ({class_name})")
-        return lines
+
+        new_podiums = []
+        played_at = int(row.start_at.timestamp()) if row.start_at else None
+        for r in results.rows:
+            if not r.metrix_id or r.metrix_id not in members:
+                continue
+            result = ClubResult(
+                r.metrix_id, r.name, row.id, row.name, row.kind, r.class_name or "Kaikki", r.place, r.to_par, played_at
+            )
+            is_new = await self.db.add_club_result(result)
+            if result.is_podium:
+                await self.db.add_podium(r.metrix_id, r.name, row, result.class_name, r.place or 0)
+                if is_new:
+                    new_podiums.append(result)
+        return new_podiums
+
+    async def congratulate(self, podiums: list[ClubResult]) -> None:
+        """Onnittelee seuran pelaajia palkintosijoista tuloskanavalla (linkittäneet mainitaan)."""
+        discord_ids = await self.db.discord_ids_for([p.metrix_id for p in podiums])
+        mentions = " ".join(dict.fromkeys(f"<@{discord_ids[p.metrix_id]}>" for p in podiums if p.metrix_id in discord_ids))
+        await self.bot.send_to("results", content=mentions or None, embeds=[fmt.congrats_embed(podiums, self.bot.config.club_name)])
 
     @tasks.loop(minutes=60)
     async def refresh_results(self) -> None:

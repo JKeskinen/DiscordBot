@@ -11,6 +11,7 @@ import discord
 from .dates import discord_relative, fmt_date, fmt_short
 from .db import CompRow
 from .models import CompetitionResults, Kind
+from .scoring import ClubResult, Standing
 from .services.pdga_discs import Disc
 
 COLORS = {
@@ -163,6 +164,28 @@ def results_embed(row: CompRow, results: CompetitionResults, highlight: set[str]
     e.description = "\n".join(podium_lines(results, highlight))[:DESC_LIMIT] or "Ei tuloksia."
     e.set_footer(text=f"{fmt_date(row.start_at, with_time=False)} · {row.place_text}")
     return e
+
+
+# --------------------------------------------------------------------------- #
+# Seuran pistekisa
+# --------------------------------------------------------------------------- #
+def congrats_embed(podiums: list[ClubResult], club_name: str) -> discord.Embed:
+    """"Onnittelut!" -viesti seuran pelaajien palkintosijoista."""
+    lines = [
+        f"{MEDALS.get(p.place, '•')} **{escape(p.name)}** – {p.place}. sija, {escape(p.class_name)}"
+        f" ({p.to_par}) · {escape(p.competition_name)} · +{p.points} p"
+        for p in sorted(podiums, key=lambda p: (p.place or 9, p.name))
+    ]
+    e = discord.Embed(title=f"🎉 Onnittelut, {club_name}!", description="\n".join(lines)[:DESC_LIMIT], color=RESULTS)
+    e.set_footer(text="Pisteet seuran pistekisaan · /seura pisteet")
+    return e
+
+
+def standings_lines(table: list[Standing]) -> list[str]:
+    return [
+        f"**{i}.** {escape(s.name)} – **{s.points} p** ({s.played} kisaa, 🥇 {s.wins}, podiumit {s.podiums})"
+        for i, s in enumerate(table, start=1)
+    ]
 
 
 # --------------------------------------------------------------------------- #
