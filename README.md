@@ -145,3 +145,6 @@ Lokit ovat kansiossa `data/logs/`.
 
 - [docs/ARKKITEHTUURI.md](docs/ARKKITEHTUURI.md) – miten botti on rakennettu
 - [docs/MUOKKAUSOHJE.md](docs/MUOKKAUSOHJE.md) – näin lisäät komennon, asetuksen tai ilmoituksen
+- [docs/KAYTTOEHDOT.md](docs/KAYTTOEHDOT.md) ja [docs/TIETOSUOJA.md](docs/TIETOSUOJA.md) – käyttöehdot ja
+  tietosuojaseloste (linkit Discord Developer Portaliin: *General Information → Terms of Service URL /
+  Privacy Policy URL*)
