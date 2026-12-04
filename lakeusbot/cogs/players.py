@@ -41,11 +41,12 @@ def pdga_embed(p: PdgaPlayer) -> discord.Embed:
         return discord.Embed(
             title=f"PDGA #{p.number}",
             url=p.url,
-            description="PDGA:n sivu ei päästänyt bottia lukemaan tietoja. Avaa profiili linkistä.",
+            description="PDGA:n tietoja ei saatu luettua. Avaa profiili linkistä.",
             color=fmt.COLORS[Kind.PDGA],
         )
     e = discord.Embed(title=f"{p.name}"[:256], url=p.url, color=fmt.COLORS[Kind.PDGA])
     for label, value in (
+        ("PDGA #", p.number),
         ("Rating", p.rating),
         ("Luokka", p.classification),
         ("Jäsenyys", p.membership),
@@ -53,6 +54,7 @@ def pdga_embed(p: PdgaPlayer) -> discord.Embed:
     ):
         if value:
             e.add_field(name=label, value=value[:1024])
+    e.set_footer(text="Tiedot: PDGA (pdga.com)")   # PDGA:n API:n ehdot vaativat lähdemaininnan
     return e
 
 
@@ -103,7 +105,7 @@ class Players(commands.Cog):
             await interaction.response.send_message("PDGA-numeroa ei ole linkitetty. Käytä /pdga linkita <numero>.", ephemeral=True)
             return
         await interaction.response.defer()
-        await interaction.followup.send(embed=pdga_embed(await fetch_pdga_player(self.bot.http_client, number)))
+        await interaction.followup.send(embed=pdga_embed(await fetch_pdga_player(self.bot.http_client, number, self.bot.pdga_api)))
 
     @pdga.command(name="linkita", description="Tallenna oma PDGA-numerosi")
     async def pdga_link(self, interaction: discord.Interaction, numero: app_commands.Range[int, 1]) -> None:

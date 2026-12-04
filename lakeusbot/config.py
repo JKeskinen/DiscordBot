@@ -91,6 +91,8 @@ class Config:
     metrix_cookie: str = field(default="", repr=False)
     metrix_email: str = field(default="", repr=False)
     metrix_password: str = field(default="", repr=False)
+    pdga_api_user: str = field(default="", repr=False)
+    pdga_api_password: str = field(default="", repr=False)
 
     @classmethod
     def load(cls, env_file: str | os.PathLike | None = None, require_token: bool = True) -> "Config":
@@ -124,6 +126,8 @@ class Config:
             metrix_cookie=os.environ.get("METRIX_COOKIE", "").strip(),
             metrix_email=os.environ.get("METRIX_EMAIL", "").strip(),
             metrix_password=os.environ.get("METRIX_PASSWORD", ""),
+            pdga_api_user=os.environ.get("PDGA_API_USER", "").strip(),
+            pdga_api_password=os.environ.get("PDGA_API_PASSWORD", ""),
         )
 
     @property

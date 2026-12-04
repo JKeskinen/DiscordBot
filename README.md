@@ -132,8 +132,11 @@ Lokit ovat kansiossa `data/logs/`.
 
 ## Rajoitukset
 
-- **PDGA:n pelaajasivut** ovat Cloudflare-suojauksen takana. Jos sivu ei aukea botille,
-  `/pdga profiili` näyttää linkin profiiliin ilman ratingia.
+- **PDGA:n pelaajasivut** ovat Cloudflare-suojauksen takana, joten rating haetaan PDGA:n
+  virallisesta API:sta. Tunnukset haetaan PDGA:lta (https://www.pdga.com/dev/api) ja
+  kirjoitetaan `.env`-tiedostoon (`PDGA_API_USER`, `PDGA_API_PASSWORD`). Ilman niitä
+  `/pdga profiili` näyttää vain linkin profiiliin. Rating näkyy vain jäsenille, joiden
+  jäsenyys on voimassa.
 - **Metrixin pelaajasivut** vaativat kirjautumisen. Ilman `METRIX_EMAIL`- ja
   `METRIX_PASSWORD`-asetuksia (tai `METRIX_COOKIE`) `/metrix profiili` näyttää vain linkin,
   eikä seuran pelaajia tunnisteta automaattisesti (jäsenet voi lisätä käsin komennolla `/seura lisaa`).
