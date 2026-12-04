@@ -72,3 +72,12 @@ async def test_cookie_is_used_without_login():
     http = FakeHttp()
     assert (await MetrixAccount(http, cookie="PHPSESSID=x").fetch_player("1")).available
     assert http.posts == []
+
+
+def test_clubs_skip_menu_links():
+    from lakeusbot.services.players import parse_metrix_player
+    page = PROFILE + (
+        '<a href="/?u=clubs">Seurat</a><a href="?u=clubs&amp;view=my">Seura</a>'
+        '<a href="/?u=clubs&amp;club_id=1234">Lakeus Disc Golf</a>'
+    )
+    assert parse_metrix_player(page, "1").clubs == ["Lakeus Disc Golf"]
