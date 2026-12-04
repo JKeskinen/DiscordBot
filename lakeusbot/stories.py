@@ -51,6 +51,7 @@ MUTED: RGB = (165, 165, 170)
 CARD: RGB = (44, 44, 50)
 MAX_UPCOMING = 4
 VIDEO_SECONDS, VIDEO_FPS = 6, 25
+TEMPLATE_TEXT_TOP = 520         # omassa pohjakuvassa tekstit alkavat tästä (logolle jää tilaa ylös)
 ZOOM = 0.08                     # taustakuvan hidas zoomaus videon aikana (8 %)
 WEEKDAYS = ["ma", "ti", "ke", "to", "pe", "la", "su"]
 
@@ -76,10 +77,12 @@ class Brand:
     accent: RGB = (255, 205, 0)
     logo_path: str = ""
     photos: tuple[str, ...] = ()     # taustakuvat radalta (tiedostot); tyhjä = tumma pohja
+    template: str = ""               # oma pohjakuva 1080×1920 (logo mukana), käytetään sellaisenaan
 
     @classmethod
-    def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "") -> "Brand":
-        return cls(club_name, parse_color(color), logo_path, find_photos(photos))
+    def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "", template: str = "") -> "Brand":
+        template = template if template and Path(template).is_file() else ""
+        return cls(club_name, parse_color(color), logo_path, find_photos(photos), template)
 
     @property
     def hashtag(self) -> str:
@@ -179,6 +182,13 @@ def _photo_background(path: str) -> Image.Image:
     return Image.composite(dark, photo, shade)
 
 
+@lru_cache(maxsize=2)
+def _template(path: str) -> Image.Image:
+    from PIL import ImageOps
+
+    return ImageOps.fit(Image.open(path).convert("RGB"), (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS)
+
+
 def _pick_photo(brand: Brand) -> str | None:
     """Päivän kuva: sama kuva koko päivän, seuraavana päivänä seuraava."""
     if not brand.photos:
@@ -198,7 +208,9 @@ def _logo(path: str, max_width: int) -> Image.Image | None:
 
 
 def _background(brand: Brand) -> Image.Image:
-    """Päivän taustakuva radalta tummennettuna, tai tumma liukuväri, jos kuvia ei ole."""
+    """Oma pohjakuva, päivän taustakuva radalta tummennettuna, tai tumma liukuväri."""
+    if brand.template:
+        return _template(brand.template).copy()
     photo = _pick_photo(brand)
     if photo:
         return _photo_background(photo).copy()
@@ -211,12 +223,10 @@ def _background(brand: Brand) -> Image.Image:
 
 
 def _decorate(img: Image.Image, brand: Brand) -> Image.Image:
-    """Piirtää kulmiin seuran värin raidat ja ylös logon (tai seuran nimen)."""
+    """Piirtää ylös logon (tai seuran nimen). Oma pohjakuva (STORY_TEMPLATE) sisältää jo logon."""
+    if brand.template:
+        return img
     d = ImageDraw.Draw(img)
-    for i, w in enumerate((26, 12)):
-        off = i * 60
-        d.polygon([(WIDTH - 260 + off, 0), (WIDTH - 260 + off + w, 0), (WIDTH, 260 - off - w), (WIDTH, 260 - off)], fill=brand.accent)
-        d.polygon([(0, HEIGHT - 260 + off), (0, HEIGHT - 260 + off + w), (260 - off - w, HEIGHT), (260 - off, HEIGHT)], fill=brand.accent)
     logo = _logo(brand.logo_path, 620)
     if logo is not None:
         img.paste(logo, ((WIDTH - logo.width) // 2, SAFE_TOP), logo)
@@ -240,6 +250,8 @@ def _zoom(img: Image.Image, factor: float) -> Image.Image:
 
 
 def _header_bottom(brand: Brand) -> int:
+    if brand.template:
+        return TEMPLATE_TEXT_TOP
     logo = _logo(brand.logo_path, 620)
     return SAFE_TOP + (logo.height if logo is not None else 110) + 60
 
@@ -248,13 +260,6 @@ def _png(img: Image.Image) -> bytes:
     out = io.BytesIO()
     img.save(out, format="PNG", optimize=True)
     return out.getvalue()
-
-
-def _section(d: ImageDraw.ImageDraw, y: int, title: str, brand: Brand) -> int:
-    f = _font(32, True)
-    _text(d, (MARGIN, y), title, font=f, fill=brand.accent)
-    d.rectangle([MARGIN, y + 46, MARGIN + 90, y + 51], fill=brand.accent)
-    return y + 80
 
 
 def _footer(d: ImageDraw.ImageDraw, text: str) -> None:
@@ -286,7 +291,6 @@ def render_upcoming(brand: Brand, course: str, comps: list["CompRow"]) -> bytes:
     card_h = min(250, room // max(len(comps[:MAX_UPCOMING]), 1) - 26)
     for c in comps[:MAX_UPCOMING]:
         d.rounded_rectangle([MARGIN, y, WIDTH - MARGIN, y + card_h], radius=28, fill=CARD)
-        d.rounded_rectangle([MARGIN, y, MARGIN + 14, y + card_h], radius=7, fill=brand.accent)
         x, inner = MARGIN + 44, width - 80
         _text(d, (x, y + 24), _when(c.start_at, c.date_raw).upper(), font=_font(32, True), fill=brand.accent)
         name_lines = _wrap(d, c.name, _font(40, True), inner, max_lines=2)
@@ -329,9 +333,7 @@ def render_event(brand: Brand, title: str, when: str, place: str, text: str) -> 
     img = _canvas(brand)
     d = ImageDraw.Draw(img)
     width = WIDTH - 2 * MARGIN
-    y = _header_bottom(brand) + 40
-    d.rectangle([WIDTH / 2 - 120, y, WIDTH / 2 + 120, y + 8], fill=brand.accent)
-    y += 60
+    y = _header_bottom(brand) + 100
     for line in _wrap(d, title.upper(), _font(76, True), width, 3):
         _center(d, y, line, _font(76, True), TEXT)
         y += 92
@@ -436,16 +438,11 @@ def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps
     """Tuottaa videon ruudut (PIL-kuvia) yksi kerrallaan."""
     background, base, layers = _greeting_layers(brand, g)
     zoom = ZOOM if _pick_photo(brand) else 0.0       # liukuväriä ei kannata zoomata
-    line_y = _header_bottom(brand) + 60               # kultainen viiva otsikon yllä
     total = seconds * fps
     for n in range(total):
         t = n / fps
         frame = _zoom(background, 1 + zoom * n / max(total - 1, 1)) if zoom else background.copy()
         frame.paste(base, (0, 0), base)
-        d = ImageDraw.Draw(frame)
-        half = 120 * _ease(t / 0.8)                   # viiva piirtyy keskeltä reunoille
-        if half > 0:
-            d.rectangle([WIDTH / 2 - half, line_y, WIDTH / 2 + half, line_y + 8], fill=brand.accent)
         for im, y, start in layers:
             k = _ease((t - start) / 0.6)
             if k <= 0:

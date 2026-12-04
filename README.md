@@ -69,7 +69,11 @@ Tarinoissa ei näytetä pelaajien nimiä, tuloksia eikä pistekisaa: ne pysyvät
 Seuran logo: kopioi PNG-tiedosto (läpinäkyvä tausta, vaalea teksti) esimerkiksi polkuun
 `data/logo.png` ja aseta `.env`-tiedostoon `CLUB_LOGO=data/logo.png`. Taustakuvat radalta
 (seuran omat kuvat, mieluiten pystykuvia) kansioon `data/kuvat` ja `CLUB_PHOTOS=data/kuvat`;
-kuva vaihtuu päivittäin, ja videossa taustakuva zoomautuu hitaasti. Aseta myös somekanava
+kuva vaihtuu päivittäin, ja videossa taustakuva zoomautuu hitaasti.
+
+Oman ulkoasun voi suunnitella itse (esim. Canva tai Figma): tee 1080×1920 PNG-pohja, jossa on
+tausta, logo ja koristeet, ja jätä tekstille tilaa 520 px kohdalta alaspäin. Aseta
+`STORY_TEMPLATE=data/pohja.png`, jolloin botti kirjoittaa vain tekstit pohjan päälle. Aseta myös somekanava
 komennolla `/asetukset kanava` → *Somejulkaisut*.
 
 ## Automaattiset ilmoitukset

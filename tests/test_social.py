@@ -136,6 +136,14 @@ def test_photo_background(tmp_path):
     assert stories.find_photos("") == ()
 
 
+def test_own_template(tmp_path):
+    Image.new("RGB", (1080, 1920), (10, 80, 160)).save(tmp_path / "pohja.png")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", "", str(tmp_path / "pohja.png"))
+    img = stories._canvas(brand)
+    assert img.getpixel((540, 200)) == (10, 80, 160)        # pohja sellaisenaan, ei logoa eikä tummennusta
+    assert stories.Brand.from_config("x", "", "", "", str(tmp_path / "puuttuu.png")).template == ""
+
+
 def test_course_matches():
     assert course_matches("Ahonkylä Disc Golf → Kevät 2024", "Ahonkylä Disc Golf")
     assert not course_matches("Joupin frisbeegolfrata", "Ahonkylä Disc Golf")
