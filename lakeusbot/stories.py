@@ -13,9 +13,9 @@ Jokainen palauttaa `Story`-olion: tiedoston tavut, tiedostonimen ja valmiin
 saatetekstin, jonka voi kopioida Instagramiin. Jäsenet, jotka ovat kieltäneet
 nimensä julkaisemisen (`/seura julkisuus`), jätetään pois kuvista ja teksteistä.
 
-Ulkoasua muutetaan tämän tiedoston vakioista. Seuran pääväri ja logo tulevat
-`.env`-tiedostosta (CLUB_COLOR, CLUB_LOGO). Logon teksti on valkoinen, joten
-pohja on tumma.
+Ulkoasua muutetaan tämän tiedoston vakioista. Seuran pääväri, logo ja taustakuvat
+radalta tulevat `.env`-tiedostosta (CLUB_COLOR, CLUB_LOGO, CLUB_PHOTOS). Taustakuva
+tummennetaan, koska logon ja tekstien väri on valkoinen. Kuvia vaihdetaan päivittäin.
 
 Video tehdään ffmpeg-ohjelmalla (Python-paketti imageio-ffmpeg tuo sen mukanaan).
 Jos ffmpeg puuttuu, video tallennetaan animoituna GIF-kuvana.
@@ -57,6 +57,7 @@ MAX_PODIUM_ROWS = 7
 MAX_STANDING_ROWS = 5
 MAX_UPCOMING = 4
 VIDEO_SECONDS, VIDEO_FPS = 6, 25
+ZOOM = 0.08                     # taustakuvan hidas zoomaus videon aikana (8 %)
 WEEKDAYS = ["ma", "ti", "ke", "to", "pe", "la", "su"]
 
 # Fontit haetaan järjestyksessä; ensimmäinen löytyvä käytetään.
@@ -80,10 +81,11 @@ class Brand:
     club_name: str
     accent: RGB = (255, 205, 0)
     logo_path: str = ""
+    photos: tuple[str, ...] = ()     # taustakuvat radalta (tiedostot); tyhjä = tumma pohja
 
     @classmethod
-    def from_config(cls, club_name: str, color: str, logo_path: str) -> "Brand":
-        return cls(club_name, parse_color(color), logo_path)
+    def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "") -> "Brand":
+        return cls(club_name, parse_color(color), logo_path, find_photos(photos))
 
     @property
     def hashtag(self) -> str:
@@ -135,8 +137,61 @@ def _wrap(draw: ImageDraw.ImageDraw, text: str, font, max_width: float, max_line
     return [_fit(draw, line, font, max_width) for line in lines]
 
 
+SHADOW = (0, 0, 0)
+
+
+def _text(draw: ImageDraw.ImageDraw, xy: tuple[float, float], text: str, font=None, fill=None) -> None:
+    """Teksti varjolla, jotta se erottuu myös vaaleasta taustakuvasta."""
+    x, y = xy
+    off = max(2, getattr(font, "size", 40) // 20)
+    draw.text((x + off, y + off), text, font=font, fill=SHADOW)
+    draw.text((x, y), text, font=font, fill=fill)
+
+
 def _center(draw: ImageDraw.ImageDraw, y: float, text: str, font, fill) -> None:
-    draw.text(((WIDTH - draw.textlength(text, font=font)) / 2, y), text, font=font, fill=fill)
+    _text(draw, ((WIDTH - draw.textlength(text, font=font)) / 2, y), text, font=font, fill=fill)
+
+
+PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def find_photos(spec: str) -> tuple[str, ...]:
+    """CLUB_PHOTOS-asetus -> kuvatiedostot. Arvo voi olla kansio tai pilkuilla eroteltu lista tiedostoja."""
+    out: list[str] = []
+    for part in (p.strip() for p in (spec or "").split(",") if p.strip()):
+        path = Path(part)
+        if path.is_dir():
+            out += sorted(str(f) for f in path.iterdir() if f.suffix.lower() in PHOTO_SUFFIXES)
+        elif path.is_file():
+            out.append(str(path))
+    return tuple(out)
+
+
+@lru_cache(maxsize=8)
+def _photo_background(path: str) -> Image.Image:
+    """Kuva rajattuna tarinan kokoon ja tummennettuna, jotta teksti erottuu."""
+    from PIL import ImageOps
+
+    photo = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    photo = ImageOps.fit(photo, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS, centering=(0.5, 0.45))
+    # Tummennus: ylä- ja alareuna tummempia (logo, alateksti), keskikohta hieman vaaleampi.
+    shade = Image.new("L", (1, HEIGHT))
+    for y in range(HEIGHT):
+        t = y / HEIGHT
+        edge = max(0.0, 1 - min(t, 1 - t) * 4)            # 1 reunoilla, 0 neljänneksen päässä
+        shade.putpixel((0, y), int(255 * (0.62 + 0.25 * edge)))
+    shade = shade.resize((WIDTH, HEIGHT))
+    dark = Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND_TOP)
+    return Image.composite(dark, photo, shade)
+
+
+def _pick_photo(brand: Brand) -> str | None:
+    """Päivän kuva: sama kuva koko päivän, seuraavana päivänä seuraava."""
+    if not brand.photos:
+        return None
+    import time
+
+    return brand.photos[int(time.time() // 86400) % len(brand.photos)]
 
 
 @lru_cache(maxsize=4)
@@ -148,25 +203,46 @@ def _logo(path: str, max_width: int) -> Image.Image | None:
     return logo
 
 
-def _canvas(brand: Brand) -> Image.Image:
-    """Tumma liukuväripohja, kulmissa seuran värin raidat ja ylhäällä logo (tai seuran nimi)."""
+def _background(brand: Brand) -> Image.Image:
+    """Päivän taustakuva radalta tummennettuna, tai tumma liukuväri, jos kuvia ei ole."""
+    photo = _pick_photo(brand)
+    if photo:
+        return _photo_background(photo).copy()
     img = Image.new("RGB", (WIDTH, HEIGHT))
     d = ImageDraw.Draw(img)
     for y in range(HEIGHT):
         t = y / HEIGHT
         d.line([(0, y), (WIDTH, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip(BACKGROUND_TOP, BACKGROUND_BOTTOM)))
-    # Vinot raidat oikeaan yläkulmaan ja vasempaan alakulmaan
+    return img
+
+
+def _decorate(img: Image.Image, brand: Brand) -> Image.Image:
+    """Piirtää kulmiin seuran värin raidat ja ylös logon (tai seuran nimen)."""
+    d = ImageDraw.Draw(img)
     for i, w in enumerate((26, 12)):
         off = i * 60
         d.polygon([(WIDTH - 260 + off, 0), (WIDTH - 260 + off + w, 0), (WIDTH, 260 - off - w), (WIDTH, 260 - off)], fill=brand.accent)
         d.polygon([(0, HEIGHT - 260 + off), (0, HEIGHT - 260 + off + w), (260 - off - w, HEIGHT), (260 - off, HEIGHT)], fill=brand.accent)
-
     logo = _logo(brand.logo_path, 620)
     if logo is not None:
         img.paste(logo, ((WIDTH - logo.width) // 2, SAFE_TOP), logo)
     else:
         _center(d, SAFE_TOP + 40, brand.club_name.upper(), _font(54, True), brand.accent)
     return img
+
+
+def _canvas(brand: Brand) -> Image.Image:
+    """Tarinan pohja: taustakuva, raidat ja logo."""
+    return _decorate(_background(brand), brand)
+
+
+def _zoom(img: Image.Image, factor: float) -> Image.Image:
+    """Rajaa keskeltä ja suurentaa (hidas zoomaus videossa)."""
+    if factor <= 1.0:
+        return img.copy()
+    w, h = int(WIDTH / factor), int(HEIGHT / factor)
+    left, top = (WIDTH - w) // 2, (HEIGHT - h) // 2
+    return img.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR, box=(left, top, left + w, top + h))
 
 
 def _header_bottom(brand: Brand) -> int:
@@ -182,7 +258,7 @@ def _png(img: Image.Image) -> bytes:
 
 def _section(d: ImageDraw.ImageDraw, y: int, title: str, brand: Brand) -> int:
     f = _font(32, True)
-    d.text((MARGIN, y), title, font=f, fill=brand.accent)
+    _text(d, (MARGIN, y), title, font=f, fill=brand.accent)
     d.rectangle([MARGIN, y + 46, MARGIN + 90, y + 51], fill=brand.accent)
     return y + 80
 
@@ -206,7 +282,7 @@ def render_results(brand: Brand, period: str, podiums: list[ClubResult], table: 
     y = _section(d, y, "PALKINTOSIJAT", brand)
     rows = sorted(podiums, key=lambda p: (p.place or 9, p.name))[:MAX_PODIUM_ROWS]
     if not rows:
-        d.text((MARGIN, y), "Ei palkintosijoja tällä jaksolla.", font=_font(36), fill=MUTED)
+        _text(d, (MARGIN, y), "Ei palkintosijoja tällä jaksolla.", font=_font(36), fill=MUTED)
         y += 70
     for p in rows:
         color = MEDAL_COLORS.get(p.place or 0, brand.accent)
@@ -214,18 +290,18 @@ def render_results(brand: Brand, period: str, podiums: list[ClubResult], table: 
         num, f = str(p.place), _font(36, True)
         d.text((MARGIN + 32 - d.textlength(num, font=f) / 2, y + 12), num, font=f, fill=BACKGROUND_TOP)
         name_font = _font(40, True)
-        d.text((MARGIN + 90, y - 2), _fit(d, f"{p.name}  {p.to_par}", name_font, width - 90), font=name_font, fill=TEXT)
-        d.text((MARGIN + 90, y + 48), _fit(d, f"{p.competition_name} · {p.class_name}", _font(28), width - 90), font=_font(28), fill=MUTED)
+        _text(d, (MARGIN + 90, y - 2), _fit(d, f"{p.name}  {p.to_par}", name_font, width - 90), font=name_font, fill=TEXT)
+        _text(d, (MARGIN + 90, y + 48), _fit(d, f"{p.competition_name} · {p.class_name}", _font(28), width - 90), font=_font(28), fill=MUTED)
         y += 112
 
     y = max(y + 30, SAFE_BOTTOM - 90 - 80 - MAX_STANDING_ROWS * 62)
     y = _section(d, y, "PISTEKISAN KÄRKI", brand)
     for i, s in enumerate(table[:MAX_STANDING_ROWS], start=1):
         f, fb = _font(38), _font(38, True)
-        d.text((MARGIN, y), f"{i}.", font=fb, fill=MUTED)
-        d.text((MARGIN + 70, y), _fit(d, s.name, f, width - 280), font=f, fill=TEXT)
+        _text(d, (MARGIN, y), f"{i}.", font=fb, fill=MUTED)
+        _text(d, (MARGIN + 70, y), _fit(d, s.name, f, width - 280), font=f, fill=TEXT)
         pts = f"{s.points} p"
-        d.text((WIDTH - MARGIN - d.textlength(pts, font=fb), y), pts, font=fb, fill=brand.accent)
+        _text(d, (WIDTH - MARGIN - d.textlength(pts, font=fb), y), pts, font=fb, fill=brand.accent)
         y += 62
     _footer(d, "Tulokset: Disc Golf Metrix")
     return _png(img)
@@ -301,11 +377,11 @@ def render_upcoming(brand: Brand, course: str, comps: list["CompRow"]) -> bytes:
         d.rounded_rectangle([MARGIN, y, WIDTH - MARGIN, y + card_h], radius=28, fill=CARD)
         d.rounded_rectangle([MARGIN, y, MARGIN + 14, y + card_h], radius=7, fill=brand.accent)
         x, inner = MARGIN + 44, width - 80
-        d.text((x, y + 24), _when(c.start_at, c.date_raw).upper(), font=_font(32, True), fill=brand.accent)
+        _text(d, (x, y + 24), _when(c.start_at, c.date_raw).upper(), font=_font(32, True), fill=brand.accent)
         name_lines = _wrap(d, c.name, _font(40, True), inner, max_lines=2)
         ty = y + 70
         for line in name_lines:
-            d.text((x, ty), line, font=_font(40, True), fill=TEXT)
+            _text(d, (x, ty), line, font=_font(40, True), fill=TEXT)
             ty += 50
         info = []
         if c.classes:
@@ -315,7 +391,7 @@ def render_upcoming(brand: Brand, course: str, comps: list["CompRow"]) -> bytes:
         elif c.signups:
             info.append(f"{c.signups} ilmoittautunut")
         if info and ty + 40 <= y + card_h:
-            d.text((x, ty + 6), _fit(d, "   ".join(info), _font(28), inner), font=_font(28), fill=MUTED)
+            _text(d, (x, ty + 6), _fit(d, "   ".join(info), _font(28), inner), font=_font(28), fill=MUTED)
         y += card_h + 26
     _footer(d, "Ilmoittautuminen: discgolfmetrix.com")
     return _png(img)
@@ -376,9 +452,10 @@ def _ease(t: float) -> float:
     return 1 - (1 - t) ** 3
 
 
-def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, list[tuple[Image.Image, int, float]]]:
-    """Valmiiksi piirretty pohja ja tekstikerrokset: (kuva, y, ilmestymisaika s)."""
-    base = _canvas(brand)
+def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, Image.Image, list[tuple[Image.Image, int, float]]]:
+    """Tausta, kiinteä kerros (raidat, logo, alateksti) ja tekstikerrokset: (kuva, y, ilmestymisaika s)."""
+    background = _background(brand)
+    base = _decorate(Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0)), brand)
     width = WIDTH - 2 * MARGIN
     probe = ImageDraw.Draw(base)
     if g.footer:
@@ -409,7 +486,7 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, list[tuple
         lines = [(g.list_title, _font(38, True), TEXT)]
         lines += [(_fit(probe, n, _font(38), width), _font(38), TEXT) for n in g.items]
         layers.append((layer(lines, gap=18), y, 2.5))
-    return base, layers
+    return background, base, layers
 
 
 def _draw_sun(d: ImageDraw.ImageDraw, cx: int, cy: int, t: float, color: RGB) -> None:
@@ -440,11 +517,14 @@ def _draw_disc(d: ImageDraw.ImageDraw, t: float, top: int, color: RGB) -> None:
 
 def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps: int = VIDEO_FPS):
     """Tuottaa videon ruudut (PIL-kuvia) yksi kerrallaan."""
-    base, layers = _greeting_layers(brand, g)
+    background, base, layers = _greeting_layers(brand, g)
+    zoom = ZOOM if _pick_photo(brand) else 0.0       # liukuväriä ei kannata zoomata
     icon_y = _header_bottom(brand) + 150
-    for n in range(seconds * fps):
+    total = seconds * fps
+    for n in range(total):
         t = n / fps
-        frame = base.copy()
+        frame = _zoom(background, 1 + zoom * n / max(total - 1, 1)) if zoom else background.copy()
+        frame.paste(base, (0, 0), base)
         d = ImageDraw.Draw(frame)
         if g.nice:
             _draw_sun(d, WIDTH // 2, icon_y, t, brand.accent)

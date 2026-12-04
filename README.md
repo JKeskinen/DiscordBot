@@ -67,7 +67,9 @@ saatetekstin kanssa. Botti ei julkaise Instagramiin itse; kuvan tai videon voi t
 Jäsenet, jotka ovat kieltäneet nimensä näyttämisen (`/seura julkisuus`), jätetään pois kuvista.
 
 Seuran logo: kopioi PNG-tiedosto (läpinäkyvä tausta, vaalea teksti) esimerkiksi polkuun
-`data/logo.png` ja aseta `.env`-tiedostoon `CLUB_LOGO=data/logo.png`. Aseta myös somekanava
+`data/logo.png` ja aseta `.env`-tiedostoon `CLUB_LOGO=data/logo.png`. Taustakuvat radalta
+(seuran omat kuvat, mieluiten pystykuvia) kansioon `data/kuvat` ja `CLUB_PHOTOS=data/kuvat`;
+kuva vaihtuu päivittäin, ja videossa taustakuva zoomautuu hitaasti. Aseta myös somekanava
 komennolla `/asetukset kanava` → *Somejulkaisut*.
 
 ## Automaattiset ilmoitukset

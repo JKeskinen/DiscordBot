@@ -77,7 +77,7 @@ class Social(commands.Cog):
     @property
     def brand(self) -> Brand:
         c = self.bot.config
-        return Brand.from_config(c.club_name, c.club_color, c.club_logo)
+        return Brand.from_config(c.club_name, c.club_color, c.club_logo, c.club_photos)
 
     @property
     def fgr(self) -> FgrClient:

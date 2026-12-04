@@ -139,6 +139,19 @@ def test_greeting_video_frames():
     assert "lähde: x" in stories.greeting_caption(BRAND, g)
 
 
+def test_photo_background(tmp_path):
+    Image.new("RGB", (1600, 1200), (250, 250, 250)).save(tmp_path / "rata.jpg")
+    (tmp_path / "muistiinpano.txt").write_text("ei kuva")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", str(tmp_path))
+    assert brand.photos == (str(tmp_path / "rata.jpg"),)
+    img = stories._canvas(brand)
+    assert img.size == (1080, 1920)
+    assert max(img.getpixel((540, 1000))) < 120      # valkoinen kuva tummennettu tekstin alle
+    frames = list(stories.greeting_frames(brand, stories.Greeting("Otsikko", "ala"), seconds=1, fps=2))
+    assert len(frames) == 2 and frames[1].size == (1080, 1920)      # zoomaus ei muuta kokoa
+    assert stories.find_photos("") == ()
+
+
 def test_course_matches():
     assert course_matches("Ahonkylä Disc Golf → Kevät 2024", "Ahonkylä Disc Golf")
     assert not course_matches("Joupin frisbeegolfrata", "Ahonkylä Disc Golf")
