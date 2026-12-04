@@ -470,7 +470,7 @@ def _week_lines(blocks: list["CompetitionBlock"], won: list[str]) -> list[tuple[
         lines += [("player", p.name, p.to_par) for p in b.players]
         lines.append(("gap", "", ""))
     lines.append(("cheer", WEEK_CHEER, ""))
-    lines += [("win", f"Onnittelut voitosta {name}!", "") for name in won]
+    lines += [("win", text, "") for text in won]
     return lines
 
 
@@ -538,7 +538,7 @@ def club_week_caption(brand: Brand, blocks: list["CompetitionBlock"], won: list[
         lines += [f"{p.name} {p.to_par}".rstrip() for p in b.players]
         lines.append("")
     lines.append(WEEK_CHEER)
-    lines += [f"Onnittelut voitosta {name}! 🏆" for name in won]
+    lines += [f"{text} 🏆" for text in won]
     lines += ["", f"#frisbeegolf #discgolf {brand.hashtag}"]
     return "\n".join(lines)
 

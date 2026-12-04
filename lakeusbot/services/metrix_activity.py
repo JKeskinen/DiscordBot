@@ -100,10 +100,17 @@ class PlayerResult:
     to_par: str
     place: int | None = None
     class_name: str = ""
+    main_class: bool = False      # True = kisan pääluokka (eniten pelaajia) tai ainoa luokka
 
     @property
     def won(self) -> bool:
-        return self.place == 1
+        """Kisan voitto: pääluokan 1. sija."""
+        return self.place == 1 and self.main_class
+
+    @property
+    def won_class(self) -> bool:
+        """Oman luokan voitto muussa kuin pääluokassa."""
+        return self.place == 1 and not self.main_class and bool(self.class_name)
 
 
 @dataclass
@@ -134,10 +141,19 @@ def build_week(activities: list[Activity], results: dict[str, CompetitionResults
             to_par=(row.to_par if row and row.to_par else a.to_par),
             place=row.place if row else None,
             class_name=row.class_name if row else "",
+            main_class=bool(row) and row.class_name == _main_class(res),
         ))
     for block in blocks.values():
         block.players.sort(key=lambda p: (_par_value(p.to_par), p.name))
     return list(blocks.values())
+
+
+def _main_class(res: CompetitionResults) -> str:
+    """Luokka, jossa on eniten pelaajia (kisan "pääluokka")."""
+    counts: dict[str, int] = {}
+    for r in res.rows:
+        counts[r.class_name] = counts.get(r.class_name, 0) + 1
+    return max(counts, key=counts.get) if counts else ""
 
 
 def _par_value(to_par: str) -> int:
@@ -150,10 +166,16 @@ def _par_value(to_par: str) -> int:
 
 
 def winners(blocks: list[CompetitionBlock]) -> list[str]:
-    """Luokkansa voittaneet (nimi kerran, vaikka voittoja olisi useita)."""
+    """Onnittelurivit: kisan voitot ("Onnittelut voitosta X!") ja luokkavoitot luokan kanssa."""
     out: list[str] = []
     for b in blocks:
         for p in b.players:
-            if p.won and p.name not in out:
-                out.append(p.name)
+            if p.won:
+                line = f"Onnittelut voitosta {p.name}!"
+            elif p.won_class:
+                line = f"Onnittelut luokkavoitosta ({p.class_name}) {p.name}!"
+            else:
+                continue
+            if line not in out:
+                out.append(line)
     return out
