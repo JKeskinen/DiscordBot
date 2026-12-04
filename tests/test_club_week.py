@@ -46,14 +46,17 @@ def test_week_and_winner():
     results = {"502": CompetitionResults("502", "Karvalakki", [
         ResultRow(1, "Touko Sinisalmi", "MA3", to_par="+9", metrix_id="3"),
         ResultRow(4, "Janne Sinisalmi", "MPO", to_par="+10", metrix_id="2"),
+        ResultRow(1, "Petja Koivisto", "MPO", to_par="+2", metrix_id="9"),
+        ResultRow(2, "Muu Pelaaja", "MPO", to_par="+5", metrix_id="8"),
     ])}
     blocks = build_week(week, results)
     assert [b.name for b in blocks] == ["FGK viikkarit", "Karvalakki tour"]
     assert [p.name for p in blocks[1].players] == ["Touko Sinisalmi", "Janne Sinisalmi"]
-    assert winners(blocks) == ["Touko Sinisalmi"]
+    assert winners(blocks) == ["Onnittelut luokkavoitosta (MA3) Touko Sinisalmi!"]
     caption = club_week_caption(Brand("Lakeus Disc Golf"), blocks, winners(blocks))
     assert caption.startswith("Tämän viikon tuloksia seuran jäseniltä.\n\nFGK viikkarit\nHarri Paavola +8")
-    assert "Hienoa suorittamista!\nOnnittelut voitosta Touko Sinisalmi!" in caption
+    assert "Hienoa suorittamista!\nOnnittelut luokkavoitosta (MA3) Touko Sinisalmi!" in caption
+    assert "Onnittelut voitosta" not in caption
     story = club_week_story(Brand("Lakeus Disc Golf"), blocks, winners(blocks))
     assert story.data[:8] == b"\x89PNG\r\n\x1a\n"
 
@@ -69,3 +72,9 @@ def test_weekly_results_story():
     assert story.data[:4] == b"\x89PNG"
     assert "MPO\n1. Aino -4\n2. Eero -1" in story.caption and "Ville" not in story.caption
     assert "Kaikki tulokset: https://x" in story.caption
+
+def test_class_winner_without_class():
+    now = datetime(2026, 12, 6, 20, 0, tzinfo=TZ)
+    week = played_between(parse_activity(PAGE, TZ), week_start(now), now)
+    results = {"501": CompetitionResults("501", "FGK", [ResultRow(1, "Harri Paavola", "", to_par="+8", metrix_id="1")])}
+    assert "Onnittelut voitosta Harri Paavola!" in winners(build_week(week, results))

@@ -103,6 +103,7 @@ class PlayerResult:
 
     @property
     def won(self) -> bool:
+        """Oman luokan voitto (Metrix antaa sijoituksen luokittain)."""
         return self.place == 1
 
 
@@ -150,10 +151,14 @@ def _par_value(to_par: str) -> int:
 
 
 def winners(blocks: list[CompetitionBlock]) -> list[str]:
-    """Luokkansa voittaneet (nimi kerran, vaikka voittoja olisi useita)."""
+    """Onnittelurivit luokkansa voittaneille, luokka mainittuna (Juhon päätös 5.12.2026)."""
     out: list[str] = []
     for b in blocks:
         for p in b.players:
-            if p.won and p.name not in out:
-                out.append(p.name)
+            if not p.won:
+                continue
+            line = (f"Onnittelut luokkavoitosta ({p.class_name}) {p.name}!" if p.class_name
+                    else f"Onnittelut voitosta {p.name}!")
+            if line not in out:
+                out.append(line)
     return out
