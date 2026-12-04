@@ -51,17 +51,22 @@ def slugify(model: str) -> str:
 
 
 def parse_discs_csv(text: str) -> list[Disc]:
-    """Muuttaa PDGA:n CSV-tiedoston listaksi kiekkoja."""
-    discs: list[Disc] = []
+    """Muuttaa PDGA:n CSV-tiedoston listaksi kiekkoja.
+
+    PDGA:n listassa sama sertifikaattinumero voi esiintyä kahdesti (esim. kiekko
+    on nimetty uudelleen). Silloin pidetään viimeinen rivi, koska se on uusin.
+    """
+    discs: dict[str, Disc] = {}
     for row in csv.DictReader(io.StringIO(text)):
         model = (row.get("Disc Model") or "").strip()
         manu = (row.get("Manufacturer / Distributor") or "").strip()
         cert = (row.get("Certification Number") or "").strip()
         if not model:
             continue
-        discs.append(
+        cert = cert or f"{manu}|{model}"
+        discs[cert] = (
             Disc(
-                cert_number=cert or f"{manu}|{model}",
+                cert_number=cert,
                 manufacturer=manu,
                 model=model,
                 approved=(row.get("Approved Date") or "").strip(),
@@ -77,7 +82,7 @@ def parse_discs_csv(text: str) -> list[Disc]:
                 last_year=(row.get("Last Year Production") or "").strip(),
             )
         )
-    return discs
+    return list(discs.values())
 
 
 async def fetch_discs(http: HttpClient) -> list[Disc]:

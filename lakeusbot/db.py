@@ -626,7 +626,7 @@ class Database:
         """Tallentaa kiekot. Palauttaa uudet kiekot (ei ennestään kannassa)."""
         async with self.db.execute("SELECT cert_number FROM discs") as cur:
             known = {r[0] for r in await cur.fetchall()}
-        new = [d for d in discs if d.cert_number not in known]
+        new = [d for d in {d.cert_number: d for d in discs}.values() if d.cert_number not in known]
         if new:
             await self.db.executemany(
                 "INSERT INTO discs(cert_number, manufacturer, model, data, first_seen, announced) VALUES (?,?,?,?,?,?)",

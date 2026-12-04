@@ -1,7 +1,7 @@
 """Metrixin ja PDGA:n sivujen jäsennys (ei verkkoyhteyttä)."""
 from lakeusbot.models import Kind
 from lakeusbot.services.metrix_competition import parse_competition_page
-from lakeusbot.services.metrix_lists import Source, classify, parse_competition_list
+from lakeusbot.services.metrix_lists import Source, classify, parse_competition_list, split_location
 from lakeusbot.services.metrix_results import parse_results_json
 from lakeusbot.services.pdga_discs import parse_discs_csv, parse_image_url
 from lakeusbot.services.players import parse_metrix_player, parse_pdga_player
@@ -71,3 +71,19 @@ def test_discs_csv_and_image():
 def test_player_pages_fallback():
     assert parse_pdga_player("<html><h1>Just a moment...</h1></html>", "1").available is False
     assert parse_metrix_player("<html><body>Kirjaudu</body></html>", "1").available is False
+
+
+def test_split_location_normalizes_regions():
+    assert split_location("Etelä-Pohjanmaa, Seinäjoki") == ("Etelä-Pohjanmaa", "Seinäjoki")
+    assert split_location("Keski-suomi, Jyväskylä") == ("Keski-Suomi", "Jyväskylä")
+    assert split_location("Kerava") == ("", "Kerava")
+    assert split_location("") == ("", "")
+
+
+def test_duplicate_disc_certificates_are_merged():
+    lines = sample("discs.csv").splitlines()
+    duplicate = lines[1].replace('"Destroyer"', '"Destroyer X"')
+    discs = parse_discs_csv("\n".join(lines + [duplicate]))
+    certs = [d.cert_number for d in discs]
+    assert len(certs) == len(set(certs))
+    assert any(d.model == "Destroyer X" for d in discs)  # viimeinen rivi voittaa
