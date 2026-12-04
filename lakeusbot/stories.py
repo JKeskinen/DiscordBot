@@ -33,7 +33,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PIL import Image, ImageDraw, ImageFont, ImageStat
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 if TYPE_CHECKING:
     from .db import CompRow
@@ -54,7 +54,10 @@ VIDEO_SECONDS, VIDEO_FPS = 8, 30
 INTRO_SECONDS = 1.6             # taustakuva/-video näkyy ensin kirkkaana, sitten tummuu tekstien alle
 DARKEN_SECONDS = 1.0
 TEMPLATE_TEXT_TOP = 520         # omassa pohjakuvassa tekstit alkavat tästä (logolle jää tilaa ylös)
-ZOOM = 0.08                     # taustakuvan hidas zoomaus videon aikana (8 %)
+ZOOM = 0.08                # taustakuvan hidas zoomaus videon aikana (8 %)
+BLUR_START = 1.2           # s tummennuksen alusta: sumennus alkaa, kun tekstit tulevat
+BLUR_MAX = 0.75            # sumennuksen voimakkuus lopussa (0–1); 1 = täysin sumea
+BLUR_RADIUS = 18           # sumean version säde (videopikseleinä)
 WEEKDAYS = ["ma", "ti", "ke", "to", "pe", "la", "su"]
 
 # Fontit haetaan järjestyksessä; ensimmäinen löytyvä käytetään.
@@ -299,29 +302,6 @@ def _footer(d: ImageDraw.ImageDraw, text: str) -> None:
     _center(d, FOOTER_Y, text, _font(21), MUTED)
 
 
-def _logo_plate(logo: Image.Image) -> Image.Image:
-    """Logo lähderiviin sopivaan korkeuteen. Logoa ei muuteta.
-
-    Tumma logo läpinäkyvällä taustalla ei erotu tummasta kuvasta, joten se laitetaan
-    valkoiselle pyöristetylle pohjalle (samaan tapaan kuin frisbeegolfradat.fi:n nauha).
-    """
-    alpha = logo.getchannel("A")
-    opaque = alpha.point(lambda a: 255 if a > 128 else 0)
-    lum = ImageStat.Stat(logo.convert("L"), opaque).mean[0] if opaque.getbbox() else 255
-    transparent_bg = ImageStat.Stat(alpha).mean[0] < 170      # yli kolmannes läpinäkyvää = ei omaa pohjaa
-    if not (transparent_bg and lum < 120):
-        w = round(logo.width * SOURCE_LOGO_HEIGHT / logo.height)
-        return logo.resize((w, SOURCE_LOGO_HEIGHT), Image.Resampling.LANCZOS)
-    pad_y, pad_x = 8, 14
-    inner_h = SOURCE_LOGO_HEIGHT - 2 * pad_y
-    inner = logo.crop(alpha.getbbox()) if alpha.getbbox() else logo
-    inner = inner.resize((round(inner.width * inner_h / inner.height), inner_h), Image.Resampling.LANCZOS)
-    plate = Image.new("RGBA", (inner.width + 2 * pad_x, SOURCE_LOGO_HEIGHT), (0, 0, 0, 0))
-    ImageDraw.Draw(plate).rounded_rectangle([0, 0, plate.width - 1, plate.height - 1], 9, fill=(255, 255, 255, 255))
-    plate.alpha_composite(inner, (pad_x, pad_y))
-    return plate
-
-
 def _source_row(img: Image.Image, sources: tuple[tuple[str, str], ...], logos: dict[str, str]) -> None:
     """Lähteet yhdeksi riviksi alareunaan: logo sellaisenaan (vain koko muuttuu), muuten pieni teksti."""
     parts: list[Image.Image] = []
@@ -329,7 +309,9 @@ def _source_row(img: Image.Image, sources: tuple[tuple[str, str], ...], logos: d
         im = None
         if key in logos:
             try:
-                im = _logo_plate(Image.open(logos[key]).convert("RGBA"))
+                im = Image.open(logos[key]).convert("RGBA")
+                w = round(im.width * SOURCE_LOGO_HEIGHT / im.height)
+                im = im.resize((w, SOURCE_LOGO_HEIGHT), Image.Resampling.LANCZOS)
             except OSError:
                 im = None
         if im is None:
@@ -529,7 +511,7 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, list[tuple
         lines += [(_fit(probe, n, _font(38), width), _font(38), TEXT) for n in g.items]
         layers.append((layer(lines, gap=18), y, 1.9))
         y += layers[-1][0].height + 50
-    if g.hours and y + 260 < SAFE_BOTTOM - 40:
+    if g.hours and y + 250 <= FOOTER_Y - 15:
         layers.append((_hours_layer(g.hours), y, 2.5))
     return base, layers
 
@@ -549,6 +531,25 @@ def _hours_layer(hours) -> Image.Image:
             if text:
                 _text(d, (cx - d.textlength(text, font=f) / 2, yy), text, font=f, fill=fill)
     return im
+
+
+def _smooth(t: float) -> float:
+    """Pehmeä 0→1-käyrä (alkaa ja päättyy hitaasti), ettei sumennus nyi liikkeelle."""
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def _soften(img: Image.Image, k: float) -> Image.Image:
+    """Sumentaa taustaa määrällä k (0–1).
+
+    Sumea versio lasketaan pienennettynä (nopea) ja sekoitetaan terävään liukuvasti,
+    joten sumennus voimistuu tasaisesti ilman säteen kokonaislukuhyppyjä.
+    """
+    if k <= 0.01:
+        return img
+    small = img.convert("RGB").resize((WIDTH // 4, HEIGHT // 4), Image.Resampling.BILINEAR)
+    blurred = small.filter(ImageFilter.GaussianBlur(BLUR_RADIUS / 4)).resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR)
+    return Image.blend(img.convert("RGB"), blurred, k)
 
 
 def _fade(im: Image.Image, k: float) -> Image.Image:
@@ -639,7 +640,8 @@ def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps
                 media, plain = None, _background(brand)
                 frame = plain.copy()
             else:
-                frame = _darken(src, _ease((t - intro) / DARKEN_SECONDS))
+                blur_k = BLUR_MAX * _smooth((t - intro - BLUR_START) / max(seconds - intro - BLUR_START, 0.1))
+                frame = _darken(_soften(src, blur_k), _ease((t - intro) / DARKEN_SECONDS))
         else:
             frame = plain.copy()
         frame = frame.convert("RGBA")
@@ -675,7 +677,7 @@ def encode_video(frames, fps: int = VIDEO_FPS) -> tuple[bytes, str]:
             out = Path(tmp) / "video.mp4"
             cmd = [
                 exe, "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}",
-                "-r", str(fps), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20",
+                "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "slow", "-pix_fmt", "yuv420p", "-crf", "20",
                 "-movflags", "+faststart", str(out),
             ]
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
