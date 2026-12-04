@@ -500,8 +500,13 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", min_
 
 
 def _genitive(name: str) -> str:
-    """Paikannimen genetiivi yksinkertaisesti: vokaaliloppuiseen n (Ahonkylä -> Ahonkylän)."""
-    return name + "n" if name and name[-1].lower() in "aeiouyäö" else f"{name}:n"
+    """Radan paikannimen genetiivi: "Ahonkylä Disc Golf" -> "Ahonkylän".
+
+    Otetaan nimen ensimmäinen sana (paikannimi) ja lisätään vokaaliloppuiseen n.
+    Muuten käytetään kaksoispistettä (esim. "Törnävä" -> "Törnävän", "Kalev" -> "Kalev:n").
+    """
+    place = (name or "").split()[0] if (name or "").split() else ""
+    return place + "n" if place and place[-1].lower() in "aeiouyäö" else f"{place}:n"
 
 
 def _ease(t: float) -> float:

@@ -104,6 +104,11 @@ def test_event_story():
     assert story.caption.startswith("📣 Ahonkylän talkoot") and "📍 Ahonkylä" in story.caption
 
 
+def test_genitive_course_name():
+    g = stories.greeting_texts("Ahonkylä Disc Golf", False, None, 5, [], reason="talvikausi")
+    assert g.title == "Ahonkylän rata on talvikaudella suljettu"
+
+
 def test_greeting_texts():
     nice = Forecast("Seinäjoki", temperature=8, wind=3, symbol=1)
     cold = Forecast("Seinäjoki", temperature=-4, wind=3, symbol=1)
