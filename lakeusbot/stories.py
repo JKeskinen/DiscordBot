@@ -82,13 +82,16 @@ class Brand:
     template: str = ""               # oma pohjakuva 1080×1920 (logo mukana), käytetään sellaisenaan
     video: str = ""                  # taustavideo kelitervehdykseen (esim. MP4 radalta), tyhjä = kuva
     sun_point: tuple[float, float] | None = None  # auringon paikka taustakuvassa (0–1, 0–1), valonsäteille
+    source_logos: tuple[str, ...] = ()  # lähteiden pienet logot alareunaan tekstin sijaan (vain luvan kanssa)
 
     @classmethod
     def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "", template: str = "",
-                    video: str = "") -> "Brand":
+                    video: str = "", source_logos: str = "") -> "Brand":
         template = template if template and Path(template).is_file() else ""
         video = video if video and Path(video).is_file() else ""
-        return cls(club_name, parse_color(color), logo_path, find_photos(photos), template, video)
+        logos = tuple(p.strip() for p in source_logos.split(",") if p.strip() and Path(p.strip()).is_file())
+        return cls(club_name, parse_color(color), logo_path, find_photos(photos), template, video,
+                   source_logos=logos)
 
     @property
     def hashtag(self) -> str:
@@ -285,8 +288,35 @@ def _png(img: Image.Image) -> bytes:
     return out.getvalue()
 
 
+FOOTER_Y = HEIGHT - 205                    # lähteet ihan alareunaan, juuri Instagramin vastauskentän yläpuolelle
+SOURCE_LOGO_HEIGHT = 38
+
+
 def _footer(d: ImageDraw.ImageDraw, text: str) -> None:
-    _center(d, SAFE_BOTTOM - 10, text, _font(26), MUTED)
+    """Lähteet pienellä tekstillä alareunaan."""
+    _center(d, FOOTER_Y, text, _font(21), MUTED)
+
+
+def _source_logos(img: Image.Image, paths: tuple[str, ...]) -> bool:
+    """Lähteiden pienet logot rivinä alareunaan, hieman läpikuultavina. False, jos yhtään ei saatu auki."""
+    logos = []
+    for path in paths:
+        try:
+            im = Image.open(path).convert("RGBA")
+        except OSError:
+            continue
+        w = round(im.width * SOURCE_LOGO_HEIGHT / im.height)
+        im = im.resize((w, SOURCE_LOGO_HEIGHT), Image.Resampling.LANCZOS)
+        im.putalpha(im.getchannel("A").point(lambda a: a * 80 // 100))
+        logos.append(im)
+    if not logos:
+        return False
+    gap = 40
+    x = (WIDTH - sum(im.width for im in logos) - gap * (len(logos) - 1)) // 2
+    for im in logos:
+        img.alpha_composite(im, (x, FOOTER_Y - 6))
+        x += im.width + gap
+    return True
 
 
 # ------------------------------------------------------------------ #
@@ -416,11 +446,19 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", min_
         sub = course if nice else "Tervetuloa heittämään!"
         items = (next_comp,) if next_comp else ()
         return Greeting(title, sub, weather, "Seuraava kisa:" if items else "", items, nice, sky, footer, hours)
-    title = f"{course} on tänään kiinni" + (f" ({reason})" if reason else "")
+    if reason == "talvikausi":
+        title = f"{_genitive(course)} rata on talvikaudella suljettu"
+    else:
+        title = f"{course} on tänään kiinni" + (f" ({reason})" if reason else "")
     sub = "mutta sää on komia!" if nice else "Lähiradoilla pääsee heittämään."
     items = tuple(nearby[:6])
     return Greeting(title, sub, weather, "Suuntaa lähiradoille heittämään:" if items else "", items, nice, sky, footer,
                     hours)
+
+
+def _genitive(name: str) -> str:
+    """Paikannimen genetiivi yksinkertaisesti: vokaaliloppuiseen n (Ahonkylä -> Ahonkylän)."""
+    return name + "n" if name and name[-1].lower() in "aeiouyäö" else f"{name}:n"
 
 
 def _ease(t: float) -> float:
@@ -433,8 +471,9 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, list[tuple
     base = _decorate(Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0)), brand)
     width = WIDTH - 2 * MARGIN
     probe = ImageDraw.Draw(base)
-    if g.footer:
-        _footer(probe, _fit(probe, g.footer, _font(26), width))
+    logos_drawn = bool(brand.source_logos) and _source_logos(base, brand.source_logos)
+    if g.footer and not logos_drawn:                   # logot korvaavat lähdetekstin
+        _footer(probe, _fit(probe, g.footer, _font(21), width))
     layers: list[tuple[Image.Image, int, float]] = []
 
     def layer(lines: list[tuple[str, ImageFont.FreeTypeFont, RGB]], gap: int = 14) -> Image.Image:

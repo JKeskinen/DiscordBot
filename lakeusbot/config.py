@@ -110,6 +110,7 @@ class Config:
     club_photos: str = ""                # taustakuvat radalta: kansio tai pilkuilla eroteltu lista
     story_template: str = ""             # oma tarinapohja (PNG 1080×1920, logo mukana)
     club_video: str = ""                 # taustavideo kelitervehdykseen (MP4), ohittaa taustakuvat
+    source_logos: str = ""               # lähteiden logot (pilkuilla eroteltu lista kuvatiedostoja)
     home_course: str = "Ahonkylä Disc Golf"  # kotirata, kuten Metrixissä (osa nimestä riittää)
     weather_place: str = "Seinäjoki"     # paikkakunta sääennusteelle (Ilmatieteen laitos)
     home_course_slug: str = "ahonkyla-discgolf"   # kotirata frisbeegolfradat.fi:ssä (radan tila)
@@ -160,6 +161,7 @@ class Config:
             club_photos=os.environ.get("CLUB_PHOTOS", "").strip(),
             story_template=os.environ.get("STORY_TEMPLATE", "").strip(),
             club_video=os.environ.get("CLUB_VIDEO", "").strip(),
+            source_logos=os.environ.get("SOURCE_LOGOS", "").strip(),
             home_course=os.environ.get("HOME_COURSE", "Ahonkylä Disc Golf").strip(),
             weather_place=os.environ.get("WEATHER_PLACE", "Seinäjoki").strip(),
             home_course_slug=os.environ.get("HOME_COURSE_SLUG", "ahonkyla-discgolf").strip(),

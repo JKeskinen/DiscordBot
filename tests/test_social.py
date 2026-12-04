@@ -108,7 +108,7 @@ def test_greeting_texts():
     nice = Forecast("Seinäjoki", temperature=8, wind=3, symbol=1)
     cold = Forecast("Seinäjoki", temperature=-4, wind=3, symbol=1)
     g = stories.greeting_texts("Ahonkylä", False, nice, 5, ["Honkakylä"], reason="talvikausi")
-    assert g.nice and "kiinni (talvikausi)" in g.title and "komia" in g.sub and g.items == ("Honkakylä",)
+    assert g.nice and g.title == "Ahonkylän rata on talvikaudella suljettu" and "komia" in g.sub and g.items == ("Honkakylä",)
     g = stories.greeting_texts("Ahonkylä", True, nice, 5, ["Honkakylä"], next_comp="Viikkari")
     assert g.nice and "hyvä keli" in g.title and g.items == ("Viikkari",)
     assert not stories.greeting_texts("Ahonkylä", True, cold, 5, []).nice
@@ -220,3 +220,13 @@ def test_forecast_hours(now):
     assert g.hours == tuple(hours)
     _, layers = stories._greeting_layers(BRAND, g)
     assert len(layers) == 5                                   # otsikko, ala, sää, lähiradat, tuntiennuste
+
+
+def test_source_logos(tmp_path):
+    Image.new("RGBA", (300, 100), (255, 255, 255, 255)).save(tmp_path / "fmi.png")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "", "", "", "", "",
+                                      f"{tmp_path / 'fmi.png'},{tmp_path / 'puuttuu.png'}")
+    assert brand.source_logos == (str(tmp_path / "fmi.png"),)
+    base, _ = stories._greeting_layers(brand, stories.Greeting("Otsikko", "ala", footer="lähde: x"))
+    y = stories.FOOTER_Y - 6 + stories.SOURCE_LOGO_HEIGHT // 2
+    assert base.getpixel((540, y))[3] > 150                # logo näkyy keskellä alareunaa
