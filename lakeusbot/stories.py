@@ -300,7 +300,7 @@ def _footer(d: ImageDraw.ImageDraw, text: str) -> None:
 
 
 def _source_row(img: Image.Image, sources: tuple[tuple[str, str], ...], logos: dict[str, str]) -> None:
-    """Lähteet yhdeksi riviksi alareunaan: logo, jos sellainen on annettu, muuten pieni teksti."""
+    """Lähteet yhdeksi riviksi alareunaan: logo sellaisenaan (vain koko muuttuu), muuten pieni teksti."""
     parts: list[Image.Image] = []
     for key, text in sources:
         im = None
@@ -309,7 +309,6 @@ def _source_row(img: Image.Image, sources: tuple[tuple[str, str], ...], logos: d
                 im = Image.open(logos[key]).convert("RGBA")
                 w = round(im.width * SOURCE_LOGO_HEIGHT / im.height)
                 im = im.resize((w, SOURCE_LOGO_HEIGHT), Image.Resampling.LANCZOS)
-                im.putalpha(im.getchannel("A").point(lambda a: a * 85 // 100))
             except OSError:
                 im = None
         if im is None:
