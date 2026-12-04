@@ -142,7 +142,7 @@ def _num(text: str) -> float | None:
         return None
 
 
-MENU_WORDS = {"seura", "seurat", "club", "clubs", "omat seurat", "my clubs"}
+CLUB_BLOCK_TITLES = {"seurat", "clubs"}
 
 
 def parse_metrix_player(text: str, metrix_id: str) -> MetrixPlayer:
@@ -162,13 +162,16 @@ def parse_metrix_player(text: str, metrix_id: str) -> MetrixPlayer:
     if change_el and (m := re.search(r"[+\-]?\d+(?:[.,]\d+)?", change_el.get_text())):
         player.rating_change = _num(m.group(0))
 
-    # Seurat: linkit yksittäisten seurojen sivuille. Sivun valikossa on myös linkki
-    # "Seurat" seuraluetteloon; se ohitetaan, koska siinä ei ole seuran numeroa.
-    for a in soup.find_all("a", href=True):
-        href = a["href"]
-        if re.search(r"/club/|club_id=|\?u=clubs", href) and re.search(r"\d", href):
-            club = a.get_text(" ", strip=True)
-            if club and club.lower() not in MENU_WORDS and club not in player.clubs:
+    # Seurat: profiilin tilastolohko, jonka otsikko on "Seurat". Jokaisessa rivissä on
+    # pelaajan sijoitus seurassa (linkki) ja seuran nimi <label>-elementissä.
+    for block in soup.select("div.profile-stats-block"):
+        title = block.find("label")
+        if not title or title.get_text(strip=True).lower() not in CLUB_BLOCK_TITLES:
+            continue
+        for stat in block.select("div.profile-stat"):
+            label = stat.find("label")
+            club = html.unescape(label.get_text(" ", strip=True)) if label else ""
+            if club and club not in player.clubs:
                 player.clubs.append(club)
 
     # Rating-analyysitaulukko: kilpailu | ... | päivä | ... | radan rating (7.) | ... | laskettu (9.)
