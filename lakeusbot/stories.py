@@ -8,6 +8,8 @@ Tarinat:
     upcoming_story()    tulevat kisat kotiradalla                        (/tarina kisat)
     event_story()       seuran oma tapahtuma (talkoot, kisailta tms.)    (/tarina tapahtuma)
     greeting_video()    kelitervehdys: rata auki tai kiinni, sää       (/tarina keli)
+                        seuran kesä- tai talvikuvalla: sääefektit, animoitu sääkuvake,
+                        tuntiennuste ja lähteiden logot (_photo_greeting_frames)
 
 Jokainen palauttaa `Story`-olion: tiedoston tavut, tiedostonimen ja valmiin
 saatetekstin, jonka voi kopioida Instagramiin. Tarinoissa ei näytetä pelaajien
@@ -28,12 +30,12 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 if TYPE_CHECKING:
     from .db import CompRow
@@ -47,12 +49,18 @@ SAFE_TOP, SAFE_BOTTOM = 230, HEIGHT - 260
 BACKGROUND_TOP: RGB = (14, 14, 16)
 BACKGROUND_BOTTOM: RGB = (34, 34, 38)
 TEXT: RGB = (250, 250, 246)
-MUTED: RGB = (165, 165, 170)
+MUTED: RGB = (255, 255, 255)           # toissijainen teksti; harmaa ei erottunut kuvan päällä
 CARD: RGB = (44, 44, 50)
 MAX_UPCOMING = 4
-VIDEO_SECONDS, VIDEO_FPS = 6, 25
+VIDEO_SECONDS, VIDEO_FPS = 9, 60     # 60 kuvaa/s: sulava liike (Instagram tasaa tarinan 30:een)
+VIDEO_CRF = 27                         # 9 s 60 fps -video jää alle Discordin 10 Mt:n rajan
+INTRO_SECONDS = 1.6             # taustakuva/-video näkyy ensin kirkkaana, sitten tummuu tekstien alle
+DARKEN_SECONDS = 1.0
 TEMPLATE_TEXT_TOP = 520         # omassa pohjakuvassa tekstit alkavat tästä (logolle jää tilaa ylös)
-ZOOM = 0.08                     # taustakuvan hidas zoomaus videon aikana (8 %)
+ZOOM = 0.08                # taustakuvan hidas zoomaus videon aikana (8 %)
+BLUR_START = 1.2           # s tummennuksen alusta: sumennus alkaa, kun tekstit tulevat
+BLUR_MAX = 1.0             # sumennuksen osuus lopussa (0–1) BLUR_RADIUS-säteestä
+BLUR_RADIUS = 9            # sumennuksen säde lopussa (videopikseleinä)
 WEEKDAYS = ["ma", "ti", "ke", "to", "pe", "la", "su"]
 
 # Fontit haetaan järjestyksessä; ensimmäinen löytyvä käytetään.
@@ -78,11 +86,28 @@ class Brand:
     logo_path: str = ""
     photos: tuple[str, ...] = ()     # taustakuvat radalta (tiedostot); tyhjä = tumma pohja
     template: str = ""               # oma pohjakuva 1080×1920 (logo mukana), käytetään sellaisenaan
+    video: str = ""                  # taustavideo kelitervehdykseen (esim. MP4 radalta), tyhjä = kuva
+    sun_point: tuple[float, float] | None = None  # auringon paikka taustakuvassa (0–1, 0–1), valonsäteille
+    photos_winter: tuple[str, ...] = ()  # talvikuvat (marras–maaliskuu); tyhjä = käytetään photos-kuvia
+    # Auringon paikka kuvakohtaisesti: ((tiedostonimi, (x, y)), ...), x ja y 0–1 kuvan leveydestä/korkeudesta
+    sun_points: tuple[tuple[str, tuple[float, float]], ...] = ()
+    # Lähteiden pienet logot tekstin sijaan (vain luvan kanssa): ((avain, tiedosto), ...), avain "fmi" tai "fgr"
+    source_logos: tuple[tuple[str, str], ...] = ()
 
     @classmethod
-    def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "", template: str = "") -> "Brand":
+    def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "", template: str = "",
+                    video: str = "", source_logos: str = "", photos_winter: str = "", photo_sun: str = "") -> "Brand":
         template = template if template and Path(template).is_file() else ""
-        return cls(club_name, parse_color(color), logo_path, find_photos(photos), template)
+        video = video if video and Path(video).is_file() else ""
+        logos = tuple((k.strip().lower(), v.strip()) for k, _, v in (p.partition("=") for p in source_logos.split(","))
+                      if v.strip() and Path(v.strip()).is_file())
+        return cls(club_name, parse_color(color), logo_path, find_photos(photos), template, video,
+                   source_logos=logos, photos_winter=find_photos(photos_winter), sun_points=parse_sun_points(photo_sun))
+
+    def sun_for(self, photo: str) -> tuple[float, float] | None:
+        """Auringon paikka annetussa kuvassa (PHOTO_SUN-asetuksesta), tai None."""
+        name = Path(photo).name.lower()
+        return next((p for n, p in self.sun_points if n == name), self.sun_point)
 
     @property
     def hashtag(self) -> str:
@@ -152,6 +177,24 @@ def _center(draw: ImageDraw.ImageDraw, y: float, text: str, font, fill) -> None:
 PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 
 
+def parse_sun_points(spec: str) -> tuple[tuple[str, tuple[float, float]], ...]:
+    """PHOTO_SUN-asetus "talvi.jpg=0.76,0.38;kesa.png=0.35,0.59" -> ((tiedostonimi, (x, y)), ...).
+
+    x ja y ovat auringon paikka kuvassa osuutena leveydestä ja korkeudesta (0–1).
+    Virheelliset kohdat ohitetaan.
+    """
+    out = []
+    for part in (spec or "").split(";"):
+        name, _, xy = part.partition("=")
+        try:
+            x, y = (float(v) for v in xy.split(","))
+        except ValueError:
+            continue
+        if name.strip() and 0 <= x <= 1 and 0 <= y <= 1:
+            out.append((Path(name.strip()).name.lower(), (x, y)))
+    return tuple(out)
+
+
 def find_photos(spec: str) -> tuple[str, ...]:
     """CLUB_PHOTOS-asetus -> kuvatiedostot. Arvo voi olla kansio tai pilkuilla eroteltu lista tiedostoja."""
     out: list[str] = []
@@ -165,21 +208,37 @@ def find_photos(spec: str) -> tuple[str, ...]:
 
 
 @lru_cache(maxsize=8)
-def _photo_background(path: str) -> Image.Image:
-    """Kuva rajattuna tarinan kokoon ja tummennettuna, jotta teksti erottuu."""
+def _photo(path: str) -> Image.Image:
+    """Kuva rajattuna tarinan kokoon, sellaisenaan."""
     from PIL import ImageOps
 
     photo = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
-    photo = ImageOps.fit(photo, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS, centering=(0.5, 0.45))
-    # Tummennus: ylä- ja alareuna tummempia (logo, alateksti), keskikohta hieman vaaleampi.
+    return ImageOps.fit(photo, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS, centering=(0.5, 0.45))
+
+
+@lru_cache(maxsize=1)
+def _shade_mask() -> Image.Image:
+    """Tummennuksen voimakkuus riveittäin: ylä- ja alareuna tummempia (logo, alateksti)."""
     shade = Image.new("L", (1, HEIGHT))
     for y in range(HEIGHT):
         t = y / HEIGHT
         edge = max(0.0, 1 - min(t, 1 - t) * 4)            # 1 reunoilla, 0 neljänneksen päässä
         shade.putpixel((0, y), int(255 * (0.62 + 0.25 * edge)))
-    shade = shade.resize((WIDTH, HEIGHT))
-    dark = Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND_TOP)
-    return Image.composite(dark, photo, shade)
+    return shade.resize((WIDTH, HEIGHT))
+
+
+def _darken(img: Image.Image, amount: float = 1.0) -> Image.Image:
+    """Tummentaa kuvan tekstien alle. amount 0 = ei lainkaan, 1 = täysi tummennus."""
+    if amount <= 0:
+        return img
+    mask = _shade_mask() if amount >= 1 else _shade_mask().point(lambda v: int(v * amount))
+    return Image.composite(Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND_TOP), img, mask)
+
+
+@lru_cache(maxsize=8)
+def _photo_background(path: str) -> Image.Image:
+    """Kuva rajattuna tarinan kokoon ja tummennettuna, jotta teksti erottuu."""
+    return _darken(_photo(path))
 
 
 @lru_cache(maxsize=2)
@@ -189,13 +248,21 @@ def _template(path: str) -> Image.Image:
     return ImageOps.fit(Image.open(path).convert("RGB"), (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS)
 
 
-def _pick_photo(brand: Brand) -> str | None:
-    """Päivän kuva: sama kuva koko päivän, seuraavana päivänä seuraava."""
-    if not brand.photos:
-        return None
-    import time
+WINTER_MONTHS = {11, 12, 1, 2, 3}           # talvikuvat näinä kuukausina (sama kuin ratojen talvikausi)
 
-    return brand.photos[int(time.time() // 86400) % len(brand.photos)]
+
+def _pick_photo(brand: Brand, today: date | None = None) -> str | None:
+    """Päivän kuva vuodenajan mukaan: talvella talvikuvat, muuten kesäkuvat.
+
+    Jos jommankumman vuodenajan kuvia ei ole, käytetään toisia. Sama kuva koko päivän,
+    seuraavana päivänä seuraava (jos kuvia on useita).
+    """
+    today = today or date.today()
+    winter = today.month in WINTER_MONTHS
+    photos = (brand.photos_winter or brand.photos) if winter else (brand.photos or brand.photos_winter)
+    if not photos:
+        return None
+    return photos[today.toordinal() % len(photos)]
 
 
 @lru_cache(maxsize=4)
@@ -244,8 +311,9 @@ def _zoom(img: Image.Image, factor: float) -> Image.Image:
     """Rajaa keskeltä ja suurentaa (hidas zoomaus videossa)."""
     if factor <= 1.0:
         return img.copy()
-    w, h = int(WIDTH / factor), int(HEIGHT / factor)
-    left, top = (WIDTH - w) // 2, (HEIGHT - h) // 2
+    # Liukulukurajaus: kokonaisluvuilla rajaus hyppisi pikselin kerrallaan epätasaisin välein.
+    w, h = WIDTH / factor, HEIGHT / factor
+    left, top = (WIDTH - w) / 2, (HEIGHT - h) / 2
     return img.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR, box=(left, top, left + w, top + h))
 
 
@@ -262,8 +330,38 @@ def _png(img: Image.Image) -> bytes:
     return out.getvalue()
 
 
+FOOTER_Y = HEIGHT - 205                    # lähteet ihan alareunaan, juuri Instagramin vastauskentän yläpuolelle
+SOURCE_LOGO_HEIGHT = 38
+
+
 def _footer(d: ImageDraw.ImageDraw, text: str) -> None:
-    _center(d, SAFE_BOTTOM - 10, text, _font(26), MUTED)
+    """Lähteet pienellä tekstillä alareunaan."""
+    _center(d, FOOTER_Y, text, _font(21), MUTED)
+
+
+def _source_row(img: Image.Image, sources: tuple[tuple[str, str], ...], logos: dict[str, str]) -> None:
+    """Lähteet yhdeksi riviksi alareunaan: logo sellaisenaan (vain koko muuttuu), muuten pieni teksti."""
+    parts: list[Image.Image] = []
+    for key, text in sources:
+        im = None
+        if key in logos:
+            try:
+                im = Image.open(logos[key]).convert("RGBA")
+                w = round(im.width * SOURCE_LOGO_HEIGHT / im.height)
+                im = im.resize((w, SOURCE_LOGO_HEIGHT), Image.Resampling.LANCZOS)
+            except OSError:
+                im = None
+        if im is None:
+            f = _font(21)
+            probe = ImageDraw.Draw(img)
+            im = Image.new("RGBA", (int(probe.textlength(text, font=f)) + 4, SOURCE_LOGO_HEIGHT), (0, 0, 0, 0))
+            _text(ImageDraw.Draw(im), (0, (SOURCE_LOGO_HEIGHT - 24) // 2), text, font=f, fill=MUTED)
+        parts.append(im)
+    gap = 36
+    x = (WIDTH - sum(im.width for im in parts) - gap * (len(parts) - 1)) // 2
+    for im in parts:
+        img.alpha_composite(im, (max(0, x), FOOTER_Y - 8))
+        x += im.width + gap
 
 
 # ------------------------------------------------------------------ #
@@ -369,27 +467,53 @@ class Greeting:
     list_title: str = ""
     items: tuple[str, ...] = ()
     nice: bool = False
+    sky: str = ""               # sääefekti: aurinko, puolipilvi, pilvi, sade, lumi, sumu (weather_fx.py)
     footer: str = ""            # lähteet, esim. "Sää: Ilmatieteen laitos · lähde: frisbeegolfradat.fi"
+    hours: tuple = ()           # tuntiennuste (services.weather.Hour): 5 seuraavaa aikaa 2 h välein
+    sources: tuple[tuple[str, str], ...] = ()   # ((avain, teksti), ...) alareunaan; logo korvaa tekstin
+    temperature: float | None = None            # iso lämpötila sääkuvakkeen vieressä
 
 
 def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", min_temp: float,
-                   nearby: list[str], next_comp: str = "", reason: str = "", footer: str = "") -> Greeting:
+                   nearby: list[str], next_comp: str = "", reason: str = "", footer: str = "",
+                   now: datetime | None = None) -> Greeting:
     """Tervehdyksen sisältö radan tilan ja sään mukaan.
 
     Rata auki, hyvä keli:   "Nyt on oikein hyvä keli tulla heittämään!" + seuraava kisa
     Rata kiinni:            "<rata> on tänään kiinni, mutta sää on komia!" + lähiradat
     """
+    from .weather_fx import sky_for_symbol
+
     nice = forecast is not None and forecast.is_nice(min_temp)
     course = course or "Kotirata"
     weather = forecast.summary if forecast is not None else ""
+    sky = sky_for_symbol(forecast.symbol) if forecast is not None else ""
+    hours = tuple(forecast.next_hours(now)) if forecast is not None else ()
+    temp = forecast.temperature if forecast is not None else None
     if is_open:
         title = "Nyt on oikein hyvä keli tulla heittämään!" if nice else f"{course} on auki"
         sub = course if nice else "Tervetuloa heittämään!"
         items = (next_comp,) if next_comp else ()
-        return Greeting(title, sub, weather, "Seuraava kisa:" if items else "", items, nice, footer)
-    title = f"{course} on tänään kiinni" + (f" ({reason})" if reason else "")
+        return Greeting(title, sub, weather, "Seuraava kisa:" if items else "", items, nice, sky, footer, hours,
+                        temperature=temp)
+    if reason == "talvikausi":
+        title = f"{_genitive(course)} rata on talvikaudella suljettu"
+    else:
+        title = f"{course} on tänään kiinni" + (f" ({reason})" if reason else "")
     sub = "mutta sää on komia!" if nice else "Lähiradoilla pääsee heittämään."
-    return Greeting(title, sub, weather, "Suuntaa lähiradoille heittämään:" if nearby else "", tuple(nearby[:6]), nice, footer)
+    items = tuple(nearby[:6])
+    return Greeting(title, sub, weather, "Suuntaa lähiradoille heittämään:" if items else "", items, nice, sky, footer,
+                    hours, temperature=temp)
+
+
+def _genitive(name: str) -> str:
+    """Radan paikannimen genetiivi: "Ahonkylä Disc Golf" -> "Ahonkylän".
+
+    Otetaan nimen ensimmäinen sana (paikannimi) ja lisätään vokaaliloppuiseen n.
+    Muuten käytetään kaksoispistettä (esim. "Törnävä" -> "Törnävän", "Kalev" -> "Kalev:n").
+    """
+    place = (name or "").split()[0] if (name or "").split() else ""
+    return place + "n" if place and place[-1].lower() in "aeiouyäö" else f"{place}:n"
 
 
 def _ease(t: float) -> float:
@@ -397,14 +521,15 @@ def _ease(t: float) -> float:
     return 1 - (1 - t) ** 3
 
 
-def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, Image.Image, list[tuple[Image.Image, int, float]]]:
-    """Tausta, kiinteä kerros (raidat, logo, alateksti) ja tekstikerrokset: (kuva, y, ilmestymisaika s)."""
-    background = _background(brand)
+def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, list[tuple[Image.Image, int, float]]]:
+    """Logo- ja alatekstikerros sekä tekstikerrokset: (kuva, y, ilmestymisaika s tekstien alusta)."""
     base = _decorate(Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0)), brand)
     width = WIDTH - 2 * MARGIN
     probe = ImageDraw.Draw(base)
-    if g.footer:
-        _footer(probe, _fit(probe, g.footer, _font(26), width))
+    if g.sources:
+        _source_row(base, g.sources, dict(brand.source_logos))
+    elif g.footer:
+        _footer(probe, _fit(probe, g.footer, _font(21), width))
     layers: list[tuple[Image.Image, int, float]] = []
 
     def layer(lines: list[tuple[str, ImageFont.FreeTypeFont, RGB]], gap: int = 14) -> Image.Image:
@@ -419,38 +544,391 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, Image.Imag
 
     y = _header_bottom(brand) + 120
     title_lines = [(t, _font(62, True), TEXT) for t in _wrap(probe, g.title, _font(62, True), width, 3)]
-    layers.append((layer(title_lines), y, 0.4))
+    layers.append((layer(title_lines), y, 0.0))
     y += layers[-1][0].height + 20
     sub_lines = [(t, _font(58, True), brand.accent) for t in _wrap(probe, g.sub, _font(58, True), width, 2)]
-    layers.append((layer(sub_lines), y, 1.3))
+    layers.append((layer(sub_lines), y, 0.8))
     y += layers[-1][0].height + 10
     if g.weather:
-        layers.append((layer([(g.weather, _font(36), MUTED)]), y, 1.8))
+        layers.append((layer([(g.weather, _font(36), MUTED)]), y, 1.3))
         y += layers[-1][0].height + 40
     if g.items:
         lines = [(g.list_title, _font(38, True), TEXT)]
         lines += [(_fit(probe, n, _font(38), width), _font(38), TEXT) for n in g.items]
-        layers.append((layer(lines, gap=18), y, 2.5))
-    return background, base, layers
+        layers.append((layer(lines, gap=18), y, 1.9))
+        y += layers[-1][0].height + 50
+    if g.hours and y + 250 <= FOOTER_Y - 15:
+        layers.append((_hours_layer(g.hours), y, 2.5))
+    return base, layers
+
+
+def _hours_layer(hours) -> Image.Image:
+    """Päivän ennuste sarakkeina: kellonaika, lämpötila, sää ja tuuli (Ilmatieteen laitos)."""
+    im = Image.new("RGBA", (WIDTH, 260), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    _center(d, 0, "Ennuste tänään", _font(38, True), TEXT)
+    col = (WIDTH - 2 * MARGIN) / len(hours)
+    for i, h in enumerate(hours):
+        cx = MARGIN + col * (i + 0.5)
+        temp = f"{h.temperature:+.0f}°" if h.temperature is not None else "–"
+        wind = f"{h.wind:.0f} m/s" if h.wind is not None else ""
+        for text, f, fill, yy in ((f"klo {h.hour}", _font(30), MUTED, 64), (temp, _font(56, True), TEXT, 104),
+                                  (h.short, _font(30), TEXT, 176), (wind, _font(28), MUTED, 218)):
+            if text:
+                _text(d, (cx - d.textlength(text, font=f) / 2, yy), text, font=f, fill=fill)
+    return im
+
+
+def _smooth(t: float) -> float:
+    """Pehmeä 0→1-käyrä (alkaa ja päättyy hitaasti), ettei sumennus nyi liikkeelle."""
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+def _soften(img: Image.Image, k: float) -> Image.Image:
+    """Sumentaa taustaa: k (0–1) kertoo säteen osuuden BLUR_RADIUS-maksimista.
+
+    Aito Gaussin sumennus liukulukusäteellä, joten se voimistuu tasaisesti ruudusta toiseen.
+    (Terävän ja sumean kuvan sekoitus näyttäisi usvalta eikä sumennukselta.)
+    """
+    radius = BLUR_RADIUS * k
+    if radius < 0.3:
+        return img
+    return img.filter(ImageFilter.GaussianBlur(radius))
+
+
+def _fade(im: Image.Image, k: float) -> Image.Image:
+    if k >= 1:
+        return im
+    faded = im.copy()
+    faded.putalpha(faded.getchannel("A").point(lambda a: int(a * k)))
+    return faded
+
+
+def _video_frames(path: str, count: int, fps: int):
+    """Taustavideon ruudut tarinan kokoon rajattuina. Lyhyt video toistetaan alusta."""
+    exe = _ffmpeg()
+    if not exe:
+        return
+    cmd = [
+        exe, "-loglevel", "error", "-stream_loop", "-1", "-i", path,
+        "-vf", f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio=increase,crop={WIDTH}:{HEIGHT},fps={fps}",
+        "-frames:v", str(count), "-an", "-f", "rawvideo", "-pix_fmt", "rgb24", "-",
+    ]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    assert proc.stdout is not None
+    size = WIDTH * HEIGHT * 3
+    try:
+        for _ in range(count):
+            raw = proc.stdout.read(size)
+            if len(raw) < size:
+                return
+            yield Image.frombytes("RGB", (WIDTH, HEIGHT), raw)
+    finally:
+        proc.stdout.close()
+        proc.kill()
+        proc.wait()
+
+
+def _photo_point(path: str, rel: tuple[float, float]) -> tuple[float, float]:
+    """Kohta alkuperäisessä kuvassa (0–1) -> kohta tarinan kokoon rajatussa kuvassa (pikseleinä)."""
+    from PIL import ImageOps
+
+    w0, h0 = ImageOps.exif_transpose(Image.open(path)).size
+    scale = max(WIDTH / w0, HEIGHT / h0)
+    sw, sh = w0 * scale, h0 * scale
+    return rel[0] * sw - (sw - WIDTH) * 0.5, rel[1] * sh - (sh - HEIGHT) * 0.45
+
+
+def _media(brand: Brand, total: int, fps: int):
+    """Taustan ruudut: video, hitaasti zoomautuva kuva tai None (tumma pohja)."""
+    if brand.template:
+        return None
+    if brand.video:
+        return _video_frames(brand.video, total, fps)
+    photo = _pick_photo(brand)
+    if photo:
+        img = _photo(photo)
+        return (_zoom(img, 1 + ZOOM * n / max(total - 1, 1)) for n in range(total))
+    return None
+
+
+# ------------------------------------------------------------------ #
+# Kelitervehdys seuran kuvalla (kesä- tai talvikuva)
+# ------------------------------------------------------------------ #
+# Aikajana (s):
+#   0–1,6   kuva kirkkaana sellaisenaan, hidas zoomaus
+#   1,6     tummennus häivytetään esiin: yläosa tummempi, maa jää valoisammaksi
+#   2,2     logo ja lähteiden logot alareunaan
+#   2,7     animoitu sääkuvake ja iso lämpötila
+#   3,1 →   säärivi, otsikko, alaotsikko ja lista liukuvat esiin
+#   4,6 →   taustakuva sumenee kuin kameran syväterävyys; tekstit pysyvät terävinä.
+#           Samalla päivän ennusteen mukainen sääefekti häivytetään esiin: värisävy,
+#           valonsäteet kuvan omasta auringosta, pilvet puiden takana, sade tai lumisade.
+#   5,0     tuntiennuste: paneeli ja sarakkeet yksi kerrallaan, kuvakkeet elävät
+# Kaikki liike piirretään alle pikselin tarkkuudella (weather_fx.paste_f).
+PHOTO_ZOOM = 0.07
+PHOTO_DARK_AT, PHOTO_DARK_FOR = 1.6, 1.4
+PHOTO_LOGO_AT, PHOTO_ICON_AT = 2.2, 2.7
+PHOTO_TEXT_AT = (3.1, 3.5, 4.0, 4.5)        # säärivi, otsikko, alaotsikko, lista
+PHOTO_BLUR_AT, PHOTO_BLUR_FOR = 4.6, 3.6
+PHOTO_FX_AT, PHOTO_FX_FOR = 4.6, 1.4        # sääefekti tulee esiin sumennuksen ja tuntiennusteen kanssa
+PHOTO_BLUR_RADIUS = 16.0                    # sumennuksen säde lopussa
+PHOTO_BLUR_CONTRAST, PHOTO_BLUR_COLOR = 0.30, 0.25   # sumennus vie kontrastia ja värejä: ne palautetaan (ei maitomaista utua)
+PHOTO_FORECAST_AT, PHOTO_CELL_AT, PHOTO_CELL_GAP = 5.0, 5.3, 0.14
+PHOTO_LOGO_WIDTH, PHOTO_LOGO_Y = 500, 200
+BIG_ICON, SMALL_ICON = 200, 76
+PANEL_H = 250
+WHITE: RGB = (255, 255, 255)
+
+
+@lru_cache(maxsize=1)
+def _photo_shade() -> Image.Image:
+    """Tummennus kuvan päälle: taivas ja tekstialue tummempia, maa vaaleampi, alareuna tummempi (lähteet)."""
+    col = Image.new("L", (1, HEIGHT))
+    for y in range(HEIGHT):
+        t = y / HEIGHT
+        top, bottom = max(0.0, 1 - t / 0.75), max(0.0, (t - 0.86) / 0.14)
+        col.putpixel((0, y), int(255 * min(0.86, 0.34 + 0.40 * top + 0.45 * bottom)))
+    return col.resize((WIDTH, HEIGHT))
+
+
+@lru_cache(maxsize=4)
+def _photo_sky(path: str) -> Image.Image:
+    from .weather_fx import sky_mask
+
+    return sky_mask(_photo(path))
+
+
+def _soft_text(lines: list[tuple[str, ImageFont.FreeTypeFont, RGB]], gap: int = 14) -> Image.Image:
+    """Keskitetyt rivit pehmeällä varjolla (erottuvat myös vaalealta taivaalta). 3 px reunus alipikselisiirtoa varten."""
+    h = sum(f.size + gap for _, f, _ in lines) + 10
+    im = Image.new("RGBA", (WIDTH, h + 6), (0, 0, 0, 0))
+    y = 3
+    for text, f, fill in lines:
+        x = (WIDTH - ImageDraw.Draw(im).textlength(text, font=f)) / 2
+        sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sh).text((x, y + 3), text, font=f, fill=(0, 0, 0, 150))
+        im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(4)))
+        ImageDraw.Draw(im).text((x, y), text, font=f, fill=fill)
+        y += f.size + gap
+    return im
+
+
+def _temp_text(t: float | None) -> str:
+    return f"{t:+.0f}°".replace("-", "−") if t is not None else ""
+
+
+def _forecast_panel(hours) -> tuple[Image.Image, list[tuple[Image.Image, float, str]]]:
+    """Tuntiennusteen paneeli ja sarakkeet: (kuva, kuvakkeen x, sää). Kuvakkeet piirretään erikseen (animoituja)."""
+    from .weather_fx import sky_for_symbol
+
+    w = WIDTH - 2 * MARGIN
+    panel = Image.new("RGBA", (WIDTH, PANEL_H + 6), (0, 0, 0, 0))
+    d = ImageDraw.Draw(panel)
+    d.rounded_rectangle([MARGIN, 3, MARGIN + w, PANEL_H + 3], radius=28, fill=(8, 12, 10, 120),
+                        outline=(255, 255, 255, 46), width=2)
+    d.text((WIDTH / 2, 33), "Ennuste tänään", font=_font(26, True), fill=WHITE, anchor="mm")
+    col = w / len(hours)
+    cells = []
+    for i, h in enumerate(hours):
+        cell = Image.new("RGBA", (WIDTH, PANEL_H + 6), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(cell)
+        cx = MARGIN + col * (i + 0.5)
+        cd.text((cx, 73), f"klo {h.hour}", font=_font(28), fill=WHITE, anchor="mm")
+        cd.text((cx, 183), _temp_text(h.temperature) or "–", font=_font(42, True), fill=WHITE, anchor="mm")
+        rain = getattr(h, "precipitation", 0.0) or 0.0
+        extra = f"{rain:.1f} mm" if rain >= 0.1 else (f"{h.wind:.0f} m/s" if h.wind is not None else "")
+        cd.text((cx, 225), extra, font=_font(22), fill=WHITE, anchor="mm")
+        cells.append((cell, cx - SMALL_ICON / 2, sky_for_symbol(h.symbol)))
+    return panel, cells
+
+
+def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float, fps: int):
+    """Kelitervehdys seuran kuvalla: sääefektit kuvan päällä, iso sääkuvake, tekstit ja tuntiennuste."""
+    from PIL import ImageChops, ImageEnhance
+
+    from .weather_fx import Particles, SkyClouds, grade, icon, paste_f, sun_light
+
+    sky = g.sky or "puolipilvi"
+    accent = brand.accent
+    base = _photo(photo)
+    sun_rel = brand.sun_for(photo)
+    sun = _photo_point(photo, sun_rel) if sun_rel else None
+    graded = grade(base, sky, sun)
+    sky_area = _photo_sky(photo)
+    clouds = SkyClouds(sky)
+    particles = Particles(sky) if sky in ("lumi", "sade") else None
+    sunny = sky in ("aurinko", "puolipilvi") and sun is not None
+    focus = sun if sun is not None else (WIDTH / 2, HEIGHT * 0.55)   # zoomataan kohti aurinkoa (puiden väli)
+
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    width = WIDTH - 2 * MARGIN
+    logo = _logo(brand.logo_path, PHOTO_LOGO_WIDTH)
+    if logo is None:
+        logo = _soft_text([(brand.club_name.upper(), _font(64, True), accent)])
+    logo_layer = Image.new("RGBA", (logo.width + 6, logo.height + 6), (0, 0, 0, 0))
+    logo_layer.alpha_composite(logo, (3, 3))
+    icon_y = PHOTO_LOGO_Y + logo.height + 34
+
+    temp_txt = _temp_text(g.temperature)
+    tf = _font(124, True)
+    tw = int(probe.textlength(temp_txt, font=tf)) if temp_txt else 0
+    icon_x = (WIDTH - BIG_ICON - (24 + tw if tw else 0)) // 2
+    temp_layer = Image.new("RGBA", (WIDTH, BIG_ICON + 6), (0, 0, 0, 0))
+    if temp_txt:
+        sh = Image.new("RGBA", temp_layer.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sh).text((icon_x + BIG_ICON + 24, BIG_ICON // 2 + 7), temp_txt, font=tf, fill=(0, 0, 0, 140), anchor="lm")
+        temp_layer.alpha_composite(sh.filter(ImageFilter.GaussianBlur(5)))
+        ImageDraw.Draw(temp_layer).text((icon_x + BIG_ICON + 24, BIG_ICON // 2 + 3), temp_txt, font=tf, fill=WHITE, anchor="lm")
+
+    weather = g.weather
+    if temp_txt and weather[:1] in "+-−" and ", " in weather:
+        weather = weather.split(", ", 1)[1]           # lämpötila näkyy jo isona kuvakkeen vieressä
+    y = icon_y + BIG_ICON + 6
+    layers: list[tuple[Image.Image, float, float]] = []
+    if weather:
+        layers.append((_soft_text([(weather, _font(38), WHITE)]), y, PHOTO_TEXT_AT[0]))
+        y += layers[-1][0].height + 20
+    title = [(t, _font(56, True), WHITE) for t in _wrap(probe, g.title, _font(56, True), width, 3)]
+    layers.append((_soft_text(title), y, PHOTO_TEXT_AT[1]))
+    y += layers[-1][0].height - 2
+    sub = [(t, _font(50, True), accent) for t in _wrap(probe, g.sub, _font(50, True), width, 2)]
+    layers.append((_soft_text(sub), y, PHOTO_TEXT_AT[2]))
+    y += layers[-1][0].height + 14
+    if g.items:
+        lines = [(g.list_title, _font(34, True), WHITE)] + [(_fit(probe, n, _font(34), width), _font(34), WHITE) for n in g.items]
+        layers.append((_soft_text(lines, gap=12), y, PHOTO_TEXT_AT[3]))
+        y += layers[-1][0].height - 12
+    fc_y = y + 24
+    hours = tuple(g.hours) if fc_y + PANEL_H <= FOOTER_Y - 20 else ()   # ei mahdu lähteiden yläpuolelle: pois
+    panel, cells = _forecast_panel(hours) if hours else (None, [])
+
+    foot = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))     # lähteet alareunaan (logot sellaisenaan)
+    if g.sources:
+        _source_row(foot, g.sources, dict(brand.source_logos))
+    elif g.footer:
+        _footer(ImageDraw.Draw(foot), _fit(probe, g.footer, _font(21), width))
+    foot_box = foot.getbbox()
+    foot = foot.crop((0, foot_box[1] - 3, WIDTH, foot_box[3] + 3)) if foot_box else None
+    foot_y = foot_box[1] - 3 if foot_box else 0
+
+    dark = Image.new("RGBA", (WIDTH, HEIGHT), (10, 12, 14, 0))
+    shade = _photo_shade()
+    total = max(int(seconds * fps), 1)
+    for n in range(total):
+        t = n / fps
+        p = n / max(total - 1, 1)
+        z = 1 + PHOTO_ZOOM * (p * p * (3 - 2 * p) * 0.35 + p * 0.65)      # pehmeä alku ja loppu
+        # 1) kuvan koordinaatistossa: valo ja pilvet liikkuvat kuvan mukana, sitten yksi zoomaus kaikelle
+        kfx = _ease((t - PHOTO_FX_AT) / PHOTO_FX_FOR)                  # sääefektin voimakkuus 0–1
+        scene = base if kfx <= 0 else graded if kfx >= 1 else Image.blend(base, graded, kfx)
+        if sunny and kfx > 0:
+            scene = ImageChops.screen(scene, sun_light(sun, t, (1.0 if sky == "aurinko" else 0.6) * kfx))
+        scene = scene.convert("RGBA")
+        if clouds.visible and kfx > 0:
+            scene.alpha_composite(_fade(clouds.layer(t, sky_area), kfx))
+        w, h = WIDTH / z, HEIGHT / z
+        left, top = focus[0] - focus[0] * w / WIDTH, focus[1] - focus[1] * h / HEIGHT
+        frame = scene.resize((WIDTH, HEIGHT), Image.Resampling.BICUBIC, box=(left, top, left + w, top + h))
+        k = _ease((t - PHOTO_BLUR_AT) / PHOTO_BLUR_FOR)
+        if k > 0:
+            soft = frame.convert("RGB").filter(ImageFilter.GaussianBlur(PHOTO_BLUR_RADIUS * k))
+            soft = ImageEnhance.Contrast(soft).enhance(1 + PHOTO_BLUR_CONTRAST * k)
+            frame = ImageEnhance.Color(soft).enhance(1 + PHOTO_BLUR_COLOR * k).convert("RGBA")
+        # 2) näytön koordinaatistossa: hiukkaset, tummennus, logo, kuvake ja tekstit
+        if particles is not None and kfx > 0:
+            drops = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+            particles.draw(drops, t)
+            frame.alpha_composite(_fade(drops, kfx))
+        k = _ease((t - PHOTO_DARK_AT) / PHOTO_DARK_FOR)
+        if k > 0:
+            dark.putalpha(shade.point(lambda a, k=k: int(a * k)))
+            frame.alpha_composite(dark)
+        k = _ease((t - PHOTO_LOGO_AT) / 1.0)
+        if k > 0:
+            paste_f(frame, _fade(logo_layer, k), (WIDTH - logo_layer.width) / 2, PHOTO_LOGO_Y - 3 + 20 * (1 - k))
+            if foot is not None:
+                frame.alpha_composite(_fade(foot, k), (0, foot_y))
+        k = _ease((t - PHOTO_ICON_AT) / 0.9)
+        if k > 0 and g.sky:
+            dy = 30 * (1 - k)
+            paste_f(frame, _fade(icon(sky, t, accent, BIG_ICON), k), icon_x, icon_y + dy)
+            paste_f(frame, _fade(temp_layer, k), 0, icon_y - 3 + dy)
+        for im, yy, start in layers:
+            k = _ease((t - start) / 0.9)
+            if k > 0:
+                paste_f(frame, _fade(im, k), 0, yy - 3 + 36 * (1 - k))
+        if panel is not None:
+            k = _ease((t - PHOTO_FORECAST_AT) / 0.9)
+            if k > 0:
+                paste_f(frame, _fade(panel, k), 0, fc_y - 3 + 30 * (1 - k))
+            for i, (cell, ix, csky) in enumerate(cells):
+                k = _ease((t - PHOTO_CELL_AT - PHOTO_CELL_GAP * i) / 0.8)
+                if k > 0:
+                    dy = 24 * (1 - k)
+                    paste_f(frame, _fade(cell, k), 0, fc_y - 3 + dy)
+                    paste_f(frame, _fade(icon(csky, t + i * 0.4, accent, SMALL_ICON), k), ix, fc_y + 88 + dy)
+        yield frame.convert("RGB")
 
 
 def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps: int = VIDEO_FPS):
-    """Tuottaa videon ruudut (PIL-kuvia) yksi kerrallaan."""
-    background, base, layers = _greeting_layers(brand, g)
-    zoom = ZOOM if _pick_photo(brand) else 0.0       # liukuväriä ei kannata zoomata
-    total = seconds * fps
+    """Tuottaa videon ruudut (PIL-kuvia) yksi kerrallaan.
+
+    Aikajana, kun taustakuva tai -video on asetettu:
+        0–1,6 s     tausta kirkkaana ja sääefekti (aurinko, pilviharso, sade, lumi)
+        1,6–2,6 s   tausta tummuu tekstien alle
+        2,2 s       logo tulee esiin
+        2,8 s –     tekstit liukuvat esiin yksi kerrallaan
+    Ilman taustakuvaa pohja on tumma alusta asti ja tekstit tulevat heti.
+
+    Seuran kuvalla (CLUB_PHOTOS, CLUB_PHOTOS_WINTER) video tehdään _photo_greeting_frames():lla:
+    sääefektit kuvan päällä, animoitu sääkuvake, tuntiennuste ja sumeneva tausta.
+    """
+    from .weather_fx import WeatherEffect
+
+    if not brand.template and not brand.video:
+        photo = _pick_photo(brand)
+        if photo:
+            yield from _photo_greeting_frames(brand, g, photo, seconds, fps)
+            return
+    total = int(seconds * fps)
+    media = _media(brand, total, fps)
+    intro = INTRO_SECONDS if media is not None else 0.0
+    plain = _background(brand) if media is None else None
+    base, layers = _greeting_layers(brand, g)
+    fx = WeatherEffect(g.sky) if g.sky else None
+    photo = _pick_photo(brand) if media is not None and not brand.video else None
+    sun_rel = brand.sun_for(photo) if photo else None
+    sun = _photo_point(photo, sun_rel) if photo and sun_rel else None
     for n in range(total):
         t = n / fps
-        frame = _zoom(background, 1 + zoom * n / max(total - 1, 1)) if zoom else background.copy()
-        frame.paste(base, (0, 0), base)
+        sun_at = None
+        if sun is not None:                                   # seuraa zoomausta
+            f = 1 + ZOOM * n / max(total - 1, 1)
+            sun_at = (WIDTH / 2 + (sun[0] - WIDTH / 2) * f, HEIGHT / 2 + (sun[1] - HEIGHT / 2) * f)
+        if media is not None:
+            src = next(media, None)
+            if src is None:                                   # video loppui kesken
+                media, plain = None, _background(brand)
+                frame = plain.copy()
+            else:
+                blur_k = BLUR_MAX * _smooth((t - intro - BLUR_START) / max(seconds - intro - BLUR_START, 0.1))
+                frame = _darken(_soften(src, blur_k), _ease((t - intro) / DARKEN_SECONDS))
+        else:
+            frame = plain.copy()
+        frame = frame.convert("RGBA")
+        if fx is not None:
+            frame = Image.alpha_composite(frame, fx.layer(t, sun_at))
+        logo_k = _ease((t - intro - 0.6) / 0.8) if intro else 1.0
+        if logo_k > 0:
+            frame.alpha_composite(_fade(base, logo_k))
+        text_start = intro + 1.2 if intro else 0.4
         for im, y, start in layers:
-            k = _ease((t - start) / 0.6)
-            if k <= 0:
-                continue
-            faded = im.copy()
-            faded.putalpha(faded.getchannel("A").point(lambda a, k=k: int(a * k)))
-            frame.paste(faded, (0, y + int(40 * (1 - k))), faded)
-        yield frame
+            k = _ease((t - text_start - start) / 0.6)
+            if k > 0:
+                frame.alpha_composite(_fade(im, k), (0, y + int(40 * (1 - k))))
+        yield frame.convert("RGB")
 
 
 def _ffmpeg() -> str | None:
@@ -462,7 +940,7 @@ def _ffmpeg() -> str | None:
         return shutil.which("ffmpeg")
 
 
-def encode_video(frames, fps: int = VIDEO_FPS) -> tuple[bytes, str]:
+def encode_video(frames, fps: int = VIDEO_FPS, crf: int = 20) -> tuple[bytes, str]:
     """Koodaa ruudut MP4-videoksi (H.264). Ilman ffmpegiä tehdään GIF. Palauttaa (tavut, pääte)."""
     exe = _ffmpeg()
     if exe:
@@ -472,7 +950,7 @@ def encode_video(frames, fps: int = VIDEO_FPS) -> tuple[bytes, str]:
             out = Path(tmp) / "video.mp4"
             cmd = [
                 exe, "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}",
-                "-r", str(fps), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23",
+                "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "slow", "-pix_fmt", "yuv420p", "-crf", str(crf),
                 "-movflags", "+faststart", str(out),
             ]
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -482,7 +960,7 @@ def encode_video(frames, fps: int = VIDEO_FPS) -> tuple[bytes, str]:
                     proc.stdin.write(f.convert("RGB").tobytes())
             finally:
                 proc.stdin.close()
-            _, err = proc.communicate(timeout=180)
+            _, err = proc.communicate(timeout=600)
             if proc.returncode != 0:
                 raise RuntimeError(f"ffmpeg epäonnistui: {err.decode(errors='replace')[-500:]}")
             return out.read_bytes(), "mp4"
@@ -512,5 +990,5 @@ def greeting_caption(brand: Brand, g: Greeting) -> str:
 
 def greeting_video(brand: Brand, g: Greeting) -> Story:
     """Animoitu kelitervehdys MP4-videona (tai GIF, jos ffmpeg puuttuu)."""
-    data, ext = encode_video(greeting_frames(brand, g))
+    data, ext = encode_video(greeting_frames(brand, g), crf=VIDEO_CRF)
     return Story(data, f"keli.{ext}", greeting_caption(brand, g))

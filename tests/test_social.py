@@ -104,11 +104,16 @@ def test_event_story():
     assert story.caption.startswith("📣 Ahonkylän talkoot") and "📍 Ahonkylä" in story.caption
 
 
+def test_genitive_course_name():
+    g = stories.greeting_texts("Ahonkylä Disc Golf", False, None, 5, [], reason="talvikausi")
+    assert g.title == "Ahonkylän rata on talvikaudella suljettu"
+
+
 def test_greeting_texts():
     nice = Forecast("Seinäjoki", temperature=8, wind=3, symbol=1)
     cold = Forecast("Seinäjoki", temperature=-4, wind=3, symbol=1)
     g = stories.greeting_texts("Ahonkylä", False, nice, 5, ["Honkakylä"], reason="talvikausi")
-    assert g.nice and "kiinni (talvikausi)" in g.title and "komia" in g.sub and g.items == ("Honkakylä",)
+    assert g.nice and g.title == "Ahonkylän rata on talvikaudella suljettu" and "komia" in g.sub and g.items == ("Honkakylä",)
     g = stories.greeting_texts("Ahonkylä", True, nice, 5, ["Honkakylä"], next_comp="Viikkari")
     assert g.nice and "hyvä keli" in g.title and g.items == ("Viikkari",)
     assert not stories.greeting_texts("Ahonkylä", True, cold, 5, []).nice
@@ -142,6 +147,34 @@ def test_own_template(tmp_path):
     img = stories._canvas(brand)
     assert img.getpixel((540, 200)) == (10, 80, 160)        # pohja sellaisenaan, ei logoa eikä tummennusta
     assert stories.Brand.from_config("x", "", "", "", str(tmp_path / "puuttuu.png")).template == ""
+
+
+def test_forecast_url_latlon():
+    from lakeusbot.services.weather import forecast_url
+
+    assert "latlon=62.7500%2C22.6200" in forecast_url("Seinäjoki", (62.75, 22.62))
+    assert "place=Sein" in forecast_url("Seinäjoki")
+
+
+def test_weather_effects():
+    from lakeusbot.weather_fx import SKIES, WeatherEffect, sky_for_symbol
+
+    assert [sky_for_symbol(s) for s in (1, 2, 3, 32, 52, 92, None)] == [
+        "aurinko", "puolipilvi", "pilvi", "sade", "lumi", "sumu", "puolipilvi"]
+    for sky in SKIES:
+        layer = WeatherEffect(sky).layer(1.5)
+        assert layer.size == (1080, 1920) and layer.mode == "RGBA"
+        assert layer.getchannel("A").getextrema()[1] > 0          # jotain näkyy
+
+
+def test_greeting_with_photo_timeline(tmp_path):
+    Image.new("RGB", (1200, 2000), (240, 240, 240)).save(tmp_path / "rata.jpg")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", str(tmp_path))
+    g = stories.greeting_texts("Ahonkylä", True, Forecast("x", 8, 3, 0, 1), 5, [])
+    assert g.sky == "aurinko"
+    frames = list(stories.greeting_frames(brand, g, seconds=4, fps=5))
+    # Alussa kuva näkyy kirkkaana, lopussa se on tummennettu tekstien alle.
+    assert sum(frames[0].getpixel((540, 1000))) > sum(frames[-1].getpixel((540, 1000))) + 200
 
 
 def test_course_matches():
@@ -181,3 +214,111 @@ def test_fgr_nearby():
     summer = [c.slug for c in fgr.pick_nearby(home, courses, date(2026, 6, 1))]
     assert summer[0] == "ahonkyla-discgolf-puttirata"       # lähin
     assert courses[2].label == "Frisbeegolf Kalajärvi (Seinäjoki)"
+
+
+def test_forecast_hours(now):
+    fc = parse_forecast(sample("fmi_forecast.xml"), "Seinäjoki", now, TZ)
+    hours = fc.hours_at()
+    assert [h.hour for h in hours] == [10, 13, 16]           # lähin tunti klo 9, 12, 15 kohdalle; klo 18 puuttuu
+    assert all(h.temperature is not None for h in hours)
+    g = stories.greeting_texts("Ahonkylä", False, fc, 5, ["Honkakylä"])
+    assert g.hours == tuple(hours)
+    _, layers = stories._greeting_layers(BRAND, g)
+    assert len(layers) == 5                                   # otsikko, ala, sää, lähiradat, tuntiennuste
+
+
+def test_source_logos(tmp_path):
+    Image.new("RGBA", (300, 100), (255, 255, 255, 255)).save(tmp_path / "fmi.png")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "", "", "", "", "",
+                                      f"fmi={tmp_path / 'fmi.png'},fgr={tmp_path / 'puuttuu.png'}")
+    assert brand.source_logos == (("fmi", str(tmp_path / "fmi.png")),)
+    g = stories.Greeting("Otsikko", "ala", sources=(("fmi", "sää: Ilmatieteen laitos"), ("fgr", "lähde: x")))
+    base, _ = stories._greeting_layers(brand, g)
+    row = base.crop((0, stories.FOOTER_Y - 8, stories.WIDTH, stories.FOOTER_Y + 30)).getchannel("A")
+    assert row.getbbox() is not None                      # logo ja teksti näkyvät alareunassa
+
+
+
+def test_seasonal_photos_and_sun(tmp_path):
+    (tmp_path / "kesa").mkdir()
+    (tmp_path / "talvi").mkdir()
+    Image.new("RGB", (100, 100)).save(tmp_path / "kesa" / "kesa.png")
+    Image.new("RGB", (100, 100)).save(tmp_path / "talvi" / "talvi.jpg")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "", "", str(tmp_path / "kesa"), "", "", "",
+                                      str(tmp_path / "talvi"), "talvi.jpg=0.76,0.38; huono=x;kesa.png=2,0")
+    assert stories._pick_photo(brand, date(2026, 12, 4)).endswith("talvi.jpg")
+    assert stories._pick_photo(brand, date(2026, 6, 1)).endswith("kesa.png")
+    assert brand.sun_for(str(tmp_path / "talvi" / "talvi.jpg")) == (0.76, 0.38)
+    assert brand.sun_for(str(tmp_path / "kesa" / "kesa.png")) is None          # 2 ei ole välillä 0–1
+    only_summer = stories.Brand.from_config("x", "", "", str(tmp_path / "kesa"))
+    assert stories._pick_photo(only_summer, date(2026, 12, 4)).endswith("kesa.png")
+
+
+def test_next_hours_for_video(now):
+    fc = parse_forecast(sample("fmi_forecast.xml"), "Seinäjoki", now, TZ)
+    # Tuntiennuste koko päivältä (myös klo 21), mutta päivän yhteenveto vain klo 9–18
+    assert [h.hour for h in fc.hours] == [7, 10, 13, 16, 21] and fc.temperature == 7.2
+    assert fc.hours[-1].precipitation == 0.4
+    # Klo 12: seuraavat ajat 13, 15, 17, 19, 21 (lähin tunti tunnin sisältä)
+    assert [h.hour for h in fc.next_hours(now)] == [13, 16, 21]
+    assert [h.hour for h in fc.next_hours()] == [10, 13, 16]          # ilman kellonaikaa aamusta klo 9
+    g = stories.greeting_texts("Ahonkylä", False, fc, 5, [], now=now)
+    assert [h.hour for h in g.hours] == [13, 16, 21] and g.temperature == 7.2
+
+
+def test_weather_icon_and_photo_effects():
+    from lakeusbot.weather_fx import SKIES, Particles, SkyClouds, grade, icon, sky_mask
+
+    for sky in SKIES:
+        im = icon(sky, 1.0, size=76)
+        assert im.size == (76, 76) and im.getchannel("A").getextrema()[1] > 0
+    photo = Image.new("RGB", (1080, 1920), (60, 90, 40))
+    photo.paste((90, 150, 230), (0, 0, 1080, 700))                    # sininen taivas yläosassa
+    mask = sky_mask(photo)
+    assert mask.getpixel((540, 300)) == 255 and mask.getpixel((540, 1500)) == 0
+    layer = SkyClouds("pilvi").layer(2.0, mask)
+    assert layer.getpixel((540, 1500))[3] == 0                        # pilvet vain taivaalla (puiden takana)
+    assert layer.getpixel((540, 300))[3] > 0
+    assert grade(photo, "lumi").getpixel((540, 1500)) != photo.getpixel((540, 1500))
+    frame = Image.new("RGBA", (1080, 1920), (0, 0, 0, 255))
+    Particles("lumi").draw(frame, 1.0)
+    assert frame.convert("L").getextrema()[1] > 100                   # hiutaleita näkyy
+
+
+def test_photo_greeting_layout(tmp_path):
+    from lakeusbot.services.weather import Hour
+
+    photo = Image.new("RGB", (1350, 2000), (60, 90, 40))
+    photo.paste((90, 150, 230), (0, 0, 1350, 800))
+    photo.save(tmp_path / "talvi.jpg")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", str(tmp_path))
+    hours = tuple(Hour(h, -2.0, 1, 3.0) for h in (9, 11, 13, 15, 17))
+    g = stories.Greeting("Ahonkylän rata on talvikaudella suljettu", "Lähiradoilla pääsee heittämään.",
+                         "-2 °C, selkeää, tuulta 3 m/s", "Suuntaa lähiradoille heittämään:", ("Honkakylä", "Simpsiö"),
+                         sky="aurinko", hours=hours, temperature=-2.0)
+    frames = list(stories.greeting_frames(brand, g, seconds=9, fps=2))
+    assert len(frames) == 18 and frames[-1].size == (1080, 1920)
+    # Alussa kuva kirkkaana ilman tekstejä, lopussa sääkuvake (keltainen aurinko) logon alla
+    first, last = frames[0], frames[-1]
+    assert _yellow(last.crop((300, 300, 560, 560))) and not _yellow(first.crop((300, 300, 560, 560)))
+
+
+def _yellow(im: Image.Image) -> bool:
+    """Onko kuvassa keltaista (seuran väri: R ja G suuria, B pieni)?"""
+    from PIL import ImageChops
+
+    r, g, b = im.convert("RGB").split()
+    both = ImageChops.multiply(r.point(lambda v: 255 if v > 200 else 0), g.point(lambda v: 255 if v > 160 else 0))
+    return ImageChops.multiply(both, b.point(lambda v: 255 if v < 90 else 0)).getbbox() is not None
+
+
+def test_weather_effect_starts_with_blur(tmp_path):
+    """Sääefekti (värisävy, pilvet, lumi) ei näy alussa: kuva on ensin sellaisenaan, efekti tulee sumennuksen kanssa."""
+    photo = Image.new("RGB", (1350, 2000), (60, 90, 40))
+    photo.paste((90, 150, 230), (0, 0, 1350, 800))
+    photo.save(tmp_path / "rata.jpg")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", str(tmp_path))
+    frames = {sky: list(stories.greeting_frames(brand, stories.Greeting("Otsikko", "ala", sky=sky), seconds=9, fps=1))
+              for sky in ("aurinko", "lumi")}
+    assert frames["aurinko"][0].tobytes() == frames["lumi"][0].tobytes()       # alussa sama kuva säästä riippumatta
+    assert frames["aurinko"][-1].tobytes() != frames["lumi"][-1].tobytes()     # lopussa sää näkyy

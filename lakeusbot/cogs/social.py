@@ -23,6 +23,7 @@ lähiradat frisbeegolfradat.fi:stä (services/fgr.py), kuvat stories.py:ssä.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import io
 import logging
 from datetime import datetime, time, timedelta
@@ -76,7 +77,8 @@ class Social(commands.Cog):
     @property
     def brand(self) -> Brand:
         c = self.bot.config
-        return Brand.from_config(c.club_name, c.club_color, c.club_logo, c.club_photos, c.story_template)
+        return Brand.from_config(c.club_name, c.club_color, c.club_logo, c.club_photos, c.story_template, c.club_video,
+                                 c.source_logos, c.club_photos_winter, c.photo_sun)
 
     @property
     def fgr(self) -> FgrClient:
@@ -100,10 +102,12 @@ class Social(commands.Cog):
             return CourseStatus(False, override.partition(":")[2], "ylläpitäjä"), course
         return auto, course
 
-    async def forecast(self) -> Forecast | None:
+    async def forecast(self, course=None) -> Forecast | None:
+        """Päivän ennuste kotiradan koordinaateilla (jos tiedossa), muuten WEATHER_PLACE-paikkakunnalle."""
         cfg = self.bot.config
+        latlon = (course.lat, course.lng) if course is not None and course.lat and course.lng else None
         try:
-            return await fetch_forecast(self.bot.http_client, cfg.weather_place, self.bot.now(), cfg.timezone)
+            return await fetch_forecast(self.bot.http_client, cfg.weather_place, self.bot.now(), cfg.timezone, latlon)
         except Exception as exc:  # noqa: BLE001 - säätä ei saatu: tervehdys tehdään ilman sitä
             log.warning("Sääennustetta ei saatu: %s", exc)
             return None
@@ -132,7 +136,7 @@ class Social(commands.Cog):
         """Kelitervehdys. Palauttaa (tarina, onko keli komia)."""
         cfg = self.bot.config
         status, course = await self.course_status()
-        forecast = await self.forecast()
+        forecast = await self.forecast(course)
         nearby = [] if status.is_open else await self.nearby(course)
         next_comp = ""
         if status.is_open:
@@ -140,13 +144,15 @@ class Social(commands.Cog):
             if comps:
                 c = comps[0]
                 next_comp = f"{c.name} ({c.start_at:%d.%m. klo %H:%M})" if c.start_at else c.name
-        sources = ["Sää: Ilmatieteen laitos"] if forecast else []
+        sources = [("fmi", "sää: Ilmatieteen laitos")] if forecast else []
         if status.source in ("tiedote", "talvi") or (nearby and not cfg.nearby_courses):
-            sources.append(ATTRIBUTION)
+            sources.append(("fgr", ATTRIBUTION))
         g = greeting_texts(
             cfg.home_course, status.is_open, forecast, cfg.nice_weather_min_temp, nearby, next_comp,
-            reason="" if status.reason in ("", "suljettu") else status.reason, footer=" · ".join(sources),
+            reason="" if status.reason in ("", "suljettu") else status.reason, footer=" · ".join(t for _, t in sources),
+            now=self.bot.now(),
         )
+        g = dataclasses.replace(g, sources=tuple(sources))
         story = await asyncio.to_thread(greeting_video, self.brand, g)
         return story, g.nice
 
