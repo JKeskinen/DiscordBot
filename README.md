@@ -45,7 +45,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti |
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
-| `/tarina kisat` · `/tarina tapahtuma` · `/tarina keli` | Instagram-tarina (kuva tai video) ja valmis saateteksti |
+| `/tarina kisat` · `/tarina tapahtuma` · `/tarina keli` | Instagram-tarina (kuva tai video): esikatselu, `julkaise:True` julkaisee Instagramiin |
 | `/rata kiinni` · `/rata auki` · `/rata automaattinen` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon) |
 
 ### Pistekisa
@@ -56,7 +56,7 @@ ja kolmas sija +2. PDGA-kisoissa pisteet tuplataan. Säännöt ovat tiedostossa 
 ### Instagram-tarinat
 
 `/tarina` tekee 1080×1920-kokoisen tarinan seuran logolla ja väreillä, ja lähettää sen Discordiin
-saatetekstin kanssa. Botti ei julkaise Instagramiin itse; kuvan tai videon voi tallentaa ja julkaista.
+saatetekstin kanssa. Botti voi julkaista tarinat suoraan seuran Instagramiin Metan virallisella rajapinnalla: ohje [docs/INSTAGRAM.md](docs/INSTAGRAM.md).
 
 - **kisat** – tulevat kisat kotiradalla (`HOME_COURSE`)
 - **keli** – animoitu video: "Nyt on oikein hyvä keli tulla heittämään!", tai jos rata on kiinni,

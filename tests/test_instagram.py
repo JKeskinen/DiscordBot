@@ -1,0 +1,77 @@
+"""Instagram-julkaisun kulku ilman verkkoa (väärennetty aiohttp-istunto)."""
+from __future__ import annotations
+
+import pytest
+
+from lakeusbot.services import instagram
+from lakeusbot.services.instagram import InstagramClient, InstagramError
+
+
+class FakeResp:
+    def __init__(self, status: int, data: dict):
+        self.status, self._data = status, data
+
+    async def json(self, content_type=None):
+        return self._data
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+
+class FakeSession:
+    def __init__(self, replies):
+        self.replies, self.calls = list(replies), []
+
+    def request(self, method, url, **kwargs):
+        self.calls.append((method, url, kwargs))
+        return FakeResp(*self.replies.pop(0))
+
+
+async def test_publish_story_video(monkeypatch):
+    monkeypatch.setattr(instagram, "POLL_SECONDS", 0)
+    session = FakeSession([
+        (200, {"id": "c1"}),                         # säiliö
+        (200, {"success": True}),                    # videon lähetys
+        (200, {"status_code": "IN_PROGRESS"}),
+        (200, {"status_code": "FINISHED"}),
+        (200, {"id": "m1"}),                         # julkaisu
+    ])
+    client = InstagramClient(session, "123", "tunnus")
+    assert await client.publish_story_video(b"video") == "m1"
+    method, url, kw = session.calls[0]
+    assert url.endswith("/123/media") and kw["data"]["media_type"] == "STORIES" and kw["data"]["upload_type"] == "resumable"
+    _, url, kw = session.calls[1]
+    assert "rupload.facebook.com" in url and url.endswith("/c1") and kw["headers"]["file_size"] == "5"
+    assert session.calls[-1][1].endswith("/123/media_publish") and session.calls[-1][2]["data"]["creation_id"] == "c1"
+
+
+async def test_story_tags(monkeypatch):
+    import json
+    monkeypatch.setattr(instagram, "POLL_SECONDS", 0)
+    session = FakeSession([(200, {"id": "c1"}), (200, {}), (200, {"status_code": "FINISHED"}), (200, {"id": "m1"})])
+    await InstagramClient(session, "123", "t", ("ahonkyladiscgolf",)).publish_story_video(b"v")
+    assert json.loads(session.calls[0][2]["data"]["user_tags"]) == [{"username": "ahonkyladiscgolf"}]
+
+
+async def test_errors():
+    with pytest.raises(InstagramError, match="ei ole asetettu"):
+        await InstagramClient(FakeSession([]), "", "").publish_story_video(b"x")
+    session = FakeSession([(400, {"error": {"message": "Invalid OAuth access token"}})])
+    with pytest.raises(InstagramError, match="Invalid OAuth"):
+        await InstagramClient(session, "1", "t").publish_story_video(b"x")
+
+
+def test_still_video():
+    import io
+
+    from PIL import Image
+
+    from lakeusbot import stories
+
+    buf = io.BytesIO()
+    Image.new("RGB", (1080, 1920), (20, 20, 20)).save(buf, "PNG")
+    data = stories.still_video(buf.getvalue(), seconds=3)
+    assert data[4:8] == b"ftyp" and len(data) > 1000

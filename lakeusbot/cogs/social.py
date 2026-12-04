@@ -8,12 +8,14 @@
     /rata auki                     ylläpitäjä merkitsee radan auki
     /rata automaattinen            palataan frisbeegolfradat.fi:n tietoon
 
-Tarinoissa ei näytetä pelaajien nimiä, tuloksia eikä pistekisaa.
-Botti ei julkaise Instagramiin itse. Se lähettää kuvan tai videon ja valmiin
-saatetekstin Discordiin, josta ne voi tallentaa ja julkaista tarinana.
+Seuran sisäistä pistekisaa ei näytetä tarinoissa (vain Discordissa: /seura pisteet).
+Komennot näyttävät esikatselun vain komennon antajalle. Valinnalla julkaise:True
+tarina julkaistaan Instagramiin Metan rajapinnalla (services/instagram.py,
+ohje docs/INSTAGRAM.md). Salasanaa ei käytetä.
 
-Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR somekanavalle
-(`/asetukset kanava` → Somejulkaisut), jos sää on komia. Rata auki: "Nyt on oikein
+Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR, jos sää on komia:
+se julkaistaan Instagramiin (INSTAGRAM_AUTO_PUBLISH) ja/tai Discordin somekanavalle
+(`/asetukset kanava` → Somejulkaisut), jos sellainen on asetettu. Rata auki: "Nyt on oikein
 hyvä keli tulla heittämään!". Rata kiinni: "<rata> on tänään kiinni, mutta sää on
 komia!" ja lähiradat.
 
@@ -29,12 +31,14 @@ import logging
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING
 
+import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
 from ..services.fgr import ATTRIBUTION, CourseStatus, FgrClient
 from ..services.http import FetchError
+from ..services.instagram import InstagramClient, InstagramError
 from ..services.weather import Forecast, fetch_forecast
 from ..stories import (
     Brand,
@@ -42,6 +46,7 @@ from ..stories import (
     event_story,
     greeting_texts,
     greeting_video,
+    still_video,
     upcoming_story,
 )
 
@@ -54,6 +59,7 @@ log = logging.getLogger(__name__)
 OVERRIDE_KEY = "course.override"        # "" = automaattinen, "open", "closed:<syy>"
 LAST_GREETING_KEY = "greeting.last_date"
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
+JULKAISE_OHJE = "True = julkaise heti Instagramiin tarinana. Oletus: vain esikatselu sinulle."
 
 
 def course_matches(course: str, home: str) -> bool:
@@ -79,6 +85,11 @@ class Social(commands.Cog):
         c = self.bot.config
         return Brand.from_config(c.club_name, c.club_color, c.club_logo, c.club_photos, c.story_template, c.club_video,
                                  c.source_logos, c.club_photos_winter, c.photo_sun)
+
+    @property
+    def instagram(self) -> InstagramClient:
+        c = self.bot.config
+        return InstagramClient(self.bot._session, c.instagram_user_id, c.instagram_token, c.instagram_tags)
 
     @property
     def fgr(self) -> FgrClient:
@@ -165,9 +176,27 @@ class Social(commands.Cog):
         content = f"Saateteksti Instagramiin:\n```\n{caption}\n```"
         return content, discord.File(io.BytesIO(story.data), filename=story.filename)
 
-    async def _reply(self, interaction: discord.Interaction, story: Story) -> None:
+    async def publish_instagram(self, story: Story) -> str:
+        """Julkaisee tarinan Instagramiin. Kuva muutetaan ensin lyhyeksi videoksi. Palauttaa julkaisun id:n."""
+        video = story.data
+        if not story.filename.endswith(".mp4"):
+            video = await asyncio.to_thread(still_video, story.data)
+        return await self.instagram.publish_story_video(video)
+
+    async def _reply(self, interaction: discord.Interaction, story: Story, publish: bool = False) -> None:
+        """Esikatselu ylläpitäjälle (vain hänelle) ja pyydettäessä julkaisu Instagramiin."""
         content, file = self._message(story)
-        await interaction.followup.send(content=content, file=file)
+        if publish:
+            if not self.instagram.configured:
+                content += "\nInstagram-tunnuksia ei ole asetettu, joten tarinaa ei julkaistu (docs/INSTAGRAM.md)."
+            else:
+                try:
+                    await self.publish_instagram(story)
+                    content += "\n✅ Julkaistu Instagramiin tarinana."
+                except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
+                    log.warning("Instagram-julkaisu epäonnistui: %s", exc)
+                    content += f"\n⚠️ Instagram-julkaisu epäonnistui: {exc}"
+        await interaction.followup.send(content=content, file=file, ephemeral=True)
 
     # -------------------------------------------------------------- #
     # /tarina
@@ -179,12 +208,13 @@ class Social(commands.Cog):
     )
 
     @tarina.command(name="kisat", description="Kuva tulevista kisoista kotiradalla")
-    @app_commands.describe(paivia="Montako päivää eteenpäin (oletus 14)")
-    async def tarina_kisat(self, interaction: discord.Interaction, paivia: app_commands.Range[int, 1, 60] = 14) -> None:
-        await interaction.response.defer(thinking=True)
+    @app_commands.describe(paivia="Montako päivää eteenpäin (oletus 14)", julkaise=JULKAISE_OHJE)
+    async def tarina_kisat(self, interaction: discord.Interaction, paivia: app_commands.Range[int, 1, 60] = 14,
+                           julkaise: bool = False) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
         comps = await self.home_competitions(paivia)
         story = await asyncio.to_thread(upcoming_story, self.brand, self.bot.config.home_course, comps)
-        await self._reply(interaction, story)
+        await self._reply(interaction, story, julkaise)
 
     @tarina.command(name="tapahtuma", description="Kuva seuran omasta tapahtumasta (talkoot, kisailta tms.)")
     @app_commands.describe(
@@ -192,20 +222,23 @@ class Social(commands.Cog):
         aika="Esim. la 12.12. klo 10",
         paikka="Oletus: kotirata",
         kuvaus="Lyhyt kuvaus, esim. Tervetuloa raivaamaan väylää 7! Kahvia tarjolla.",
+        julkaise=JULKAISE_OHJE,
     )
     async def tarina_tapahtuma(
         self, interaction: discord.Interaction, otsikko: str, aika: str, paikka: str | None = None, kuvaus: str = "",
+        julkaise: bool = False,
     ) -> None:
-        await interaction.response.defer(thinking=True)
+        await interaction.response.defer(ephemeral=True, thinking=True)
         place = paikka if paikka is not None else self.bot.config.home_course
         story = await asyncio.to_thread(event_story, self.brand, otsikko[:80], aika[:60], place[:60], kuvaus[:400])
-        await self._reply(interaction, story)
+        await self._reply(interaction, story, julkaise)
 
     @tarina.command(name="keli", description="Animoitu kelitervehdys (rata auki tai kiinni)")
-    async def tarina_keli(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(thinking=True)
+    @app_commands.describe(julkaise=JULKAISE_OHJE)
+    async def tarina_keli(self, interaction: discord.Interaction, julkaise: bool = False) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
         story, _ = await self.build_greeting()
-        await self._reply(interaction, story)
+        await self._reply(interaction, story, julkaise)
 
     # -------------------------------------------------------------- #
     # /rata
@@ -254,7 +287,12 @@ class Social(commands.Cog):
             log.exception("Kelitervehdys epäonnistui")
 
     async def post_greeting_if_nice(self, now: datetime | None = None) -> bool:
-        """Postaa tervehdyksen somekanavalle, jos keli on komia eikä tänään ole vielä postattu."""
+        """Julkaisee kelitervehdyksen, jos keli on komia eikä tänään ole vielä julkaistu.
+
+        Instagram-tunnusten kanssa (ja INSTAGRAM_AUTO_PUBLISH=true) video julkaistaan
+        suoraan Instagramiin tarinana. Lisäksi se lähetetään Discordin somekanavalle,
+        jos sellainen on asetettu (/asetukset kanava social).
+        """
         today = (now or self.bot.now()).date().isoformat()
         if await self.db.get_setting(LAST_GREETING_KEY) == today:
             return False
@@ -262,11 +300,20 @@ class Social(commands.Cog):
         if not nice:
             log.info("Kelitervehdys ohitettu: keli ei ole komia")
             return False
+        done = False
+        cfg = self.bot.config
+        if cfg.instagram_auto and self.instagram.configured:
+            try:
+                await self.publish_instagram(story)
+                done = True
+            except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
+                log.warning("Kelitervehdyksen Instagram-julkaisu epäonnistui: %s", exc)
         content, file = self._message(story)
         if await self.bot.send_to("social", content=content, files=[file]):
+            done = True
+        if done:
             await self.db.set_setting(LAST_GREETING_KEY, today)
-            return True
-        return False
+        return done
 
     @daily_greeting.before_loop
     async def _wait_ready(self) -> None:
