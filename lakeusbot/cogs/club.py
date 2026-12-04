@@ -76,8 +76,10 @@ class Club(commands.Cog):
     def _role(self, guild: discord.Guild) -> discord.Role | None:
         return discord.utils.get(guild.roles, name=self.bot.config.club_role)
 
-    async def _member(self, guild: discord.Guild, discord_id: str) -> discord.Member | None:
-        member = guild.get_member(int(discord_id))
+    async def _member(self, guild: discord.Guild, discord_id: str, fresh: bool = False) -> discord.Member | None:
+        """Jäsen välimuistista tai Discordista. fresh=True hakee aina ajantasaiset roolit
+        (botilla ei ole Server Members -oikeutta, joten välimuisti ei päivity itsestään)."""
+        member = None if fresh else guild.get_member(int(discord_id))
         if member is None:
             try:
                 member = await guild.fetch_member(int(discord_id))
@@ -103,7 +105,7 @@ class Club(commands.Cog):
         for discord_id, metrix_id in links:
             if only_discord_id and discord_id != only_discord_id:
                 continue
-            member = await self._member(guild, discord_id)
+            member = await self._member(guild, discord_id, fresh=only_discord_id is not None)
             if member is None:
                 continue
             should_have = metrix_id in members and counts[metrix_id] == 1
@@ -139,11 +141,21 @@ class Club(commands.Cog):
     async def _notify(self, text: str) -> None:
         await self.bot.send_to("admin", content=text)
 
+    async def check_new_link(self, discord_id: int, metrix_id: str) -> None:
+        """/metrix linkita: jos pelaaja ei ole vielä botin jäsenlistalla, tarkistetaan hänen
+        Metrix-profiilinsa seurat (yksi haku) ja annetaan rooli heti, jos seura täsmää."""
+        if metrix_id not in await self.db.club_member_ids() and self.bot.metrix and self.bot.metrix.configured:
+            profile = await self.bot.metrix.fetch_player(metrix_id)
+            club = self.bot.config.club_name.lower()
+            if profile.available and any(club in c.lower() for c in profile.clubs):
+                await self.db.add_club_member(metrix_id, profile.name, self.bot.now())
+        await self.sync_roles(str(discord_id))
+
     async def welcome_for(self, discord_id: int) -> str | None:
         """Tervehdys ja jäsenedut, jos käyttäjällä on CLUB-rooli (näytetään /metrix linkita -komennon jälkeen)."""
         guild = self._guild()
         role = self._role(guild) if guild else None
-        member = await self._member(guild, str(discord_id)) if role else None
+        member = await self._member(guild, str(discord_id), fresh=True) if role else None
         if member is None or role not in member.roles:
             return None
         cfg = self.bot.config

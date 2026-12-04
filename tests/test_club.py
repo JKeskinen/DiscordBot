@@ -17,7 +17,10 @@ async def test_welcome_for():
 
     role = SimpleNamespace(name="CLUB")
     member = SimpleNamespace(display_name="Juho", roles=[role])
-    guild = SimpleNamespace(roles=[role], get_member=lambda i: member)
+    async def fetch_member(i):
+        return member
+
+    guild = SimpleNamespace(roles=[role], get_member=lambda i: member, fetch_member=fetch_member)
     cfg = SimpleNamespace(guild_id=1, club_role="CLUB", club_name="Lakeus Disc Golf",
                           club_welcome="Tervetuloa, {nimi}! Olet seuran {seura} jäsen ja sait CLUB-roolin. 🥏")
     bot = SimpleNamespace(config=cfg, db=None, get_guild=lambda i: guild, guilds=[guild])
