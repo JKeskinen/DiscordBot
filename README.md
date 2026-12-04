@@ -86,6 +86,8 @@ komennolla `/asetukset kanava` → *Somejulkaisut*.
 | Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | samoin |
 | Viikkarin palkintosijat ja seuran pelaajien podiumit | Tulokset ja seuramenestys | tunnin välein pelattujen kisojen jälkeen |
 | Uudet PDGA-hyväksytyt kiekot | Uudet kiekot | kerran vuorokaudessa |
+| Aamukooste: PDGA-kisat 30 pv eteenpäin | PDGA-kisat | joka aamu klo 7 (`DAILY_DIGEST_HOUR`) |
+| Aamukooste: oman maakunnan viikkarit viikon loppuun | Viikko- ja parikisat | samoin |
 | Onnittelut seuran pelaajien palkintosijoista | Tulokset ja seuramenestys | tulosten haun jälkeen |
 | Kelitervehdys (video ja saateteksti) | Somejulkaisut | aamulla klo 8 hyvän kelin päivinä (`GREETING_HOUR`) |
 
