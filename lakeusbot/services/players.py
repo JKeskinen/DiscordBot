@@ -1,0 +1,154 @@
+"""Pelaajatiedot PDGA:sta ja Metrixistä.
+
+Huomioita:
+- PDGA:n pelaajasivu (pdga.com/player/<numero>) on Cloudflare-suojauksen takana,
+  joten skriptin haku palauttaa usein 403-virheen. Silloin /pdga näyttää
+  linkin profiiliin ilman ratingia.
+- Metrixin pelaajasivu vaatii kirjautumisen. Aseta `.env`-tiedostoon
+  `METRIX_COOKIE` (selaimen Cookie-otsake kirjautuneena), niin /metrix ja
+  seuran tunnistus toimivat. Ilman sitä näytetään vain linkki.
+"""
+from __future__ import annotations
+
+import html
+import re
+from dataclasses import dataclass, field
+
+from bs4 import BeautifulSoup
+
+from .http import FetchError, HttpClient
+
+PDGA_PLAYER_URL = "https://www.pdga.com/player/{number}"
+METRIX_PLAYER_URL = "https://discgolfmetrix.com/player/{id}"
+
+
+# --------------------------------------------------------------------------- #
+# PDGA
+# --------------------------------------------------------------------------- #
+@dataclass
+class PdgaPlayer:
+    number: str
+    url: str
+    name: str = ""
+    rating: str = ""
+    classification: str = ""
+    membership: str = ""
+    location: str = ""
+    available: bool = True    # False = sivua ei saatu haettua (esim. Cloudflare)
+
+
+def parse_pdga_player(text: str, number: str) -> PdgaPlayer:
+    url = PDGA_PLAYER_URL.format(number=number)
+    soup = BeautifulSoup(text, "html.parser")
+    h1 = soup.find("h1")
+    name = h1.get_text(strip=True) if h1 else ""
+    if not name or "just a moment" in name.lower():
+        return PdgaPlayer(number=number, url=url, available=False)
+    page = soup.get_text("\n", strip=True)
+
+    def find(label: str) -> str:
+        m = re.search(rf"{label}:\s*([^\n]+)", page)
+        return m.group(1).strip() if m else ""
+
+    return PdgaPlayer(
+        number=number,
+        url=url,
+        name=name,
+        rating=find("Current Rating") or find("Player Rating"),
+        classification=find("Classification"),
+        membership=find("Membership Status"),
+        location=find("Location"),
+    )
+
+
+async def fetch_pdga_player(http: HttpClient, number: str) -> PdgaPlayer:
+    try:
+        return parse_pdga_player(await http.get_text(PDGA_PLAYER_URL.format(number=number), timeout=15), number)
+    except FetchError:
+        return PdgaPlayer(number=number, url=PDGA_PLAYER_URL.format(number=number), available=False)
+
+
+# --------------------------------------------------------------------------- #
+# Metrix
+# --------------------------------------------------------------------------- #
+@dataclass
+class RatingRound:
+    date: str
+    competition: str
+    rating: float
+
+
+@dataclass
+class MetrixPlayer:
+    metrix_id: str
+    url: str
+    name: str = ""
+    rating: float | None = None
+    rating_change: float | None = None
+    clubs: list[str] = field(default_factory=list)
+    rounds: list[RatingRound] = field(default_factory=list)   # uusin ensin
+    available: bool = True    # False = kirjautuminen puuttuu tai haku epäonnistui
+
+    @property
+    def best_round(self) -> RatingRound | None:
+        return max(self.rounds, key=lambda r: r.rating) if self.rounds else None
+
+
+def _num(text: str) -> float | None:
+    try:
+        return float(text.strip().replace(",", "."))
+    except (ValueError, AttributeError):
+        return None
+
+
+def parse_metrix_player(text: str, metrix_id: str) -> MetrixPlayer:
+    """Lukee kirjautuneena haetun Metrix-profiilin tärkeimmät tiedot."""
+    url = METRIX_PLAYER_URL.format(id=metrix_id)
+    soup = BeautifulSoup(text, "html.parser")
+    name_el = soup.select_one(".profile-name h1")
+    if name_el is None:  # kirjautumissivu tai virhe
+        return MetrixPlayer(metrix_id=metrix_id, url=url, available=False)
+
+    player = MetrixPlayer(metrix_id=metrix_id, url=url, name=html.unescape(name_el.get_text(strip=True)))
+
+    rating_el = soup.select_one(".metrix-rating span") or soup.select_one("a#rating")
+    if rating_el:
+        player.rating = _num(rating_el.get_text())
+    change_el = soup.select_one("span#rating_change")
+    if change_el and (m := re.search(r"[+\-]?\d+(?:[.,]\d+)?", change_el.get_text())):
+        player.rating_change = _num(m.group(0))
+
+    # Seurat: linkit seurasivuille
+    for a in soup.find_all("a", href=True):
+        if re.search(r"/club/|club_id=|\?u=clubs", a["href"]):
+            club = a.get_text(" ", strip=True)
+            if club and club not in player.clubs:
+                player.clubs.append(club)
+
+    # Rating-analyysitaulukko: kilpailu | ... | päivä | ... | radan rating (7.) | ... | laskettu (9.)
+    for heading in ("Metrix-ratingin analyysi", "Viimeisin Metrix rating analyysi", "Metrix rating analysis"):
+        node = soup.find(string=re.compile(re.escape(heading), re.I))
+        if not node:
+            continue
+        table = node.find_next("table")
+        for tr in table.select("tbody tr") if table else []:
+            if "total" in (tr.get("class") or []):
+                continue
+            tds = [td.get_text(" ", strip=True) for td in tr.find_all("td")]
+            if len(tds) < 7:
+                continue
+            candidates = [v for v in (_num(tds[6]), _num(tds[8]) if len(tds) > 8 else None) if v is not None]
+            if candidates:
+                player.rounds.append(RatingRound(date=tds[2], competition=tds[0], rating=max(candidates)))
+        break
+    return player
+
+
+async def fetch_metrix_player(http: HttpClient, metrix_id: str, cookie: str) -> MetrixPlayer:
+    url = METRIX_PLAYER_URL.format(id=metrix_id)
+    if not cookie:
+        return MetrixPlayer(metrix_id=metrix_id, url=url, available=False)
+    try:
+        return parse_metrix_player(await http.get_text(url, headers={"Cookie": cookie}, timeout=20), metrix_id)
+    except FetchError:
+        return MetrixPlayer(metrix_id=metrix_id, url=url, available=False)

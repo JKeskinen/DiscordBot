@@ -1,0 +1,92 @@
+"""Käynnistys: `python -m lakeusbot`.
+
+Valinnat:
+    python -m lakeusbot                 käynnistää botin
+    python -m lakeusbot --scrape-only   hakee kisat, kisasivut, tulokset ja kiekot
+                                        tietokantaan ilman Discord-yhteyttä
+                                        (hyvä testi asennuksen jälkeen)
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import logging
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
+
+import aiohttp
+
+from .bot import LakeusBot
+from .config import Config
+from .db import Database
+from .services import metrix_lists, pdga_discs
+from .services.http import HttpClient
+
+
+def setup_logging(log_dir: Path) -> None:
+    log_dir.mkdir(parents=True, exist_ok=True)
+    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s")
+    file_handler = RotatingFileHandler(log_dir / "lakeusbot.log", maxBytes=2_000_000, backupCount=3, encoding="utf-8")
+    console = logging.StreamHandler()
+    for handler in (file_handler, console):
+        handler.setFormatter(fmt)
+    logging.basicConfig(level=logging.INFO, handlers=[file_handler, console])
+    logging.getLogger("discord.http").setLevel(logging.WARNING)
+
+
+async def scrape_only(config: Config) -> None:
+    """Hakee tiedot kerran ja tulostaa yhteenvedon. Ei lähetä mitään Discordiin."""
+    from datetime import datetime, timedelta
+
+    from .services.metrix_competition import parse_competition_page
+
+    db = Database(config.db_path, config.timezone)
+    await db.open()
+    try:
+        async with aiohttp.ClientSession() as session:
+            http = HttpClient(session)
+            now = datetime.now(config.timezone)
+
+            sources = metrix_lists.build_sources(
+                config.country, config.watched_regions,
+                config.pdga_lookahead_days, config.area_lookahead_days, config.finland_lookahead_days,
+            )
+            report = await metrix_lists.fetch_all(http, sources, now.date(), config.timezone)
+            new = await db.upsert_competitions(report.competitions, now, mark_announced=True)
+            print(f"Kisoja haettu: {len(report.competitions)} (uusia {len(new)})")
+            if report.failed_sources:
+                print(f"  Epäonnistuneet lähteet: {', '.join(report.failed_sources)}")
+            print(f"  Tyypeittäin: {await db.stats()}")
+
+            rows = await db.needs_details(now, now + timedelta(days=120), 0, 5, config.watched_regions)
+            for row in rows:
+                page = parse_competition_page(await http.get_text(row.url), config.timezone)
+                await db.save_details(row.id, page.details, page.classes, now)
+                d = page.details
+                print(f"  Kisasivu {row.name}: ilm. {d.registered}/{d.max_players}, luokkia {len(page.classes)}")
+
+            discs = await pdga_discs.fetch_discs(http)
+            new_discs = await db.upsert_discs(discs, now, mark_announced=True)
+            print(f"Kiekkoja: {len(discs)} (uusia {len(new_discs)})")
+    finally:
+        await db.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="lakeusbot", description="LakeusBotti – frisbeegolfbotti Discordiin")
+    parser.add_argument("--scrape-only", action="store_true", help="hae tiedot tietokantaan ilman Discordia")
+    parser.add_argument("--env", default=None, help="polku .env-tiedostoon (oletus: .env)")
+    args = parser.parse_args()
+
+    config = Config.load(args.env, require_token=not args.scrape_only)
+    setup_logging(config.db_path.parent / "logs")
+
+    if args.scrape_only:
+        asyncio.run(scrape_only(config))
+        return
+    bot = LakeusBot(config)
+    bot.run(config.token, log_handler=None)  # lokitus on jo asetettu yllä
+
+
+if __name__ == "__main__":
+    main()

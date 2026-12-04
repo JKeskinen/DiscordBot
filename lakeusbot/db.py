@@ -1,0 +1,684 @@
+"""SQLite-tietokanta.
+
+Kaikki tieto, jota Discord-komennot näyttävät, luetaan täältä. Verkkohaut
+tehdään taustalla ajastetusti ja tulokset tallennetaan tänne, joten komennot
+vastaavat heti.
+
+Taulut lyhyesti:
+
+    competitions         kaikki seuratut kisat (Metrixin listoilta + kisasivuilta)
+    competitions_fts     kokotekstihaku kisojen nimiin, ratoihin ja paikkakuntiin
+    competition_classes  kisojen luokat ja rating-rajat (/luokka)
+    results              haetut tulokset JSON-muodossa
+    players              Discord-käyttäjän PDGA-numero ja Metrix-ID
+    club_members         seuran pelaajat (seuraranking)
+    club_podiums         seuran pelaajien palkintosijat
+    discs, discs_fts     PDGA:n hyväksymät kiekot
+    flight_numbers       itse ylläpidetyt lentonumerot
+    settings             palvelimen asetukset (esim. ilmoituskanavat)
+
+Ajat tallennetaan Unix-aikaleimoina (sekunteja), jolloin vertailut ovat nopeita.
+Kaikki tietokantakutsut ovat asynkronisia (aiosqlite).
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import aiosqlite
+
+from .models import Competition, CompetitionDetails, CompetitionResults, HandicapRow, Kind, ResultRow
+from .services.metrix_competition import ClassInfo
+from .services.pdga_discs import Disc
+
+SCHEMA = """
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+
+CREATE TABLE IF NOT EXISTS competitions (
+    id                  TEXT PRIMARY KEY,
+    name                TEXT NOT NULL,
+    url                 TEXT NOT NULL,
+    tier                TEXT NOT NULL DEFAULT '',
+    kind                TEXT NOT NULL,
+    series              TEXT NOT NULL DEFAULT '',
+    start_at            INTEGER,
+    end_at              INTEGER,
+    date_raw            TEXT NOT NULL DEFAULT '',
+    course              TEXT NOT NULL DEFAULT '',
+    region              TEXT NOT NULL DEFAULT '',
+    city                TEXT NOT NULL DEFAULT '',
+    players             INTEGER,
+    registration_status TEXT NOT NULL DEFAULT '',
+    -- kisasivulta haetut tiedot
+    reg_opens_at        INTEGER,
+    reg_closes_at       INTEGER,
+    max_players         INTEGER,
+    registered          INTEGER,
+    tjing_url           TEXT NOT NULL DEFAULT '',
+    details_checked_at  INTEGER,
+    -- ilmoitusten tila
+    first_seen          INTEGER NOT NULL,
+    last_seen           INTEGER NOT NULL,
+    announced           INTEGER NOT NULL DEFAULT 0,
+    reg_soon_notified   INTEGER NOT NULL DEFAULT 0,
+    reg_open_notified   INTEGER NOT NULL DEFAULT 0,
+    spots_alert_level   INTEGER,          -- viimeisin ilmoitettu raja (50/25/10/5 %)
+    results_checked_at  INTEGER,
+    results_posted      INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_comp_kind_start ON competitions(kind, start_at);
+CREATE INDEX IF NOT EXISTS ix_comp_start ON competitions(start_at);
+CREATE INDEX IF NOT EXISTS ix_comp_region_start ON competitions(region, start_at);
+CREATE INDEX IF NOT EXISTS ix_comp_reg_opens ON competitions(reg_opens_at);
+CREATE INDEX IF NOT EXISTS ix_comp_unannounced ON competitions(announced) WHERE announced = 0;
+
+CREATE VIRTUAL TABLE IF NOT EXISTS competitions_fts USING fts5(
+    id UNINDEXED, name, series, course, region, city,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TABLE IF NOT EXISTS competition_classes (
+    competition_id TEXT NOT NULL,
+    code           TEXT NOT NULL,
+    name           TEXT NOT NULL,
+    rating_limit   INTEGER,
+    registered     INTEGER,
+    PRIMARY KEY (competition_id, code)
+);
+CREATE INDEX IF NOT EXISTS ix_classes_code ON competition_classes(code);
+
+CREATE TABLE IF NOT EXISTS results (
+    competition_id TEXT PRIMARY KEY,
+    data           TEXT NOT NULL,
+    fetched_at     INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS players (
+    discord_id TEXT PRIMARY KEY,
+    pdga       TEXT,
+    metrix     TEXT
+);
+
+CREATE TABLE IF NOT EXISTS club_members (
+    metrix_id TEXT PRIMARY KEY,
+    name      TEXT NOT NULL,
+    added_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS club_podiums (
+    metrix_id        TEXT NOT NULL,
+    name             TEXT NOT NULL,
+    competition_id   TEXT NOT NULL,
+    competition_name TEXT NOT NULL,
+    class_name       TEXT NOT NULL,
+    place            INTEGER NOT NULL,
+    played_at        INTEGER,
+    PRIMARY KEY (metrix_id, competition_id, class_name)
+);
+
+CREATE TABLE IF NOT EXISTS discs (
+    cert_number   TEXT PRIMARY KEY,
+    manufacturer  TEXT NOT NULL,
+    model         TEXT NOT NULL,
+    data          TEXT NOT NULL,       -- koko Disc-rivi JSONina
+    first_seen    INTEGER NOT NULL,
+    announced     INTEGER NOT NULL DEFAULT 0
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS discs_fts USING fts5(
+    cert_number UNINDEXED, model, manufacturer,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+CREATE TABLE IF NOT EXISTS flight_numbers (
+    model_key TEXT PRIMARY KEY,       -- mallin nimi pienillä kirjaimilla
+    speed REAL, glide REAL, turn REAL, fade REAL
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+_COMP_COLUMNS = (
+    "id, name, url, tier, kind, series, start_at, end_at, date_raw, course, region, city, players, "
+    "registration_status, reg_opens_at, reg_closes_at, max_players, registered, tjing_url"
+)
+
+
+def _ts(dt: datetime | None) -> int | None:
+    return int(dt.timestamp()) if dt else None
+
+
+def fts_query(text: str) -> str | None:
+    """Muuttaa käyttäjän hakusanat FTS5-hauksi: jokainen sana etuliitteenä ("sein" löytää "Seinäjoki")."""
+    tokens = re.findall(r"\w+", text.lower())
+    return " ".join(f'"{t}"*' for t in tokens) if tokens else None
+
+
+@dataclass
+class CompRow:
+    """Kisa sellaisena kuin se on tietokannassa (lista- ja kisasivun tiedot yhdessä)."""
+
+    id: str
+    name: str
+    url: str
+    tier: str
+    kind: Kind
+    series: str
+    start_at: datetime | None
+    end_at: datetime | None
+    date_raw: str
+    course: str
+    region: str
+    city: str
+    players: int | None
+    registration_status: str
+    reg_opens_at: datetime | None
+    reg_closes_at: datetime | None
+    max_players: int | None
+    registered: int | None
+    tjing_url: str
+    classes: list[ClassInfo] = field(default_factory=list)
+
+    @property
+    def place_text(self) -> str:
+        return ", ".join(p for p in (self.city, self.region) if p)
+
+    @property
+    def signups(self) -> int | None:
+        """Ilmoittautuneet: kisasivun luku, muuten listasivun pelaajamäärä."""
+        return self.registered if self.registered is not None else self.players
+
+    @property
+    def remaining(self) -> int | None:
+        if self.max_players is None or self.signups is None:
+            return None
+        return max(self.max_players - self.signups, 0)
+
+
+class Database:
+    def __init__(self, path: Path | str, tz: ZoneInfo):
+        self.path = Path(path)
+        self.tz = tz
+        self._db: aiosqlite.Connection | None = None
+
+    # ------------------------------------------------------------------ #
+    # Avaus ja apufunktiot
+    # ------------------------------------------------------------------ #
+    async def open(self) -> None:
+        if str(self.path) != ":memory:":
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._db = await aiosqlite.connect(self.path)
+        await self._db.executescript(SCHEMA)
+        await self._db.commit()
+
+    async def close(self) -> None:
+        if self._db:
+            await self._db.close()
+            self._db = None
+
+    @property
+    def db(self) -> aiosqlite.Connection:
+        assert self._db is not None, "Tietokantaa ei ole avattu (kutsu open())"
+        return self._db
+
+    def _dt(self, ts: int | None) -> datetime | None:
+        return datetime.fromtimestamp(ts, self.tz) if ts is not None else None
+
+    def _comp(self, r: tuple) -> CompRow:
+        return CompRow(
+            id=r[0], name=r[1], url=r[2], tier=r[3], kind=Kind(r[4]), series=r[5],
+            start_at=self._dt(r[6]), end_at=self._dt(r[7]), date_raw=r[8], course=r[9],
+            region=r[10], city=r[11], players=r[12], registration_status=r[13],
+            reg_opens_at=self._dt(r[14]), reg_closes_at=self._dt(r[15]), max_players=r[16],
+            registered=r[17], tjing_url=r[18],
+        )
+
+    async def _comps(self, where: str, params: tuple = (), order: str = "start_at, name", limit: int = 200) -> list[CompRow]:
+        sql = f"SELECT {_COMP_COLUMNS} FROM competitions c WHERE {where} ORDER BY {order} LIMIT ?"
+        async with self.db.execute(sql, (*params, limit)) as cur:
+            return [self._comp(r) for r in await cur.fetchall()]
+
+    async def _scalar(self, sql: str, params: tuple = ()):
+        async with self.db.execute(sql, params) as cur:
+            row = await cur.fetchone()
+        return row[0] if row else None
+
+    # ------------------------------------------------------------------ #
+    # Asetukset
+    # ------------------------------------------------------------------ #
+    async def get_setting(self, key: str) -> str | None:
+        return await self._scalar("SELECT value FROM settings WHERE key = ?", (key,))
+
+    async def set_setting(self, key: str, value: str) -> None:
+        await self.db.execute(
+            "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+        await self.db.commit()
+
+    # ------------------------------------------------------------------ #
+    # Kisat: tallennus
+    # ------------------------------------------------------------------ #
+    async def count_competitions(self) -> int:
+        return await self._scalar("SELECT COUNT(*) FROM competitions")
+
+    async def upsert_competitions(self, comps: list[Competition], now: datetime, mark_announced: bool = False) -> list[str]:
+        """Tallentaa listasivun kisat. Palauttaa uusien (ennen näkemättömien) kisojen id:t."""
+        now_ts = int(now.timestamp())
+        existing: set[str] = set()
+        ids = [c.id for c in comps]
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            async with self.db.execute(
+                f"SELECT id FROM competitions WHERE id IN ({','.join('?' * len(chunk))})", chunk
+            ) as cur:
+                existing.update(r[0] for r in await cur.fetchall())
+
+        await self.db.executemany(
+            """
+            INSERT INTO competitions (id, name, url, tier, kind, series, start_at, end_at, date_raw, course,
+                                      region, city, players, registration_status, first_seen, last_seen, announced)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name, url = excluded.url, tier = excluded.tier, kind = excluded.kind,
+                series = excluded.series, start_at = excluded.start_at, end_at = excluded.end_at,
+                date_raw = excluded.date_raw, course = excluded.course,
+                region = CASE WHEN excluded.region != '' THEN excluded.region ELSE competitions.region END,
+                city = CASE WHEN excluded.city != '' THEN excluded.city ELSE competitions.city END,
+                players = COALESCE(excluded.players, competitions.players),
+                registration_status = excluded.registration_status, last_seen = excluded.last_seen
+            """,
+            [
+                (c.id, c.name, c.url, c.tier, c.kind.value, c.series, _ts(c.start_at), _ts(c.end_at), c.date_raw,
+                 c.course, c.region, c.city, c.players, c.registration_status, now_ts, now_ts, int(mark_announced))
+                for c in comps
+            ],
+        )
+        await self.db.executemany("DELETE FROM competitions_fts WHERE id = ?", [(c.id,) for c in comps])
+        await self.db.executemany(
+            "INSERT INTO competitions_fts(id, name, series, course, region, city) VALUES (?,?,?,?,?,?)",
+            [(c.id, c.name, c.series, c.course, c.region, c.city) for c in comps],
+        )
+        await self.db.commit()
+        return [c.id for c in comps if c.id not in existing]
+
+    async def save_details(self, comp_id: str, details: CompetitionDetails, classes: list[ClassInfo], now: datetime) -> None:
+        """Tallentaa kisasivulta haetut tiedot (ilmoittautuminen, paikat, luokat)."""
+        await self.db.execute(
+            """
+            UPDATE competitions SET reg_opens_at = ?, reg_closes_at = ?, max_players = ?, registered = ?,
+                   tjing_url = ?, details_checked_at = ?
+            WHERE id = ?
+            """,
+            (_ts(details.registration_opens_at), _ts(details.registration_closes_at), details.max_players,
+             details.registered, details.tjing_url, int(now.timestamp()), comp_id),
+        )
+        await self.db.execute("DELETE FROM competition_classes WHERE competition_id = ?", (comp_id,))
+        await self.db.executemany(
+            "INSERT INTO competition_classes(competition_id, code, name, rating_limit, registered) VALUES (?,?,?,?,?)",
+            [(comp_id, c.code, c.name, c.rating_limit, c.registered) for c in classes],
+        )
+        await self.db.commit()
+
+    async def mark(self, comp_ids: list[str], column: str, value: int = 1) -> None:
+        """Merkitsee ilmoitustilan, esim. mark(ids, "announced")."""
+        allowed = {"announced", "reg_soon_notified", "reg_open_notified", "spots_alert_level", "results_posted", "results_checked_at"}
+        if column not in allowed:
+            raise ValueError(column)
+        await self.db.executemany(f"UPDATE competitions SET {column} = ? WHERE id = ?", [(value, i) for i in comp_ids])
+        await self.db.commit()
+
+    # ------------------------------------------------------------------ #
+    # Kisat: haut komennoille
+    # ------------------------------------------------------------------ #
+    async def get_competition(self, comp_id: str) -> CompRow | None:
+        rows = await self._comps("id = ?", (comp_id,), limit=1)
+        if not rows:
+            return None
+        row = rows[0]
+        async with self.db.execute(
+            "SELECT code, name, rating_limit, registered FROM competition_classes WHERE competition_id = ? ORDER BY rowid",
+            (comp_id,),
+        ) as cur:
+            row.classes = [ClassInfo(*r) for r in await cur.fetchall()]
+        return row
+
+    async def upcoming(
+        self, start: datetime, end: datetime, kinds: list[Kind] | None = None, regions: list[str] | None = None, limit: int = 300
+    ) -> list[CompRow]:
+        where = "start_at >= ? AND start_at < ?"
+        params: list = [_ts(start), _ts(end)]
+        if kinds:
+            where += f" AND kind IN ({','.join('?' * len(kinds))})"
+            params += [k.value for k in kinds]
+        if regions:
+            where += f" AND region IN ({','.join('?' * len(regions))})"
+            params += regions
+        return await self._comps(where, tuple(params), limit=limit)
+
+    async def search(self, text: str, now: datetime, limit: int = 25) -> list[CompRow]:
+        """Kokotekstihaku. Tulevat kisat ensin, sitten menneet."""
+        q = fts_query(text)
+        if not q:
+            return []
+        return await self._comps(
+            "c.id IN (SELECT id FROM competitions_fts WHERE competitions_fts MATCH ?)",
+            (q,),
+            order=f"(start_at IS NULL OR start_at < {int(now.timestamp())}), start_at",
+            limit=limit,
+        )
+
+    async def with_class(self, now: datetime, code: str | None = None, rating: int | None = None, limit: int = 100) -> list[tuple[CompRow, list[ClassInfo]]]:
+        """Tulevat kisat, joissa on annettu luokka (koodi) tai luokka, johon rating riittää."""
+        if code:
+            cond, params = "UPPER(code) = UPPER(?)", (code,)
+        else:
+            cond, params = "rating_limit IS NOT NULL AND rating_limit > ?", (rating,)
+        async with self.db.execute(
+            f"""
+            SELECT competition_id, code, name, rating_limit, registered FROM competition_classes
+            WHERE {cond} AND competition_id IN (SELECT id FROM competitions WHERE start_at >= ?)
+            """,
+            (*params, int(now.timestamp())),
+        ) as cur:
+            by_comp: dict[str, list[ClassInfo]] = {}
+            for r in await cur.fetchall():
+                by_comp.setdefault(r[0], []).append(ClassInfo(*r[1:]))
+        if not by_comp:
+            return []
+        rows = await self._comps(f"id IN ({','.join('?' * len(by_comp))})", tuple(by_comp), limit=limit)
+        return [(row, by_comp[row.id]) for row in rows]
+
+    async def low_spots(self, now: datetime, max_percent: int = 25, limit: int = 50) -> list[CompRow]:
+        """Tulevat kisat, joissa paikkoja on jäljellä enintään `max_percent` prosenttia."""
+        return await self._comps(
+            """
+            start_at >= ? AND max_players > 0 AND registered IS NOT NULL AND registered < max_players
+            AND (max_players - registered) * 100 <= max_players * ?
+            """,
+            (int(now.timestamp()), max_percent),
+            order="(max_players - registered) * 1.0 / max_players, start_at",
+            limit=limit,
+        )
+
+    async def registrations_open(self, now: datetime, limit: int = 100) -> list[CompRow]:
+        n = int(now.timestamp())
+        return await self._comps(
+            """
+            start_at >= ? AND (
+                (reg_opens_at IS NOT NULL AND reg_opens_at <= ? AND (reg_closes_at IS NULL OR reg_closes_at > ?))
+             OR (reg_opens_at IS NULL AND lower(registration_status) LIKE 'registration open%')
+            )
+            """,
+            (n, n, n),
+            limit=limit,
+        )
+
+    async def registrations_opening(self, now: datetime, until: datetime, limit: int = 100) -> list[CompRow]:
+        return await self._comps("reg_opens_at > ? AND reg_opens_at <= ?", (_ts(now), _ts(until)), order="reg_opens_at", limit=limit)
+
+    async def stats(self) -> dict[str, int]:
+        async with self.db.execute("SELECT kind, COUNT(*) FROM competitions GROUP BY kind") as cur:
+            return {k: v for k, v in await cur.fetchall()}
+
+    # ------------------------------------------------------------------ #
+    # Kisat: taustatehtävien haut
+    # ------------------------------------------------------------------ #
+    async def unannounced(self) -> list[CompRow]:
+        return await self._comps("announced = 0", order="kind, start_at", limit=1000)
+
+    async def needs_details(
+        self, now: datetime, horizon: datetime, recheck_s: int, limit: int, regions: list[str]
+    ) -> list[CompRow]:
+        """Kisat, joiden kisasivu (ilmoittautuminen, paikat, luokat) on hakematta tai vanha.
+
+        Mukaan otetaan kaikki PDGA-kisat ja annettujen maakuntien muut kisat.
+        Lähimmät kisat tarkistetaan ensin, koska niiden paikkatilanne muuttuu nopeimmin.
+        """
+        n = int(now.timestamp())
+        return await self._comps(
+            f"""
+            start_at >= ? AND start_at <= ? AND (details_checked_at IS NULL OR details_checked_at < ?)
+            AND (kind = 'PDGA' OR region IN ({','.join('?' * len(regions)) or "''"}))
+            """,
+            (n, _ts(horizon), n - recheck_s, *regions),
+            order="details_checked_at IS NOT NULL, start_at",
+            limit=limit,
+        )
+
+    async def due_registration_notices(self, now: datetime, soon_window_s: int) -> tuple[list[CompRow], list[CompRow]]:
+        """(pian avautuvat, juuri avautuneet) ilmoittautumiset, joista ei ole vielä ilmoitettu."""
+        n = int(now.timestamp())
+        soon = await self._comps(
+            "reg_soon_notified = 0 AND reg_opens_at > ? AND reg_opens_at <= ?", (n, n + soon_window_s), order="reg_opens_at"
+        )
+        opened = await self._comps(
+            "reg_open_notified = 0 AND reg_opens_at <= ? AND reg_opens_at > ? AND start_at > ?",
+            (n, n - 6 * 3600, n),
+            order="reg_opens_at",
+        )
+        return soon, opened
+
+    async def spots_alert_candidates(self, now: datetime) -> list[tuple[CompRow, int | None]]:
+        """Tulevat kisat, joilla on paikkaraja. Palauttaa (kisa, viimeksi ilmoitettu taso)."""
+        async with self.db.execute(
+            f"""
+            SELECT {_COMP_COLUMNS}, spots_alert_level FROM competitions
+            WHERE start_at >= ? AND max_players > 0 AND registered IS NOT NULL
+            """,
+            (int(now.timestamp()),),
+        ) as cur:
+            return [(self._comp(r[:-1]), r[-1]) for r in await cur.fetchall()]
+
+    async def needs_results(self, now: datetime, regions: list[str], limit: int = 30) -> list[CompRow]:
+        """Pelatut viikko- ja parikisat (viimeiset 3 vrk), joiden tuloksia ei ole vielä haettu.
+
+        Kisa tarkistetaan aikaisintaan 2 h alkamisen jälkeen ja sen jälkeen tunnin välein.
+        """
+        n = int(now.timestamp())
+        return await self._comps(
+            f"""
+            results_posted = 0 AND start_at < ? AND start_at > ?
+            AND kind IN ('VIIKKOKISA', 'PARIKISA')
+            AND region IN ({','.join('?' * len(regions)) or "''"})
+            AND (results_checked_at IS NULL OR results_checked_at < ?)
+            """,
+            (n - 2 * 3600, n - 3 * 86400, *regions, n - 3600),
+            order="start_at",
+            limit=limit,
+        )
+
+    # ------------------------------------------------------------------ #
+    # Tulokset
+    # ------------------------------------------------------------------ #
+    async def save_results(self, results: CompetitionResults, now: datetime) -> None:
+        data = json.dumps(
+            {
+                "name": results.name,
+                "rows": [r.__dict__ for r in results.rows],
+                "handicap": [h.__dict__ for h in results.handicap],
+            },
+            ensure_ascii=False,
+        )
+        await self.db.execute(
+            "INSERT INTO results(competition_id, data, fetched_at) VALUES (?,?,?) "
+            "ON CONFLICT(competition_id) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at",
+            (results.competition_id, data, int(now.timestamp())),
+        )
+        await self.db.commit()
+
+    async def get_results(self, comp_id: str) -> CompetitionResults | None:
+        raw = await self._scalar("SELECT data FROM results WHERE competition_id = ?", (comp_id,))
+        if not raw:
+            return None
+        d = json.loads(raw)
+        return CompetitionResults(
+            competition_id=comp_id,
+            name=d["name"],
+            rows=[ResultRow(**r) for r in d["rows"]],
+            handicap=[HandicapRow(**h) for h in d["handicap"]],
+        )
+
+    async def results_between(self, start: datetime, end: datetime, regions: list[str] | None) -> list[tuple[CompRow, CompetitionResults]]:
+        where = "start_at >= ? AND start_at < ? AND id IN (SELECT competition_id FROM results)"
+        params: list = [_ts(start), _ts(end)]
+        if regions:
+            where += f" AND region IN ({','.join('?' * len(regions))})"
+            params += regions
+        out = []
+        for row in await self._comps(where, tuple(params)):
+            if res := await self.get_results(row.id):
+                out.append((row, res))
+        return out
+
+    # ------------------------------------------------------------------ #
+    # Pelaajat (Discord-käyttäjän linkitykset)
+    # ------------------------------------------------------------------ #
+    async def get_player(self, discord_id: int | str) -> tuple[str | None, str | None]:
+        async with self.db.execute("SELECT pdga, metrix FROM players WHERE discord_id = ?", (str(discord_id),)) as cur:
+            row = await cur.fetchone()
+        return (row[0], row[1]) if row else (None, None)
+
+    async def set_player(self, discord_id: int | str, *, pdga: str | None = ..., metrix: str | None = ...) -> None:
+        """Päivittää linkityksen. Arvo `None` poistaa linkin, puuttuva argumentti jättää ennalleen."""
+        cur_pdga, cur_metrix = await self.get_player(discord_id)
+        new_pdga = cur_pdga if pdga is ... else pdga
+        new_metrix = cur_metrix if metrix is ... else metrix
+        await self.db.execute(
+            "INSERT INTO players(discord_id, pdga, metrix) VALUES (?,?,?) "
+            "ON CONFLICT(discord_id) DO UPDATE SET pdga = excluded.pdga, metrix = excluded.metrix",
+            (str(discord_id), new_pdga, new_metrix),
+        )
+        await self.db.commit()
+
+    # ------------------------------------------------------------------ #
+    # Seura
+    # ------------------------------------------------------------------ #
+    async def club_member_ids(self) -> set[str]:
+        async with self.db.execute("SELECT metrix_id FROM club_members") as cur:
+            return {r[0] for r in await cur.fetchall()}
+
+    async def add_club_member(self, metrix_id: str, name: str, now: datetime) -> None:
+        await self.db.execute(
+            "INSERT INTO club_members(metrix_id, name, added_at) VALUES (?,?,?) "
+            "ON CONFLICT(metrix_id) DO UPDATE SET name = excluded.name",
+            (metrix_id, name, int(now.timestamp())),
+        )
+        await self.db.commit()
+
+    async def remove_club_member(self, metrix_id: str) -> bool:
+        cur = await self.db.execute("DELETE FROM club_members WHERE metrix_id = ?", (metrix_id,))
+        await self.db.commit()
+        return cur.rowcount > 0
+
+    async def club_members(self) -> list[tuple[str, str]]:
+        async with self.db.execute("SELECT metrix_id, name FROM club_members ORDER BY name") as cur:
+            return [(r[0], r[1]) for r in await cur.fetchall()]
+
+    async def add_podium(self, metrix_id: str, name: str, comp: CompRow, class_name: str, place: int) -> bool:
+        """Kirjaa palkintosijan. Palauttaa True, jos sija oli uusi."""
+        cur = await self.db.execute(
+            "INSERT OR IGNORE INTO club_podiums VALUES (?,?,?,?,?,?,?)",
+            (metrix_id, name, comp.id, comp.name, class_name, place, _ts(comp.start_at)),
+        )
+        await self.db.commit()
+        return cur.rowcount > 0
+
+    async def club_ranking(
+        self, since: datetime | None = None, until: datetime | None = None, limit: int = 10
+    ) -> list[tuple[str, int, int, int, int]]:
+        """(nimi, podiumit, voitot, 2. sijat, 3. sijat), eniten podiumeja saaneet ensin.
+
+        `since`/`until` rajaavat kisapäivän (esim. yksi kausi).
+        """
+        conds, params = [], []
+        if since:
+            conds.append("played_at >= ?")
+            params.append(_ts(since))
+        if until:
+            conds.append("played_at < ?")
+            params.append(_ts(until))
+        where = ("WHERE " + " AND ".join(conds)) if conds else ""
+        async with self.db.execute(
+            f"""
+            SELECT name, COUNT(*), SUM(place = 1), SUM(place = 2), SUM(place = 3)
+            FROM club_podiums {where}
+            GROUP BY metrix_id ORDER BY COUNT(*) DESC, SUM(place = 1) DESC, name LIMIT ?
+            """,
+            (*params, limit),
+        ) as cur:
+            return [tuple(r) for r in await cur.fetchall()]
+
+    # ------------------------------------------------------------------ #
+    # Kiekot
+    # ------------------------------------------------------------------ #
+    async def count_discs(self) -> int:
+        return await self._scalar("SELECT COUNT(*) FROM discs")
+
+    async def upsert_discs(self, discs: list[Disc], now: datetime, mark_announced: bool) -> list[Disc]:
+        """Tallentaa kiekot. Palauttaa uudet kiekot (ei ennestään kannassa)."""
+        async with self.db.execute("SELECT cert_number FROM discs") as cur:
+            known = {r[0] for r in await cur.fetchall()}
+        new = [d for d in discs if d.cert_number not in known]
+        if new:
+            await self.db.executemany(
+                "INSERT INTO discs(cert_number, manufacturer, model, data, first_seen, announced) VALUES (?,?,?,?,?,?)",
+                [(d.cert_number, d.manufacturer, d.model, json.dumps(d.__dict__, ensure_ascii=False),
+                  int(now.timestamp()), int(mark_announced)) for d in new],
+            )
+            await self.db.executemany(
+                "INSERT INTO discs_fts(cert_number, model, manufacturer) VALUES (?,?,?)",
+                [(d.cert_number, d.model, d.manufacturer) for d in new],
+            )
+            await self.db.commit()
+        return new
+
+    async def unannounced_discs(self) -> list[Disc]:
+        async with self.db.execute("SELECT data FROM discs WHERE announced = 0 ORDER BY first_seen") as cur:
+            return [Disc(**json.loads(r[0])) for r in await cur.fetchall()]
+
+    async def mark_discs_announced(self, certs: list[str]) -> None:
+        await self.db.executemany("UPDATE discs SET announced = 1 WHERE cert_number = ?", [(c,) for c in certs])
+        await self.db.commit()
+
+    async def search_discs(self, text: str, limit: int = 25) -> list[Disc]:
+        """Haku mallin nimellä. Täsmälleen oikea nimi ensin, sitten alkuosuma, sitten muut."""
+        q = fts_query(text)
+        if not q:
+            return []
+        async with self.db.execute(
+            """
+            SELECT d.data FROM discs_fts f JOIN discs d ON d.cert_number = f.cert_number
+            WHERE discs_fts MATCH ?
+            ORDER BY lower(d.model) != lower(?), lower(d.model) NOT LIKE lower(?) || '%', length(d.model), d.model
+            LIMIT ?
+            """,
+            (q, text.strip(), text.strip(), limit),
+        ) as cur:
+            return [Disc(**json.loads(r[0])) for r in await cur.fetchall()]
+
+    async def get_disc(self, cert_number: str) -> Disc | None:
+        raw = await self._scalar("SELECT data FROM discs WHERE cert_number = ?", (cert_number,))
+        return Disc(**json.loads(raw)) if raw else None
+
+    async def get_flight_numbers(self, model: str) -> tuple[float, float, float, float] | None:
+        async with self.db.execute(
+            "SELECT speed, glide, turn, fade FROM flight_numbers WHERE model_key = ?", (model.strip().lower(),)
+        ) as cur:
+            row = await cur.fetchone()
+        return tuple(row) if row else None  # type: ignore[return-value]
+
+    async def set_flight_numbers(self, model: str, speed: float, glide: float, turn: float, fade: float) -> None:
+        await self.db.execute(
+            "INSERT INTO flight_numbers VALUES (?,?,?,?,?) ON CONFLICT(model_key) DO UPDATE SET "
+            "speed = excluded.speed, glide = excluded.glide, turn = excluded.turn, fade = excluded.fade",
+            (model.strip().lower(), speed, glide, turn, fade),
+        )
+        await self.db.commit()

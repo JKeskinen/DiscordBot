@@ -1,0 +1,208 @@
+"""Discord-viestien muotoilu.
+
+Kaikki upotukset (embed) rakennetaan täällä, jotta komennot ja automaattiset
+ilmoitukset näyttävät samalta. Tämä moduuli ei ota yhteyttä Discordiin, joten
+sen voi testata suoraan.
+"""
+from __future__ import annotations
+
+import discord
+
+from .dates import discord_relative, fmt_date, fmt_short
+from .db import CompRow
+from .models import CompetitionResults, Kind
+from .services.pdga_discs import Disc
+
+COLORS = {
+    Kind.PDGA: 0xFF9900,
+    Kind.VIIKKOKISA: 0x57F287,
+    Kind.PARIKISA: 0x5865F2,
+    Kind.MUU: 0x99AAB5,
+}
+NEUTRAL = 0x2B2D31
+WARNING = 0xED4245
+RESULTS = 0xFEE75C
+LINES_PER_PAGE = 15
+DESC_LIMIT = 4000   # Discordin raja on 4096 merkkiä
+
+
+def escape(text: str) -> str:
+    """Estää nimiä rikkomasta markdown-linkkejä tai lihavointeja."""
+    return text.replace("[", "(").replace("]", ")").replace("*", "\\*").replace("_", "\\_")
+
+
+def comp_line(row: CompRow, *, show_kind: bool = False, show_spots: bool = False) -> str:
+    """Yksi kisa listassa: linkitetty nimi ja toisella rivillä aika, paikka ja tarvittaessa paikkatilanne."""
+    meta = [fmt_date(row.start_at) if row.start_at else row.date_raw or "?"]
+    if row.place_text:
+        meta.append(escape(row.place_text))
+    if show_kind:
+        meta.append(row.tier or row.kind.label)
+    if show_spots and row.signups is not None:
+        meta.append(f"{row.signups}/{row.max_players}" if row.max_players else f"{row.signups} ilm.")
+    return f"• **[{escape(row.name)}]({row.url})**\n  {' · '.join(meta)}"
+
+
+def paginate(
+    title: str, lines: list[str], color: int = NEUTRAL, empty: str = "Ei kisoja.", per_page: int = LINES_PER_PAGE
+) -> list[discord.Embed]:
+    """Jakaa rivit sivuiksi (upotuksiksi). Sivuja selataan nuolinapeilla."""
+    if not lines:
+        return [discord.Embed(title=title, description=empty, color=color)]
+    pages = []
+    for i in range(0, len(lines), per_page):
+        desc = "\n".join(lines[i : i + per_page])
+        if len(desc) > DESC_LIMIT:
+            desc = desc[: DESC_LIMIT - 1] + "…"
+        pages.append(discord.Embed(title=title, description=desc, color=color))
+    for n, page in enumerate(pages, 1):
+        page.set_footer(text=f"Sivu {n}/{len(pages)} · {len(lines)} kpl")
+    return pages
+
+
+def comp_pages(title: str, rows: list[CompRow], color: int = NEUTRAL, **line_opts) -> list[discord.Embed]:
+    return paginate(title, [comp_line(r, **line_opts) for r in rows], color)
+
+
+# --------------------------------------------------------------------------- #
+# Kisat
+# --------------------------------------------------------------------------- #
+def registration_text(row: CompRow) -> str:
+    parts = []
+    if row.reg_opens_at:
+        parts.append(f"Alkaa {fmt_date(row.reg_opens_at)} ({discord_relative(row.reg_opens_at)})")
+    if row.reg_closes_at:
+        parts.append(f"Päättyy {fmt_date(row.reg_closes_at)}")
+    if not parts and row.registration_status:
+        parts.append(row.registration_status)
+    if row.tjing_url:
+        parts.append(f"[Ilmoittautuminen Tjingissä]({row.tjing_url})")
+    return "\n".join(parts)
+
+
+def competition_embed(row: CompRow) -> discord.Embed:
+    """Kisan kaikki tiedot yhdessä upotuksessa (/haku)."""
+    e = discord.Embed(title=row.name[:256], url=row.url, color=COLORS[row.kind])
+    e.add_field(name="Tyyppi", value=row.tier or row.kind.label)
+    when = fmt_date(row.start_at) if row.start_at else row.date_raw or "?"
+    if row.end_at and row.start_at and row.end_at.date() != row.start_at.date():
+        when += f" – {fmt_date(row.end_at, with_time=False)}"
+    e.add_field(name="Aika", value=when)
+    if row.signups is not None:
+        spots = f"{row.signups}/{row.max_players}" if row.max_players else str(row.signups)
+        e.add_field(name="Ilmoittautuneet", value=spots)
+    if row.course:
+        e.add_field(name="Rata", value=escape(row.course)[:1024], inline=False)
+    if row.place_text:
+        e.add_field(name="Paikka", value=row.place_text, inline=False)
+    if reg := registration_text(row):
+        e.add_field(name="Ilmoittautuminen", value=reg, inline=False)
+    if row.classes:
+        lines = []
+        for c in row.classes:
+            limit = f" (rating < {c.rating_limit})" if c.rating_limit else ""
+            count = f" – {c.registered}" if c.registered is not None else ""
+            lines.append(f"`{c.code}` {c.name}{limit}{count}")
+        e.add_field(name="Luokat", value="\n".join(lines)[:1024], inline=False)
+    e.set_footer(text=f"Metrix ID {row.id}")
+    return e
+
+
+def new_competitions_embeds(rows: list[CompRow]) -> list[discord.Embed]:
+    """Ilmoitus uusista kisoista: oma upotus jokaiselle tyypille (PDGA-kisat tier-tason mukaan)."""
+    groups: dict[str, list[CompRow]] = {}
+    for r in rows:
+        key = r.tier.replace(" - PDGA", "-PDGA") if r.kind is Kind.PDGA and r.tier else r.kind.label
+        groups.setdefault(key, []).append(r)
+    embeds = []
+    for key, items in sorted(groups.items()):
+        title = f"Uusi kisa: {key}" if len(items) == 1 else f"Uusia kisoja: {key} ({len(items)})"
+        embeds.extend(comp_pages(title, items, COLORS[items[0].kind]))
+    return embeds
+
+
+def spots_line(row: CompRow) -> str:
+    pct = round(100 * (row.remaining or 0) / row.max_players) if row.max_players else 0
+    return (
+        f"• **[{escape(row.name)}]({row.url})**\n"
+        f"  {fmt_short(row.start_at)} · {row.signups}/{row.max_players} · **{row.remaining} paikkaa** ({pct} %)"
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Tulokset
+# --------------------------------------------------------------------------- #
+MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
+
+
+def podium_lines(results: CompetitionResults, highlight: set[str] | None = None) -> list[str]:
+    """Top 3 luokittain. Seuran pelaajat lihavoidaan."""
+    lines = []
+    for class_name, rows in results.podium_by_class().items():
+        if len(results.podium_by_class()) > 1:
+            lines.append(f"__{class_name}__")
+        for r in rows:
+            name = f"**{escape(r.name)}**" if highlight and r.metrix_id in highlight else escape(r.name)
+            lines.append(f"{MEDALS.get(r.place, '•')} {name} {r.total} ({r.to_par})")
+    if results.handicap:
+        lines.append("__Tasoitus (HC)__")
+        for h in results.handicap[:3]:
+            lines.append(f"{MEDALS.get(h.place, '•')} {escape(h.name)} {h.score_rating} ({h.change})")
+    return lines
+
+
+def results_block(row: CompRow, results: CompetitionResults, highlight: set[str] | None = None) -> str:
+    """Yhden kisan tulokset listan osana: otsikkolinkki, aika ja paikka sekä palkintosijat."""
+    when = fmt_date(row.start_at, with_time=False) if row.start_at else row.date_raw
+    head = f"**[{escape(row.name)}]({row.url}&view=result)**\n{when} · {escape(row.place_text)}"
+    return head + "\n" + "\n".join(podium_lines(results, highlight))
+
+
+def results_embed(row: CompRow, results: CompetitionResults, highlight: set[str] | None = None) -> discord.Embed:
+    e = discord.Embed(title=f"Tulokset: {row.name}"[:256], url=f"{row.url}&view=result", color=COLORS[row.kind])
+    e.description = "\n".join(podium_lines(results, highlight))[:DESC_LIMIT] or "Ei tuloksia."
+    e.set_footer(text=f"{fmt_date(row.start_at, with_time=False)} · {row.place_text}")
+    return e
+
+
+# --------------------------------------------------------------------------- #
+# Kiekot
+# --------------------------------------------------------------------------- #
+def disc_embed(disc: Disc, image_url: str | None, flight: tuple[float, float, float, float] | None) -> discord.Embed:
+    def fmt(n: float) -> str:
+        return str(int(n)) if float(n).is_integer() else str(n)
+
+    e = discord.Embed(title=disc.model, url=disc.detail_url, color=NEUTRAL)
+    e.add_field(name="Valmistaja", value=disc.manufacturer or "?")
+    if flight:
+        e.add_field(name="Lentonumerot", value=" | ".join(fmt(n) for n in flight))
+    specs = [
+        ("Hyväksytty", disc.approved, ""),
+        ("Max paino", disc.max_weight_g, " g"),
+        ("Halkaisija", disc.diameter_cm, " cm"),
+        ("Korkeus", disc.height_cm, " cm"),
+        ("Rimmin syvyys", disc.rim_depth_cm, " cm"),
+        ("Rimmin leveys", disc.rim_thickness_cm, " cm"),
+        ("Rimmin sisähalkaisija", disc.inside_rim_diameter_cm, " cm"),
+        ("Syvyys/halkaisija", disc.rim_ratio_pct, " %"),
+        ("Joustavuus", disc.flexibility_kg, " kg"),
+        ("Luokka", disc.disc_class, ""),
+        ("Viimeinen tuotantovuosi", disc.last_year, ""),
+    ]
+    lines = [f"**{label}:** {value}{unit}" for label, value, unit in specs if value]
+    e.description = "\n".join(lines)
+    if image_url:
+        e.set_thumbnail(url=image_url)
+    e.set_footer(text=f"PDGA-sertifikaatti {disc.cert_number}")
+    return e
+
+
+def new_discs_embed(discs: list[Disc]) -> discord.Embed:
+    lines = [
+        f"• **[{escape(d.model)}]({d.detail_url})** – {escape(d.manufacturer)}"
+        + (f" · {d.max_weight_g} g · {d.diameter_cm} cm" if d.max_weight_g else "")
+        for d in discs[:25]
+    ]
+    if len(discs) > 25:
+        lines.append(f"…ja {len(discs) - 25} muuta")
+    return discord.Embed(title=f"Uusia PDGA-hyväksyttyjä kiekkoja ({len(discs)})", description="\n".join(lines), color=0x57F287)

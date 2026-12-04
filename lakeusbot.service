@@ -1,0 +1,17 @@
+# systemd-palvelu LakeusBotille (Debian/Ubuntu, esim. Proxmoxin LXC-kontti).
+# Asennus: katso README.md, kohta "Asennus palvelimelle".
+[Unit]
+Description=LakeusBotti (Discord)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lakeusbot
+WorkingDirectory=/opt/lakeusbot/app
+ExecStart=/opt/lakeusbot/app/.venv/bin/python -m lakeusbot
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

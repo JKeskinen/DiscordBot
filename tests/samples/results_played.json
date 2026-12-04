@@ -1,0 +1,262 @@
+{
+ "Competition": {
+  "ID": 3523248,
+  "Name": "FGK viikkarit 2026 &rarr; vko 1 - Uimahallinpuisto",
+  "Type": "8",
+  "TourDateStart": "2026-01-03",
+  "TourDateEnd": "2026-01-03",
+  "Date": "2026-01-03",
+  "Time": "12:00:00",
+  "Comment": "",
+  "CourseName": "Uimahallinpuisto Kauhajoki &rarr; 18 - Par 56 (2025)",
+  "CourseID": "43612",
+  "MetrixMode": "0",
+  "ShowPreviousRoundsSum": null,
+  "HasSubcompetitions": 0,
+  "WeeklyHCSummary": null,
+  "WeeklyHC": [],
+  "Results": [
+   {
+    "UserID": "1001",
+    "ScorecardID": "1",
+    "Name": "Pelaaja 1",
+    "ClassName": "Avoin",
+    "CountryCode": "FI",
+    "Group": "17",
+    "PlayerResults": [
+     {
+      "Result": "3"
+     },
+     {
+      "Result": "3"
+     }
+    ],
+    "Penalty": null,
+    "Sum": 53,
+    "Diff": -3,
+    "DNF": null,
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 1,
+    "OrderNumber": 1
+   },
+   {
+    "UserID": "1002",
+    "ScorecardID": "2",
+    "Name": "Pelaaja 2",
+    "ClassName": "Avoin",
+    "CountryCode": "FI",
+    "Group": "6",
+    "PlayerResults": [
+     {
+      "Result": "3"
+     },
+     {
+      "Result": "3"
+     }
+    ],
+    "Penalty": null,
+    "Sum": 54,
+    "Diff": -2,
+    "DNF": null,
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 2,
+    "OrderNumber": 2
+   },
+   {
+    "UserID": "1003",
+    "ScorecardID": "3",
+    "Name": "Pelaaja 3",
+    "ClassName": "Avoin",
+    "CountryCode": "FI",
+    "Group": "17",
+    "PlayerResults": [
+     {
+      "Result": "3"
+     },
+     {
+      "Result": "3"
+     }
+    ],
+    "Penalty": null,
+    "Sum": 54,
+    "Diff": -2,
+    "DNF": null,
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 2,
+    "OrderNumber": 2
+   },
+   {
+    "UserID": "1004",
+    "ScorecardID": "4",
+    "Name": "Pelaaja 4",
+    "ClassName": "Avoin",
+    "CountryCode": "FI",
+    "Group": "17",
+    "PlayerResults": [
+     {
+      "Result": "3"
+     },
+     {
+      "Result": "3"
+     }
+    ],
+    "Penalty": null,
+    "Sum": 55,
+    "Diff": -1,
+    "DNF": null,
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 4,
+    "OrderNumber": 4
+   },
+   {
+    "UserID": "1005",
+    "ScorecardID": "5",
+    "Name": "Pelaaja 5",
+    "ClassName": "Avoin",
+    "CountryCode": "FI",
+    "Group": "6",
+    "PlayerResults": [
+     {
+      "Result": "3"
+     },
+     {
+      "Result": "3"
+     }
+    ],
+    "Penalty": null,
+    "Sum": 56,
+    "Diff": 0,
+    "DNF": null,
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 5,
+    "OrderNumber": 5
+   },
+   {
+    "UserID": "1006",
+    "ScorecardID": "6",
+    "Name": "Pelaaja 6",
+    "ClassName": "Avoin",
+    "CountryCode": "FI",
+    "Group": "17",
+    "PlayerResults": [
+     {
+      "Result": "3"
+     },
+     {
+      "Result": "3"
+     }
+    ],
+    "Penalty": null,
+    "Sum": 56,
+    "Diff": 0,
+    "DNF": null,
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 5,
+    "OrderNumber": 5
+   },
+   {
+    "UserID": "1007",
+    "ScorecardID": "7",
+    "Name": "Pelaaja 7",
+    "ClassName": "Avoin",
+    "CountryCode": "FI",
+    "Group": "3",
+    "PlayerResults": [
+     {
+      "Result": "3"
+     },
+     {
+      "Result": "3"
+     }
+    ],
+    "Penalty": null,
+    "Sum": 58,
+    "Diff": 2,
+    "DNF": null,
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 7,
+    "OrderNumber": 7
+   },
+   {
+    "UserID": "1008",
+    "ScorecardID": "8",
+    "Name": "Pelaaja 8",
+    "ClassName": "Avoin",
+    "CountryCode": "FI",
+    "Group": "3",
+    "PlayerResults": [
+     {
+      "Result": "3"
+     },
+     {
+      "Result": "3"
+     }
+    ],
+    "Penalty": null,
+    "Sum": 60,
+    "Diff": 4,
+    "DNF": null,
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 8,
+    "OrderNumber": 8
+   },
+   {
+    "UserID": "1009",
+    "ScorecardID": "9",
+    "Name": "Pelaaja 9",
+    "ClassName": "Avoin",
+    "CountryCode": "FI",
+    "Group": "6",
+    "PlayerResults": [
+     {
+      "Result": "3"
+     },
+     {
+      "Result": "3"
+     }
+    ],
+    "Penalty": null,
+    "Sum": 61,
+    "Diff": 5,
+    "DNF": null,
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 9,
+    "OrderNumber": 9
+   },
+   {
+    "UserID": "1010",
+    "ScorecardID": "10",
+    "Name": "Pelaaja 10",
+    "ClassName": "Avoin",
+    "CountryCode": "FI",
+    "Group": "3",
+    "PlayerResults": [
+     {
+      "Result": "3"
+     },
+     {
+      "Result": "3"
+     }
+    ],
+    "Penalty": null,
+    "Sum": 62,
+    "Diff": 6,
+    "DNF": null,
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 10,
+    "OrderNumber": 10
+   }
+  ]
+ },
+ "Errors": []
+}

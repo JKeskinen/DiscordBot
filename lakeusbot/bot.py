@@ -1,0 +1,129 @@
+"""Botin ydin: Discord-yhteys, yhteiset resurssit ja komentojen lataus.
+
+Rakenne:
+- `LakeusBot` pitää sisällään asetukset (`config`), tietokannan (`db`) ja
+  HTTP-asiakkaan (`http_client`), joita komennot ja taustatehtävät käyttävät.
+- Slash-komennot ovat `cogs/`-kansiossa, yksi tiedosto per aihe.
+- Ajastetut taustatehtävät ovat `jobs.py`-tiedostossa.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import datetime
+
+import aiohttp
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from .config import Config
+from .db import Database
+from .services.http import HttpClient
+
+log = logging.getLogger(__name__)
+
+# Ladattavat komentomoduulit. Uusi komentotiedosto lisätään tähän listaan.
+EXTENSIONS = [
+    "lakeusbot.cogs.competitions",
+    "lakeusbot.cogs.results",
+    "lakeusbot.cogs.players",
+    "lakeusbot.cogs.discs",
+    "lakeusbot.cogs.admin",
+    "lakeusbot.jobs",
+]
+
+# Asetusavaimet, joilla ilmoituskanavat tallennetaan tietokantaan (/asetukset kanava).
+CHANNEL_KEYS = {
+    "pdga": "PDGA-kisat",
+    "weekly": "Viikko- ja parikisat",
+    "results": "Tulokset ja seuramenestys",
+    "spots": "Paikat vähissä",
+    "discs": "Uudet kiekot",
+}
+
+
+class LakeusBot(commands.Bot):
+    def __init__(self, config: Config):
+        super().__init__(
+            command_prefix=commands.when_mentioned,  # vain slash-komennot, ei !-etuliitettä
+            intents=discord.Intents.default(),      # ei tarvita Message Content -oikeutta
+            activity=discord.Activity(type=discord.ActivityType.watching, name="frisbeegolfkisoja"),
+        )
+        self.config = config
+        self.db = Database(config.db_path, config.timezone)
+        self._session: aiohttp.ClientSession | None = None
+        self.http_client: HttpClient | None = None
+
+    def now(self) -> datetime:
+        return datetime.now(self.config.timezone)
+
+    async def setup_hook(self) -> None:
+        """Ajetaan kerran ennen kuin botti yhdistää Discordiin."""
+        await self.db.open()
+        self._session = aiohttp.ClientSession()
+        self.http_client = HttpClient(self._session)
+        for ext in EXTENSIONS:
+            await self.load_extension(ext)
+        self.tree.on_error = self.on_app_command_error
+
+        # Komennot synkronoidaan omalle palvelimelle heti, globaalisti viiveellä (jopa tunti).
+        if self.config.guild_id:
+            guild = discord.Object(id=self.config.guild_id)
+            self.tree.copy_global_to(guild=guild)
+            synced = await self.tree.sync(guild=guild)
+        else:
+            synced = await self.tree.sync()
+        log.info("Slash-komentoja synkronoitu: %d", len(synced))
+
+    async def close(self) -> None:
+        if self._session:
+            await self._session.close()
+        await self.db.close()
+        await super().close()
+
+    async def on_ready(self) -> None:
+        log.info("Yhdistetty Discordiin käyttäjänä %s", self.user)
+
+    async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
+        """Kaikkien komentojen yhteinen virheenkäsittely: käyttäjälle lyhyt viesti, lokiin koko virhe."""
+        if isinstance(error, app_commands.MissingPermissions):
+            text = "Tämä komento on vain ylläpitäjille."
+        else:
+            log.error("Komento /%s epäonnistui", interaction.command.qualified_name if interaction.command else "?", exc_info=error)
+            text = "Jokin meni pieleen. Yritä hetken päästä uudelleen."
+        send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
+        try:
+            await send(text, ephemeral=True)
+        except discord.HTTPException:
+            pass
+
+    # ------------------------------------------------------------------ #
+    # Ilmoituskanavat
+    # ------------------------------------------------------------------ #
+    async def channel_id(self, key: str) -> int | None:
+        """Kanava, johon tietyn tyyppiset ilmoitukset postataan.
+
+        Ylläpitäjän /asetukset-komennolla asettama kanava voittaa .env-tiedoston arvon.
+        """
+        stored = await self.db.get_setting(f"channel.{key}")
+        if stored:
+            return int(stored)
+        return getattr(self.config.channels, key)
+
+    async def send_to(self, key: str, *, embeds: list[discord.Embed] | None = None, content: str | None = None) -> bool:
+        """Lähettää viestin ilmoituskanavalle. Palauttaa True, jos lähetys onnistui."""
+        channel_id = await self.channel_id(key)
+        if not channel_id:
+            log.debug("Kanavaa '%s' ei ole asetettu, ilmoitus ohitetaan", key)
+            return False
+        channel = self.get_channel(channel_id)
+        try:
+            if channel is None:
+                channel = await self.fetch_channel(channel_id)
+            embeds = embeds or []
+            for i in range(0, max(len(embeds), 1), 10):  # Discord sallii 10 upotusta per viesti
+                await channel.send(content=content if i == 0 else None, embeds=embeds[i : i + 10])
+            return True
+        except discord.HTTPException:
+            log.exception("Viestin lähetys kanavalle %s (%s) epäonnistui", key, channel_id)
+            return False

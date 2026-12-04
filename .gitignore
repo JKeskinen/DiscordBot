@@ -1,52 +1,10 @@
-# Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
-*$py.class
-
-# C extensions
-*.so
-
-# Distribution / packaging
-*.egg-info/
-dist/
-build/
-
-# Virtual environments
-venv/
 .venv/
-env/
-ENV/
-
-# PyInstaller
-*.manifest
-*.spec
-
-# VS Code
-.vscode/
-
-# Env files
+venv/
 .env
-
-# Misc
-output/
-Omia projekteja/Excel-laskuri/output/
-
-# Local debug HTML dumps from Metrix tooling
-Metrix_*_debug.html
-Metrix_front_debug.html
-Metrix_juho.html
-Metrix_juho_files/
-Metrix_sami.html
-Metrix_sami_files/
-METRIX_SIVU/
-
-# Local debug & helper scripts that shouldn't be committed
-debug_*.py
-scripts/debug_*.py
-
-# Ignore compiled Python files
-*.pyc
-
-# Ignore sibling/parent project folders that show up as ../ paths in status
-../Omia projekteja/
-../Titetenttaaja_github/
+data/
+.pytest_cache/
+*.log
+*.sqlite3
+.ruff_cache/
