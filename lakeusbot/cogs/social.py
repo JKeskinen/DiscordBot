@@ -89,7 +89,7 @@ class Social(commands.Cog):
     @property
     def instagram(self) -> InstagramClient:
         c = self.bot.config
-        return InstagramClient(self.bot._session, c.instagram_user_id, c.instagram_token)
+        return InstagramClient(self.bot._session, c.instagram_user_id, c.instagram_token, c.instagram_tags)
 
     @property
     def fgr(self) -> FgrClient:

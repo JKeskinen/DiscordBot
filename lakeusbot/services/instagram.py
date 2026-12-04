@@ -24,6 +24,7 @@ enintään 100 Mt, H.264, 23–60 fps. Botin tarinat ovat näiden sisällä.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass
 
@@ -47,6 +48,7 @@ class InstagramClient:
     session: aiohttp.ClientSession
     user_id: str              # Instagram-ammattilaistilin id (INSTAGRAM_USER_ID)
     token: str                # sivun pääsytunnus (INSTAGRAM_ACCESS_TOKEN)
+    tags: tuple[str, ...] = ()  # tarinaan merkittävät tilit (INSTAGRAM_STORY_TAGS)
 
     @property
     def configured(self) -> bool:
@@ -73,10 +75,11 @@ class InstagramClient:
         """Julkaisee MP4-videon tarinana ja palauttaa julkaisun id:n."""
         if not self.configured:
             raise InstagramError("Instagram-tunnuksia ei ole asetettu (INSTAGRAM_USER_ID, INSTAGRAM_ACCESS_TOKEN)")
-        # 1. Säiliö
-        container = await self._json("POST", f"{GRAPH}/{self.user_id}/media", data={
-            "media_type": "STORIES", "upload_type": "resumable", "access_token": self.token,
-        })
+        # 1. Säiliö. Merkityt tilit saavat ilmoituksen ja voivat jakaa tarinan omaansa.
+        fields = {"media_type": "STORIES", "upload_type": "resumable", "access_token": self.token}
+        if self.tags:
+            fields["user_tags"] = json.dumps([{"username": t} for t in self.tags])
+        container = await self._json("POST", f"{GRAPH}/{self.user_id}/media", data=fields)
         cid = container["id"]
         # 2. Videon tavut suoraan koneelta
         await self._json("POST", f"{RUPLOAD}/{cid}", data=video, headers={

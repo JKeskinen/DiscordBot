@@ -48,6 +48,14 @@ async def test_publish_story_video(monkeypatch):
     assert session.calls[-1][1].endswith("/123/media_publish") and session.calls[-1][2]["data"]["creation_id"] == "c1"
 
 
+async def test_story_tags(monkeypatch):
+    import json
+    monkeypatch.setattr(instagram, "POLL_SECONDS", 0)
+    session = FakeSession([(200, {"id": "c1"}), (200, {}), (200, {"status_code": "FINISHED"}), (200, {"id": "m1"})])
+    await InstagramClient(session, "123", "t", ("ahonkyladiscgolf",)).publish_story_video(b"v")
+    assert json.loads(session.calls[0][2]["data"]["user_tags"]) == [{"username": "ahonkyladiscgolf"}]
+
+
 async def test_errors():
     with pytest.raises(InstagramError, match="ei ole asetettu"):
         await InstagramClient(FakeSession([]), "", "").publish_story_video(b"x")

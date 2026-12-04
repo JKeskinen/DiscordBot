@@ -122,6 +122,7 @@ class Config:
     instagram_user_id: str = ""          # Instagram-ammattilaistilin id (docs/INSTAGRAM.md)
     instagram_token: str = ""            # sivun pääsytunnus (salaisuus, vain .env-tiedostoon)
     instagram_auto: bool = True          # aamun kelitervehdys julkaistaan Instagramiin automaattisesti
+    instagram_tags: tuple[str, ...] = () # tarinoihin merkittävät tilit, esim. ("ahonkyladiscgolf",)
     greeting_hour: int = 8               # kelitervehdyksen kellonaika, -1 = ei automaattista tervehdystä
 
     @classmethod
@@ -178,6 +179,7 @@ class Config:
             instagram_user_id=os.environ.get("INSTAGRAM_USER_ID", "").strip(),
             instagram_token=os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip(),
             instagram_auto=_bool("INSTAGRAM_AUTO_PUBLISH", True),
+            instagram_tags=tuple(t.lstrip("@") for t in _list("INSTAGRAM_STORY_TAGS")),
             greeting_hour=_int("GREETING_HOUR", 8),
         )
 
