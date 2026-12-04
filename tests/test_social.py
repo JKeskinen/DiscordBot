@@ -209,3 +209,14 @@ def test_fgr_nearby():
     summer = [c.slug for c in fgr.pick_nearby(home, courses, date(2026, 6, 1))]
     assert summer[0] == "ahonkyla-discgolf-puttirata"       # lähin
     assert courses[2].label == "Frisbeegolf Kalajärvi (Seinäjoki)"
+
+
+def test_forecast_hours(now):
+    fc = parse_forecast(sample("fmi_forecast.xml"), "Seinäjoki", now, TZ)
+    hours = fc.hours_at()
+    assert [h.hour for h in hours] == [10, 13, 16]           # lähin tunti klo 9, 12, 15 kohdalle; klo 18 puuttuu
+    assert all(h.temperature is not None for h in hours)
+    g = stories.greeting_texts("Ahonkylä", False, fc, 5, ["Honkakylä"])
+    assert g.hours == tuple(hours)
+    _, layers = stories._greeting_layers(BRAND, g)
+    assert len(layers) == 5                                   # otsikko, ala, sää, lähiradat, tuntiennuste

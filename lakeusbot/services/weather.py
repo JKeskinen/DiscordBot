@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
@@ -41,6 +41,27 @@ SYMBOLS = {
     91: "utua", 92: "sumua",
 }
 DRY_SYMBOLS = {1, 2, 3, 91, 92}
+# Lyhyet nimet tuntiennusteen sarakkeisiin (symbolin kymmenluvun mukaan)
+SHORT = {0: "", 1: "selkeää", 2: "kuuroja", 3: "sadetta", 4: "lumikuuroja", 5: "lumisadetta",
+         6: "ukkosta", 7: "räntää", 8: "räntää", 9: "sumua"}
+FORECAST_HOURS = (9, 12, 15, 18)
+
+
+@dataclass
+class Hour:
+    """Yhden tunnin ennuste (paikallista aikaa)."""
+
+    hour: int
+    temperature: float | None = None
+    wind: float | None = None
+    symbol: int | None = None
+
+    @property
+    def short(self) -> str:
+        s = self.symbol or 0
+        if s in (1, 2, 3):
+            return ("selkeää", "puolipilvistä", "pilvistä")[s - 1]
+        return SHORT.get(s // 10, "")
 
 
 @dataclass
@@ -50,6 +71,16 @@ class Forecast:
     wind: float | None = None          # suurin keskituuli m/s
     precipitation: float = 0.0         # sademäärä yhteensä mm
     symbol: int | None = None          # päivän "pahin" sääsymboli
+    hours: list[Hour] = field(default_factory=list)   # tuntiennusteet klo 9–18
+
+    def hours_at(self, wanted: tuple[int, ...] = FORECAST_HOURS) -> list[Hour]:
+        """Valitut tunnit (esim. klo 9, 12, 15, 18). Jos tasatuntia ei ole, otetaan lähin tunnin sisältä."""
+        out: list[Hour] = []
+        for w in wanted:
+            near = [h for h in self.hours if abs(h.hour - w) <= 1 and h not in out]
+            if near:
+                out.append(min(near, key=lambda h: abs(h.hour - w)))
+        return out
 
     @property
     def description(self) -> str:
@@ -98,6 +129,7 @@ def parse_forecast(xml_text: str, place: str, day: datetime, tz: ZoneInfo) -> Fo
     """Poimii päivän `day` päivänvalotuntien (9–18) ennusteen."""
     root = ET.fromstring(xml_text)
     values: dict[str, list[float]] = {}
+    by_hour: dict[int, Hour] = {}
     for el in root.iter():
         if _local_name(el.tag) != "BsWfsElement":
             continue
@@ -109,9 +141,17 @@ def parse_forecast(xml_text: str, place: str, day: datetime, tz: ZoneInfo) -> Fo
             continue
         if when.date() != day.date() or not 9 <= when.hour <= 18 or math.isnan(value):
             continue
-        values.setdefault(fields.get("ParameterName", ""), []).append(value)
+        name = fields.get("ParameterName", "")
+        values.setdefault(name, []).append(value)
+        h = by_hour.setdefault(when.hour, Hour(when.hour))
+        if name == "Temperature":
+            h.temperature = value
+        elif name == "WindSpeedMS":
+            h.wind = value
+        elif name == "WeatherSymbol3":
+            h.symbol = int(value)
 
-    fc = Forecast(place=place)
+    fc = Forecast(place=place, hours=[by_hour[k] for k in sorted(by_hour)])
     if temps := values.get("Temperature"):
         fc.temperature = max(temps)
     if winds := values.get("WindSpeedMS"):

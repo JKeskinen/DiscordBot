@@ -394,6 +394,7 @@ class Greeting:
     nice: bool = False
     sky: str = ""               # sääefekti: aurinko, puolipilvi, pilvi, sade, lumi, sumu (weather_fx.py)
     footer: str = ""            # lähteet, esim. "Sää: Ilmatieteen laitos · lähde: frisbeegolfradat.fi"
+    hours: tuple = ()           # päivän tuntiennuste (services.weather.Hour), klo 9, 12, 15, 18
 
 
 def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", min_temp: float,
@@ -409,15 +410,17 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", min_
     course = course or "Kotirata"
     weather = forecast.summary if forecast is not None else ""
     sky = sky_for_symbol(forecast.symbol) if forecast is not None else ""
+    hours = tuple(forecast.hours_at()) if forecast is not None else ()
     if is_open:
         title = "Nyt on oikein hyvä keli tulla heittämään!" if nice else f"{course} on auki"
         sub = course if nice else "Tervetuloa heittämään!"
         items = (next_comp,) if next_comp else ()
-        return Greeting(title, sub, weather, "Seuraava kisa:" if items else "", items, nice, sky, footer)
+        return Greeting(title, sub, weather, "Seuraava kisa:" if items else "", items, nice, sky, footer, hours)
     title = f"{course} on tänään kiinni" + (f" ({reason})" if reason else "")
     sub = "mutta sää on komia!" if nice else "Lähiradoilla pääsee heittämään."
     items = tuple(nearby[:6])
-    return Greeting(title, sub, weather, "Suuntaa lähiradoille heittämään:" if items else "", items, nice, sky, footer)
+    return Greeting(title, sub, weather, "Suuntaa lähiradoille heittämään:" if items else "", items, nice, sky, footer,
+                    hours)
 
 
 def _ease(t: float) -> float:
@@ -458,7 +461,27 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, list[tuple
         lines = [(g.list_title, _font(38, True), TEXT)]
         lines += [(_fit(probe, n, _font(38), width), _font(38), TEXT) for n in g.items]
         layers.append((layer(lines, gap=18), y, 1.9))
+        y += layers[-1][0].height + 50
+    if g.hours and y + 260 < SAFE_BOTTOM - 40:
+        layers.append((_hours_layer(g.hours), y, 2.5))
     return base, layers
+
+
+def _hours_layer(hours) -> Image.Image:
+    """Päivän ennuste sarakkeina: kellonaika, lämpötila, sää ja tuuli (Ilmatieteen laitos)."""
+    im = Image.new("RGBA", (WIDTH, 260), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    _center(d, 0, "Ennuste tänään", _font(38, True), TEXT)
+    col = (WIDTH - 2 * MARGIN) / len(hours)
+    for i, h in enumerate(hours):
+        cx = MARGIN + col * (i + 0.5)
+        temp = f"{h.temperature:+.0f}°" if h.temperature is not None else "–"
+        wind = f"{h.wind:.0f} m/s" if h.wind is not None else ""
+        for text, f, fill, yy in ((f"klo {h.hour}", _font(30), MUTED, 64), (temp, _font(56, True), TEXT, 104),
+                                  (h.short, _font(30), TEXT, 176), (wind, _font(28), MUTED, 218)):
+            if text:
+                _text(d, (cx - d.textlength(text, font=f) / 2, yy), text, font=f, fill=fill)
+    return im
 
 
 def _fade(im: Image.Image, k: float) -> Image.Image:
