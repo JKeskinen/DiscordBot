@@ -252,3 +252,61 @@ def test_seasonal_photos_and_sun(tmp_path):
     assert brand.sun_for(str(tmp_path / "kesa" / "kesa.png")) is None          # 2 ei ole välillä 0–1
     only_summer = stories.Brand.from_config("x", "", "", str(tmp_path / "kesa"))
     assert stories._pick_photo(only_summer, date(2026, 12, 4)).endswith("kesa.png")
+
+
+def test_next_hours_for_video(now):
+    fc = parse_forecast(sample("fmi_forecast.xml"), "Seinäjoki", now, TZ)
+    # Tuntiennuste koko päivältä (myös klo 21), mutta päivän yhteenveto vain klo 9–18
+    assert [h.hour for h in fc.hours] == [7, 10, 13, 16, 21] and fc.temperature == 7.2
+    assert fc.hours[-1].precipitation == 0.4
+    # Klo 12: seuraavat ajat 13, 15, 17, 19, 21 (lähin tunti tunnin sisältä)
+    assert [h.hour for h in fc.next_hours(now)] == [13, 16, 21]
+    assert [h.hour for h in fc.next_hours()] == [10, 13, 16]          # ilman kellonaikaa aamusta klo 9
+    g = stories.greeting_texts("Ahonkylä", False, fc, 5, [], now=now)
+    assert [h.hour for h in g.hours] == [13, 16, 21] and g.temperature == 7.2
+
+
+def test_weather_icon_and_photo_effects():
+    from lakeusbot.weather_fx import SKIES, Particles, SkyClouds, grade, icon, sky_mask
+
+    for sky in SKIES:
+        im = icon(sky, 1.0, size=76)
+        assert im.size == (76, 76) and im.getchannel("A").getextrema()[1] > 0
+    photo = Image.new("RGB", (1080, 1920), (60, 90, 40))
+    photo.paste((90, 150, 230), (0, 0, 1080, 700))                    # sininen taivas yläosassa
+    mask = sky_mask(photo)
+    assert mask.getpixel((540, 300)) == 255 and mask.getpixel((540, 1500)) == 0
+    layer = SkyClouds("pilvi").layer(2.0, mask)
+    assert layer.getpixel((540, 1500))[3] == 0                        # pilvet vain taivaalla (puiden takana)
+    assert layer.getpixel((540, 300))[3] > 0
+    assert grade(photo, "lumi").getpixel((540, 1500)) != photo.getpixel((540, 1500))
+    frame = Image.new("RGBA", (1080, 1920), (0, 0, 0, 255))
+    Particles("lumi").draw(frame, 1.0)
+    assert frame.convert("L").getextrema()[1] > 100                   # hiutaleita näkyy
+
+
+def test_photo_greeting_layout(tmp_path):
+    from lakeusbot.services.weather import Hour
+
+    photo = Image.new("RGB", (1350, 2000), (60, 90, 40))
+    photo.paste((90, 150, 230), (0, 0, 1350, 800))
+    photo.save(tmp_path / "talvi.jpg")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", str(tmp_path))
+    hours = tuple(Hour(h, -2.0, 1, 3.0) for h in (9, 11, 13, 15, 17))
+    g = stories.Greeting("Ahonkylän rata on talvikaudella suljettu", "Lähiradoilla pääsee heittämään.",
+                         "-2 °C, selkeää, tuulta 3 m/s", "Suuntaa lähiradoille heittämään:", ("Honkakylä", "Simpsiö"),
+                         sky="aurinko", hours=hours, temperature=-2.0)
+    frames = list(stories.greeting_frames(brand, g, seconds=9, fps=2))
+    assert len(frames) == 18 and frames[-1].size == (1080, 1920)
+    # Alussa kuva kirkkaana ilman tekstejä, lopussa sääkuvake (keltainen aurinko) logon alla
+    first, last = frames[0], frames[-1]
+    assert _yellow(last.crop((300, 300, 560, 560))) and not _yellow(first.crop((300, 300, 560, 560)))
+
+
+def _yellow(im: Image.Image) -> bool:
+    """Onko kuvassa keltaista (seuran väri: R ja G suuria, B pieni)?"""
+    from PIL import ImageChops
+
+    r, g, b = im.convert("RGB").split()
+    both = ImageChops.multiply(r.point(lambda v: 255 if v > 200 else 0), g.point(lambda v: 255 if v > 160 else 0))
+    return ImageChops.multiply(both, b.point(lambda v: 255 if v < 90 else 0)).getbbox() is not None

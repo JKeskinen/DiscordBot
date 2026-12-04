@@ -45,6 +45,7 @@ DRY_SYMBOLS = {1, 2, 3, 91, 92}
 SHORT = {0: "", 1: "selkeää", 2: "kuuroja", 3: "sadetta", 4: "lumikuuroja", 5: "lumisadetta",
          6: "ukkosta", 7: "räntää", 8: "räntää", 9: "sumua"}
 FORECAST_HOURS = (9, 12, 15, 18)
+NEXT_SLOTS, NEXT_STEP, FIRST_HOUR = 5, 2, 9     # tuntiennuste videossa: 5 aikaa 2 h välein, aikaisintaan klo 9
 
 
 @dataclass
@@ -55,6 +56,7 @@ class Hour:
     temperature: float | None = None
     wind: float | None = None
     symbol: int | None = None
+    precipitation: float = 0.0          # sademäärä mm/h
 
     @property
     def short(self) -> str:
@@ -71,7 +73,7 @@ class Forecast:
     wind: float | None = None          # suurin keskituuli m/s
     precipitation: float = 0.0         # sademäärä yhteensä mm
     symbol: int | None = None          # päivän "pahin" sääsymboli
-    hours: list[Hour] = field(default_factory=list)   # tuntiennusteet klo 9–18
+    hours: list[Hour] = field(default_factory=list)   # päivän tuntiennusteet (koko päivä)
 
     def hours_at(self, wanted: tuple[int, ...] = FORECAST_HOURS) -> list[Hour]:
         """Valitut tunnit (esim. klo 9, 12, 15, 18). Jos tasatuntia ei ole, otetaan lähin tunnin sisältä."""
@@ -81,6 +83,15 @@ class Forecast:
             if near:
                 out.append(min(near, key=lambda h: abs(h.hour - w)))
         return out
+
+    def next_hours(self, now: datetime | None = None, slots: int = NEXT_SLOTS, step: int = NEXT_STEP) -> list[Hour]:
+        """Tuntiennuste videoon: seuraavat `slots` kellonaikaa `step` tunnin välein.
+
+        Alkaa seuraavasta tasatunnista, aikaisintaan klo 9 (ilman `now`:ta klo 9:stä).
+        Jos tasatuntia ei ole datassa, otetaan lähin tunnin sisältä.
+        """
+        start = max(FIRST_HOUR, now.hour + 1) if now is not None else FIRST_HOUR
+        return self.hours_at(tuple(range(start, 24, step))[:slots])
 
     @property
     def description(self) -> str:
@@ -139,17 +150,20 @@ def parse_forecast(xml_text: str, place: str, day: datetime, tz: ZoneInfo) -> Fo
             value = float(fields["ParameterValue"])
         except (KeyError, ValueError):
             continue
-        if when.date() != day.date() or not 9 <= when.hour <= 18 or math.isnan(value):
+        if when.date() != day.date() or math.isnan(value):
             continue
         name = fields.get("ParameterName", "")
-        values.setdefault(name, []).append(value)
-        h = by_hour.setdefault(when.hour, Hour(when.hour))
+        h = by_hour.setdefault(when.hour, Hour(when.hour))    # tuntiennuste koko päivältä
         if name == "Temperature":
             h.temperature = value
         elif name == "WindSpeedMS":
             h.wind = value
         elif name == "WeatherSymbol3":
             h.symbol = int(value)
+        elif name == "Precipitation1h":
+            h.precipitation = value
+        if 9 <= when.hour <= 18:                               # päivän yhteenveto vain päivänvalotunneilta
+            values.setdefault(name, []).append(value)
 
     fc = Forecast(place=place, hours=[by_hour[k] for k in sorted(by_hour)])
     if temps := values.get("Temperature"):

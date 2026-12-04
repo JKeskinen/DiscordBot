@@ -150,6 +150,7 @@ class Social(commands.Cog):
         g = greeting_texts(
             cfg.home_course, status.is_open, forecast, cfg.nice_weather_min_temp, nearby, next_comp,
             reason="" if status.reason in ("", "suljettu") else status.reason, footer=" · ".join(t for _, t in sources),
+            now=self.bot.now(),
         )
         g = dataclasses.replace(g, sources=tuple(sources))
         story = await asyncio.to_thread(greeting_video, self.brand, g)
