@@ -119,6 +119,9 @@ class Config:
     nearby_cities: tuple[str, ...] = ("ilmajoki", "seinajoki")  # kunnat, joiden radat ovat lähiratoja
     nearby_courses: tuple[str, ...] = () # lähiradat käsin (ohittaa haun frisbeegolfradat.fi:stä)
     nice_weather_min_temp: float = 5.0   # "komia sää": poutaa ja vähintään tämä lämpötila
+    instagram_user_id: str = ""          # Instagram-ammattilaistilin id (docs/INSTAGRAM.md)
+    instagram_token: str = ""            # sivun pääsytunnus (salaisuus, vain .env-tiedostoon)
+    instagram_auto: bool = True          # aamun kelitervehdys julkaistaan Instagramiin automaattisesti
     greeting_hour: int = 8               # kelitervehdyksen kellonaika, -1 = ei automaattista tervehdystä
 
     @classmethod
@@ -172,6 +175,9 @@ class Config:
             nearby_cities=_list("NEARBY_CITIES", ("ilmajoki", "seinajoki")),
             nearby_courses=_list("NEARBY_COURSES"),
             nice_weather_min_temp=float(os.environ.get("NICE_WEATHER_MIN_TEMP", "5") or 5),
+            instagram_user_id=os.environ.get("INSTAGRAM_USER_ID", "").strip(),
+            instagram_token=os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip(),
+            instagram_auto=_bool("INSTAGRAM_AUTO_PUBLISH", True),
             greeting_hour=_int("GREETING_HOUR", 8),
         )
 

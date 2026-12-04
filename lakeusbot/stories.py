@@ -988,6 +988,21 @@ def greeting_caption(brand: Brand, g: Greeting) -> str:
     return "\n".join(lines)
 
 
+def still_video(png: bytes, seconds: int = 7, fps: int = 30) -> bytes:
+    """Kuvatarina (PNG) lyhyeksi MP4-videoksi Instagram-julkaisua varten.
+
+    Instagramin rajapinta ottaa koneelta suoraan vain videoita, joten kuva näytetään
+    videona `seconds` sekuntia (tarinassa vähintään 3 s).
+    """
+    import io
+
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    data, ext = encode_video((img for _ in range(seconds * fps)), fps=fps)
+    if ext != "mp4":
+        raise RuntimeError("Kuvan muuttaminen videoksi vaatii ffmpegin (imageio-ffmpeg)")
+    return data
+
+
 def greeting_video(brand: Brand, g: Greeting) -> Story:
     """Animoitu kelitervehdys MP4-videona (tai GIF, jos ffmpeg puuttuu)."""
     data, ext = encode_video(greeting_frames(brand, g), crf=VIDEO_CRF)
