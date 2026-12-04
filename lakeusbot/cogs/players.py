@@ -141,8 +141,10 @@ class Players(commands.Cog):
         await self.db.set_player(interaction.user.id, metrix=metrix_id)
         await interaction.response.send_message(f"Metrix-numerosi {metrix_id} on tallennettu: {METRIX_PLAYER_URL.format(id=metrix_id)}", ephemeral=True)
         club = self.bot.get_cog("Club")
-        if club is not None:   # seuran jäsen saa CLUB-roolin heti
+        if club is not None:   # seuran jäsen saa CLUB-roolin heti, ja botti toivottaa tervetulleeksi
             await club.sync_roles(str(interaction.user.id))
+            if welcome := await club.welcome_for(interaction.user.id):
+                await interaction.followup.send(welcome, ephemeral=True)
 
     @metrix.command(name="poista", description="Poista oma Metrix-linkityksesi")
     async def metrix_unlink(self, interaction: discord.Interaction) -> None:
