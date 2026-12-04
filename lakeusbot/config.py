@@ -107,7 +107,9 @@ class Config:
     # Somejulkaisut (Instagram-tarinat)
     club_color: str = "#ffcd00"          # seuran pääväri kuviin
     club_logo: str = ""                  # polku seuran logoon (PNG), tyhjä = ei logoa
-    club_photos: str = ""                # taustakuvat radalta: kansio tai pilkuilla eroteltu lista
+    club_photos: str = ""                # taustakuvat radalta: kansio tai pilkuilla eroteltu lista (kesä)
+    club_photos_winter: str = ""         # talvikuvat (marras–maaliskuu); tyhjä = CLUB_PHOTOS ympäri vuoden
+    photo_sun: str = ""                  # auringon paikka kuvissa valonsäteille: "kuva.jpg=0.76,0.38;..."
     story_template: str = ""             # oma tarinapohja (PNG 1080×1920, logo mukana)
     club_video: str = ""                 # taustavideo kelitervehdykseen (MP4), ohittaa taustakuvat
     source_logos: str = ""               # lähteiden logot (pilkuilla eroteltu lista kuvatiedostoja)
@@ -159,6 +161,8 @@ class Config:
             club_color=os.environ.get("CLUB_COLOR", "#ffcd00").strip(),
             club_logo=os.environ.get("CLUB_LOGO", "").strip(),
             club_photos=os.environ.get("CLUB_PHOTOS", "").strip(),
+            club_photos_winter=os.environ.get("CLUB_PHOTOS_WINTER", "").strip(),
+            photo_sun=os.environ.get("PHOTO_SUN", "").strip(),
             story_template=os.environ.get("STORY_TEMPLATE", "").strip(),
             club_video=os.environ.get("CLUB_VIDEO", "").strip(),
             source_logos=os.environ.get("SOURCE_LOGOS", "").strip(),

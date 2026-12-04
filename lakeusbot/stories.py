@@ -28,7 +28,7 @@ import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -85,18 +85,26 @@ class Brand:
     template: str = ""               # oma pohjakuva 1080×1920 (logo mukana), käytetään sellaisenaan
     video: str = ""                  # taustavideo kelitervehdykseen (esim. MP4 radalta), tyhjä = kuva
     sun_point: tuple[float, float] | None = None  # auringon paikka taustakuvassa (0–1, 0–1), valonsäteille
+    photos_winter: tuple[str, ...] = ()  # talvikuvat (marras–maaliskuu); tyhjä = käytetään photos-kuvia
+    # Auringon paikka kuvakohtaisesti: ((tiedostonimi, (x, y)), ...), x ja y 0–1 kuvan leveydestä/korkeudesta
+    sun_points: tuple[tuple[str, tuple[float, float]], ...] = ()
     # Lähteiden pienet logot tekstin sijaan (vain luvan kanssa): ((avain, tiedosto), ...), avain "fmi" tai "fgr"
     source_logos: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "", template: str = "",
-                    video: str = "", source_logos: str = "") -> "Brand":
+                    video: str = "", source_logos: str = "", photos_winter: str = "", photo_sun: str = "") -> "Brand":
         template = template if template and Path(template).is_file() else ""
         video = video if video and Path(video).is_file() else ""
         logos = tuple((k.strip().lower(), v.strip()) for k, _, v in (p.partition("=") for p in source_logos.split(","))
                       if v.strip() and Path(v.strip()).is_file())
         return cls(club_name, parse_color(color), logo_path, find_photos(photos), template, video,
-                   source_logos=logos)
+                   source_logos=logos, photos_winter=find_photos(photos_winter), sun_points=parse_sun_points(photo_sun))
+
+    def sun_for(self, photo: str) -> tuple[float, float] | None:
+        """Auringon paikka annetussa kuvassa (PHOTO_SUN-asetuksesta), tai None."""
+        name = Path(photo).name.lower()
+        return next((p for n, p in self.sun_points if n == name), self.sun_point)
 
     @property
     def hashtag(self) -> str:
@@ -166,6 +174,24 @@ def _center(draw: ImageDraw.ImageDraw, y: float, text: str, font, fill) -> None:
 PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
 
 
+def parse_sun_points(spec: str) -> tuple[tuple[str, tuple[float, float]], ...]:
+    """PHOTO_SUN-asetus "talvi.jpg=0.76,0.38;kesa.png=0.35,0.59" -> ((tiedostonimi, (x, y)), ...).
+
+    x ja y ovat auringon paikka kuvassa osuutena leveydestä ja korkeudesta (0–1).
+    Virheelliset kohdat ohitetaan.
+    """
+    out = []
+    for part in (spec or "").split(";"):
+        name, _, xy = part.partition("=")
+        try:
+            x, y = (float(v) for v in xy.split(","))
+        except ValueError:
+            continue
+        if name.strip() and 0 <= x <= 1 and 0 <= y <= 1:
+            out.append((Path(name.strip()).name.lower(), (x, y)))
+    return tuple(out)
+
+
 def find_photos(spec: str) -> tuple[str, ...]:
     """CLUB_PHOTOS-asetus -> kuvatiedostot. Arvo voi olla kansio tai pilkuilla eroteltu lista tiedostoja."""
     out: list[str] = []
@@ -219,13 +245,21 @@ def _template(path: str) -> Image.Image:
     return ImageOps.fit(Image.open(path).convert("RGB"), (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS)
 
 
-def _pick_photo(brand: Brand) -> str | None:
-    """Päivän kuva: sama kuva koko päivän, seuraavana päivänä seuraava."""
-    if not brand.photos:
-        return None
-    import time
+WINTER_MONTHS = {11, 12, 1, 2, 3}           # talvikuvat näinä kuukausina (sama kuin ratojen talvikausi)
 
-    return brand.photos[int(time.time() // 86400) % len(brand.photos)]
+
+def _pick_photo(brand: Brand, today: date | None = None) -> str | None:
+    """Päivän kuva vuodenajan mukaan: talvella talvikuvat, muuten kesäkuvat.
+
+    Jos jommankumman vuodenajan kuvia ei ole, käytetään toisia. Sama kuva koko päivän,
+    seuraavana päivänä seuraava (jos kuvia on useita).
+    """
+    today = today or date.today()
+    winter = today.month in WINTER_MONTHS
+    photos = (brand.photos_winter or brand.photos) if winter else (brand.photos or brand.photos_winter)
+    if not photos:
+        return None
+    return photos[today.toordinal() % len(photos)]
 
 
 @lru_cache(maxsize=4)
@@ -626,7 +660,8 @@ def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps
     base, layers = _greeting_layers(brand, g)
     fx = WeatherEffect(g.sky) if g.sky else None
     photo = _pick_photo(brand) if media is not None and not brand.video else None
-    sun = _photo_point(photo, brand.sun_point) if photo and brand.sun_point else None
+    sun_rel = brand.sun_for(photo) if photo else None
+    sun = _photo_point(photo, sun_rel) if photo and sun_rel else None
     for n in range(total):
         t = n / fps
         sun_at = None

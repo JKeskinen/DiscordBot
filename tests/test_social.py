@@ -232,3 +232,18 @@ def test_source_logos(tmp_path):
     row = base.crop((0, stories.FOOTER_Y - 8, stories.WIDTH, stories.FOOTER_Y + 30)).getchannel("A")
     assert row.getbbox() is not None                      # logo ja teksti näkyvät alareunassa
 
+
+
+def test_seasonal_photos_and_sun(tmp_path):
+    (tmp_path / "kesa").mkdir()
+    (tmp_path / "talvi").mkdir()
+    Image.new("RGB", (100, 100)).save(tmp_path / "kesa" / "kesa.png")
+    Image.new("RGB", (100, 100)).save(tmp_path / "talvi" / "talvi.jpg")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "", "", str(tmp_path / "kesa"), "", "", "",
+                                      str(tmp_path / "talvi"), "talvi.jpg=0.76,0.38; huono=x;kesa.png=2,0")
+    assert stories._pick_photo(brand, date(2026, 12, 4)).endswith("talvi.jpg")
+    assert stories._pick_photo(brand, date(2026, 6, 1)).endswith("kesa.png")
+    assert brand.sun_for(str(tmp_path / "talvi" / "talvi.jpg")) == (0.76, 0.38)
+    assert brand.sun_for(str(tmp_path / "kesa" / "kesa.png")) is None          # 2 ei ole välillä 0–1
+    only_summer = stories.Brand.from_config("x", "", "", str(tmp_path / "kesa"))
+    assert stories._pick_photo(only_summer, date(2026, 12, 4)).endswith("kesa.png")
