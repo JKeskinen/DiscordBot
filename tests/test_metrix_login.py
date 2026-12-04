@@ -74,10 +74,13 @@ async def test_cookie_is_used_without_login():
     assert http.posts == []
 
 
-def test_clubs_skip_menu_links():
+def test_profile_clubs():
     from lakeusbot.services.players import parse_metrix_player
     page = PROFILE + (
-        '<a href="/?u=clubs">Seurat</a><a href="?u=clubs&amp;view=my">Seura</a>'
-        '<a href="/?u=clubs&amp;club_id=1234">Lakeus Disc Golf</a>'
+        '<ul><li><a href="/?u=clubs">Seurat</a></li></ul>'
+        '<div class="profile-stats-block"><label>Seurat</label><div>'
+        '<div class="profile-stat"><b><a href="/?u=stat_top100&amp;club=1740">49</a></b><label>DG@F</label></div>'
+        '<div class="profile-stat"><b><a href="/?u=stat_top100&amp;club=2047">45</a></b><label>Lakeus Disc Golf</label></div>'
+        '</div></div>'
     )
-    assert parse_metrix_player(page, "1").clubs == ["Lakeus Disc Golf"]
+    assert parse_metrix_player(page, "1").clubs == ["DG@F", "Lakeus Disc Golf"]

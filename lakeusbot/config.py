@@ -99,6 +99,7 @@ class Config:
     area_lookahead_days: int = 60
     finland_lookahead_days: int = 14
     announce_on_first_run: bool = False
+    metrix_club_id: str = ""             # seuran id Metrixissä (discgolfmetrix.com/club/<id>), jäsenlistaa varten
     metrix_cookie: str = field(default="", repr=False)
     metrix_email: str = field(default="", repr=False)
     metrix_password: str = field(default="", repr=False)
@@ -123,6 +124,7 @@ class Config:
     instagram_token: str = ""            # sivun pääsytunnus (salaisuus, vain .env-tiedostoon)
     instagram_auto: bool = True          # aamun kelitervehdys julkaistaan Instagramiin automaattisesti
     instagram_tags: tuple[str, ...] = () # tarinoihin merkittävät tilit, esim. ("ahonkyladiscgolf",)
+    club_week_hour: int = 20             # viikon tulokset -tarina sunnuntaisin tähän aikaan, -1 = ei automaattista
     greeting_hour: int = 8               # kelitervehdyksen kellonaika, -1 = ei automaattista tervehdystä
 
     @classmethod
@@ -145,6 +147,7 @@ class Config:
             db_path=Path(os.environ.get("DB_PATH", "data/lakeusbot.sqlite3")),
             home_region=os.environ.get("HOME_REGION", "Etelä-Pohjanmaa").strip(),
             club_name=os.environ.get("CLUB_NAME", "Lakeus Disc Golf").strip(),
+            metrix_club_id=os.environ.get("METRIX_CLUB_ID", "").strip(),
             country=os.environ.get("COUNTRY", "FI").strip(),
             timezone=ZoneInfo(os.environ.get("TZ_NAME", "Europe/Helsinki")),
             scrape_interval_min=_int("SCRAPE_INTERVAL_MIN", 180),
@@ -181,6 +184,7 @@ class Config:
             instagram_auto=_bool("INSTAGRAM_AUTO_PUBLISH", True),
             instagram_tags=tuple(t.lstrip("@") for t in _list("INSTAGRAM_STORY_TAGS")),
             greeting_hour=_int("GREETING_HOUR", 8),
+            club_week_hour=_int("CLUB_WEEK_HOUR", 20),
         )
 
     @property

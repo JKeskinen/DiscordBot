@@ -45,7 +45,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti |
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
-| `/tarina kisat` · `/tarina tapahtuma` · `/tarina keli` | Instagram-tarina (kuva tai video): esikatselu, `julkaise:True` julkaisee Instagramiin |
+| `/tarina kisat` · `/tarina tapahtuma` · `/tarina keli` · `/tarina viikko` | Instagram-tarina (kuva tai video): esikatselu, `julkaise:True` julkaisee Instagramiin |
 | `/rata kiinni` · `/rata auki` · `/rata automaattinen` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon) |
 
 ### Pistekisa

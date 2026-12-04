@@ -31,6 +31,7 @@ from .dates import fmt_date
 from .models import Kind
 from .scoring import ClubResult
 from .services import metrix_lists, pdga_discs
+from .services.metrix_club import fetch_club_members
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
 from .services.metrix_results import fetch_results
@@ -72,11 +73,11 @@ class Jobs(commands.Cog):
         self._club_checked: set[str] = set()   # pelaajat, joiden seura on jo tarkistettu profiilista
 
     async def cog_load(self) -> None:
-        for loop in (self.refresh_competitions, self.refresh_details, self.refresh_results, self.refresh_discs, self.daily_digest):
+        for loop in (self.refresh_competitions, self.refresh_details, self.refresh_results, self.refresh_discs, self.daily_digest, self.refresh_club_members):
             loop.start()
 
     async def cog_unload(self) -> None:
-        for loop in (self.refresh_competitions, self.refresh_details, self.refresh_results, self.refresh_discs, self.daily_digest):
+        for loop in (self.refresh_competitions, self.refresh_details, self.refresh_results, self.refresh_discs, self.daily_digest, self.refresh_club_members):
             loop.cancel()
 
     # ------------------------------------------------------------------ #
@@ -293,6 +294,31 @@ class Jobs(commands.Cog):
             await self.update_discs()
         except Exception:
             log.exception("Kiekkolistan päivitys epäonnistui")
+
+    async def update_club_members(self) -> int:
+        """Lisää seuran Metrix-jäsenlistan pelaajat botin jäsenlistaan. Palauttaa uusien määrän.
+
+        Ketään ei poisteta: ylläpitäjän käsin lisäämät pelaajat säilyvät (/seura).
+        """
+        club_id = self.bot.config.metrix_club_id
+        if not club_id:
+            return 0
+        known = await self.db.club_member_ids()
+        members = await fetch_club_members(self.bot.http_client, club_id)
+        new = 0
+        for metrix_id, name in members:
+            if metrix_id not in known:
+                new += 1
+            await self.db.add_club_member(metrix_id, name, self.bot.now())
+        log.info("Seuran jäsenlista päivitetty: %d jäsentä, %d uutta", len(members), new)
+        return new
+
+    @tasks.loop(minutes=24 * 60)
+    async def refresh_club_members(self) -> None:
+        try:
+            await self.update_club_members()
+        except Exception:
+            log.exception("Seuran jäsenlistan päivitys epäonnistui")
 
     # ------------------------------------------------------------------ #
     # 5. Päivittäinen kooste (vanhan botin "digest")
