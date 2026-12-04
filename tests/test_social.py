@@ -231,3 +231,12 @@ def test_source_logos(tmp_path):
     base, _ = stories._greeting_layers(brand, g)
     row = base.crop((0, stories.FOOTER_Y - 8, stories.WIDTH, stories.FOOTER_Y + 30)).getchannel("A")
     assert row.getbbox() is not None                      # logo ja teksti näkyvät alareunassa
+
+
+def test_logo_plate():
+    dark = Image.new("RGBA", (400, 80), (0, 0, 0, 0))
+    dark.paste((50, 50, 150, 255), (20, 20, 380, 60))
+    plated = stories._logo_plate(dark)
+    assert plated.height == stories.SOURCE_LOGO_HEIGHT and plated.getpixel((3, plated.height // 2))[:3] == (255, 255, 255)
+    badge = Image.new("RGBA", (400, 80), (10, 20, 30, 255))
+    assert stories._logo_plate(badge).getpixel((3, 10))[:3] == (10, 20, 30)     # omalla pohjalla oleva sellaisenaan

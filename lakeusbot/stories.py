@@ -33,7 +33,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageStat
 
 if TYPE_CHECKING:
     from .db import CompRow
@@ -299,6 +299,29 @@ def _footer(d: ImageDraw.ImageDraw, text: str) -> None:
     _center(d, FOOTER_Y, text, _font(21), MUTED)
 
 
+def _logo_plate(logo: Image.Image) -> Image.Image:
+    """Logo lähderiviin sopivaan korkeuteen. Logoa ei muuteta.
+
+    Tumma logo läpinäkyvällä taustalla ei erotu tummasta kuvasta, joten se laitetaan
+    valkoiselle pyöristetylle pohjalle (samaan tapaan kuin frisbeegolfradat.fi:n nauha).
+    """
+    alpha = logo.getchannel("A")
+    opaque = alpha.point(lambda a: 255 if a > 128 else 0)
+    lum = ImageStat.Stat(logo.convert("L"), opaque).mean[0] if opaque.getbbox() else 255
+    transparent_bg = ImageStat.Stat(alpha).mean[0] < 170      # yli kolmannes läpinäkyvää = ei omaa pohjaa
+    if not (transparent_bg and lum < 120):
+        w = round(logo.width * SOURCE_LOGO_HEIGHT / logo.height)
+        return logo.resize((w, SOURCE_LOGO_HEIGHT), Image.Resampling.LANCZOS)
+    pad_y, pad_x = 8, 14
+    inner_h = SOURCE_LOGO_HEIGHT - 2 * pad_y
+    inner = logo.crop(alpha.getbbox()) if alpha.getbbox() else logo
+    inner = inner.resize((round(inner.width * inner_h / inner.height), inner_h), Image.Resampling.LANCZOS)
+    plate = Image.new("RGBA", (inner.width + 2 * pad_x, SOURCE_LOGO_HEIGHT), (0, 0, 0, 0))
+    ImageDraw.Draw(plate).rounded_rectangle([0, 0, plate.width - 1, plate.height - 1], 9, fill=(255, 255, 255, 255))
+    plate.alpha_composite(inner, (pad_x, pad_y))
+    return plate
+
+
 def _source_row(img: Image.Image, sources: tuple[tuple[str, str], ...], logos: dict[str, str]) -> None:
     """Lähteet yhdeksi riviksi alareunaan: logo sellaisenaan (vain koko muuttuu), muuten pieni teksti."""
     parts: list[Image.Image] = []
@@ -306,9 +329,7 @@ def _source_row(img: Image.Image, sources: tuple[tuple[str, str], ...], logos: d
         im = None
         if key in logos:
             try:
-                im = Image.open(logos[key]).convert("RGBA")
-                w = round(im.width * SOURCE_LOGO_HEIGHT / im.height)
-                im = im.resize((w, SOURCE_LOGO_HEIGHT), Image.Resampling.LANCZOS)
+                im = _logo_plate(Image.open(logos[key]).convert("RGBA"))
             except OSError:
                 im = None
         if im is None:
