@@ -1,0 +1,131 @@
+"""Sääennuste Ilmatieteen laitoksen avoimesta datasta (opendata.fmi.fi).
+
+Rajapinta on maksuton eikä vaadi tunnuksia. Käytetään "simple"-muotoista
+WFS-kyselyä, joka palauttaa jokaisen (aika, suure, arvo) -rivin omana
+elementtinään:
+
+    <BsWfs:BsWfsElement>
+      <BsWfs:Time>2026-12-04T12:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>Temperature</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>3.4</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+
+Botti käyttää ennustetta vain "rata on kiinni, mutta sää on komia" -tarinaan.
+Tietolähde mainitaan tarinassa (Ilmatieteen laitos, CC BY 4.0).
+"""
+from __future__ import annotations
+
+import math
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from datetime import datetime
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
+
+from .http import HttpClient
+
+FMI_URL = "https://opendata.fmi.fi/wfs"
+STORED_QUERY = "fmi::forecast::edited::weather::scandinavia::point::simple"
+PARAMETERS = "Temperature,WindSpeedMS,Precipitation1h,WeatherSymbol3"
+
+# WeatherSymbol3: Ilmatieteen laitoksen sääsymbolit (1 selkeää … 92 sumua)
+SYMBOLS = {
+    1: "selkeää", 2: "puolipilvistä", 3: "pilvistä",
+    21: "heikkoja sadekuuroja", 22: "sadekuuroja", 23: "voimakkaita sadekuuroja",
+    31: "heikkoa vesisadetta", 32: "vesisadetta", 33: "voimakasta vesisadetta",
+    41: "heikkoja lumikuuroja", 42: "lumikuuroja", 43: "voimakkaita lumikuuroja",
+    51: "heikkoa lumisadetta", 52: "lumisadetta", 53: "voimakasta lumisadetta",
+    61: "ukkoskuuroja", 62: "voimakkaita ukkoskuuroja", 63: "ukkosta", 64: "voimakasta ukkosta",
+    71: "heikkoja räntäkuuroja", 72: "räntäkuuroja", 73: "voimakkaita räntäkuuroja",
+    81: "heikkoa räntäsadetta", 82: "räntäsadetta", 83: "voimakasta räntäsadetta",
+    91: "utua", 92: "sumua",
+}
+DRY_SYMBOLS = {1, 2, 3, 91, 92}
+
+
+@dataclass
+class Forecast:
+    place: str
+    temperature: float | None = None   # päivän ylin lämpötila °C (klo 9–18)
+    wind: float | None = None          # suurin keskituuli m/s
+    precipitation: float = 0.0         # sademäärä yhteensä mm
+    symbol: int | None = None          # päivän "pahin" sääsymboli
+
+    @property
+    def description(self) -> str:
+        return SYMBOLS.get(self.symbol or 0, "")
+
+    @property
+    def is_dry(self) -> bool:
+        if self.symbol is not None:
+            return self.symbol in DRY_SYMBOLS
+        return self.precipitation < 0.3
+
+    def is_nice(self, min_temp: float) -> bool:
+        """"Komia sää": poutaa, lämpötila vähintään min_temp ja tuuli alle 10 m/s."""
+        return (
+            self.is_dry
+            and self.temperature is not None and self.temperature >= min_temp
+            and (self.wind is None or self.wind < 10)
+        )
+
+    @property
+    def summary(self) -> str:
+        parts = []
+        if self.temperature is not None:
+            parts.append(f"{self.temperature:+.0f} °C")
+        if self.description:
+            parts.append(self.description)
+        if self.wind is not None:
+            parts.append(f"tuulta {self.wind:.0f} m/s")
+        return ", ".join(parts)
+
+
+def forecast_url(place: str) -> str:
+    return FMI_URL + "?" + urlencode({
+        "service": "WFS", "version": "2.0.0", "request": "getFeature",
+        "storedquery_id": STORED_QUERY, "place": place, "parameters": PARAMETERS, "timestep": "60",
+    })
+
+
+def _local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def parse_forecast(xml_text: str, place: str, day: datetime, tz: ZoneInfo) -> Forecast:
+    """Poimii päivän `day` päivänvalotuntien (9–18) ennusteen."""
+    root = ET.fromstring(xml_text)
+    values: dict[str, list[float]] = {}
+    for el in root.iter():
+        if _local_name(el.tag) != "BsWfsElement":
+            continue
+        fields = {_local_name(c.tag): (c.text or "").strip() for c in el}
+        try:
+            when = datetime.fromisoformat(fields["Time"].replace("Z", "+00:00")).astimezone(tz)
+            value = float(fields["ParameterValue"])
+        except (KeyError, ValueError):
+            continue
+        if when.date() != day.date() or not 9 <= when.hour <= 18 or math.isnan(value):
+            continue
+        values.setdefault(fields.get("ParameterName", ""), []).append(value)
+
+    fc = Forecast(place=place)
+    if temps := values.get("Temperature"):
+        fc.temperature = max(temps)
+    if winds := values.get("WindSpeedMS"):
+        fc.wind = max(winds)
+    fc.precipitation = sum(values.get("Precipitation1h", []))
+    if symbols := values.get("WeatherSymbol3"):
+        # Sadesymbolit ovat suurempia lukuja kuin poutasymbolit, joten max = päivän huonoin sää
+        # (paitsi utu/sumu 91–92, jotka ohitetaan, jos muuta on tarjolla).
+        ints = [int(s) for s in symbols]
+        wet = [s for s in ints if s not in DRY_SYMBOLS]
+        clear = [s for s in ints if s < 90]
+        fc.symbol = max(wet or clear or ints)
+    return fc
+
+
+async def fetch_forecast(http: HttpClient, place: str, day: datetime, tz: ZoneInfo) -> Forecast:
+    """Hakee päivän ennusteen. Virhetilanteessa nostaa FetchError/ValueError (ET.ParseError)."""
+    text = await http.get_text(forecast_url(place))
+    return parse_forecast(text, place, day, tz)

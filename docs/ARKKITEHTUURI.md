@@ -33,8 +33,11 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/db.py` | Tietokannan rakenne (`SCHEMA`) ja kaikki SQL-kyselyt |
 | `lakeusbot/formatting.py` | Kaikki Discord-upotukset ja listarivit |
 | `lakeusbot/jobs.py` | Taustatehtävät (`tasks.loop`) ja automaattiset ilmoitukset |
+| `lakeusbot/scoring.py` | Seuran pistekisan säännöt (`points_for`), pistetaulukko ja jaksot (viikko, kuukausi, kausi) |
+| `lakeusbot/stories.py` | Instagram-tarinat (1080×1920): tulevat kisat, tapahtumat ja animoitu kelitervehdys (MP4) |
 | `lakeusbot/cogs/competitions.py` | `/kisat`, `/tanaan`, `/viikkarit`, `/haku`, `/luokka`, `/ilmot`, `/paikat` |
-| `lakeusbot/cogs/results.py` | `/tulokset`, `/seura` |
+| `lakeusbot/cogs/results.py` | `/tulokset`, `/seura` (myös pistekisa) |
+| `lakeusbot/cogs/social.py` | `/tarina`, `/rata` ja aamun kelitervehdys |
 | `lakeusbot/cogs/players.py` | `/pdga`, `/metrix` |
 | `lakeusbot/cogs/discs.py` | `/kiekko`, `/lentonumerot` |
 | `lakeusbot/cogs/admin.py` | `/ohje`, `/tila`, `/paivita`, `/asetukset` |
@@ -47,6 +50,8 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/services/metrix_login.py` | Kirjautuminen Metrixiin pelaajasivuja varten |
 | `lakeusbot/services/pdga_api.py` | PDGA:n virallinen API (pelaajan rating), istunto ja välimuisti |
 | `lakeusbot/services/pdga_discs.py` | PDGA:n hyväksyttyjen kiekkojen CSV ja kiekon kuva |
+| `lakeusbot/services/weather.py` | Sääennuste Ilmatieteen laitoksen avoimesta datasta |
+| `lakeusbot/services/fgr.py` | frisbeegolfradat.fi:n rajapinta: radan tila (sulkutiedotteet, talvi) ja lähiradat |
 | `scripts/migrate_old_db.py` | Vanhan botin linkitysten ja lentonumeroiden siirto |
 | `tests/` | Testit; `tests/samples/` sisältää lyhennetyt esimerkkisivut |
 
@@ -70,6 +75,19 @@ lopun, maksimipelaajamäärän, ilmoittautuneet ja luokat rating-rajoineen. Sivu
 **Tulokset** (`metrix_results.py`): `api.php?content=result&id=<kisa>` palauttaa JSONin.
 Kun kisa on pelattu 2 tuntia – 3 päivää sitten, tulokset haetaan tunnin välein, kunnes ne löytyvät.
 
+**Seuran tulokset** (`jobs._record_club_results`): kun kisan tulokset haetaan, jokaisen
+seuran jäsenen tulos tallennetaan `club_results`-tauluun. Siitä lasketaan pistekisa
+(`scoring.py`), ja palkintosijoista lähetetään onnittelu tuloskanavalle. PDGA-kisojen
+tulokset haetaan koko Suomesta, viikkarit lähimaakunnista.
+
+**Sää** (`weather.py`): Ilmatieteen laitoksen WFS-rajapinta, ei tunnuksia. Päivän ennuste
+klo 9–18: ylin lämpötila, suurin tuuli ja huonoin sääsymboli.
+
+**Radan tila ja lähiradat** (`fgr.py`): frisbeegolfradat.fi:n avoin rajapinta (api/v1).
+Rata on kiinni, jos sillä on voimassa oleva sulkutiedote, tai jos on talvi eikä rata ole
+talvella pelattavissa. Ylläpitäjän `/rata kiinni|auki` ohittaa tämän. Lähde mainitaan
+tarinoissa ("lähde: frisbeegolfradat.fi"), kuten käyttöehdot vaativat.
+
 **Kiekot** (`pdga_discs.py`): PDGA:n hyväksyttyjen kiekkojen lista CSV-tiedostona
 kerran vuorokaudessa. Kiekon kuva haetaan kiekon sivulta vasta `/kiekko`-komennolla.
 
@@ -85,6 +103,7 @@ Rakenne on `db.py`:n alussa (`SCHEMA`). Taulut luodaan automaattisesti käynnist
 | `results` | Kisan tulokset JSON-muodossa |
 | `players` | Discord-käyttäjän PDGA- ja Metrix-numerot |
 | `club_members`, `club_podiums` | Seuran pelaajat ja heidän palkintosijansa |
+| `club_results` | Seuran jäsenten kaikki kisatulokset (pistekisa) |
 | `discs`, `discs_fts` | PDGA-kiekot ja hakuindeksi |
 | `flight_numbers` | Itse tallennetut lentonumerot |
 | `settings` | Discordissa muutetut asetukset (esim. `channel.pdga`) |

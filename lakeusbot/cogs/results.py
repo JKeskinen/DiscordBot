@@ -20,6 +20,7 @@ from discord.ext import commands
 
 from .. import formatting as fmt
 from ..config import REGION_LABELS, REGIONS
+from ..scoring import PERIODS, period_start, standings
 from ..services.http import FetchError
 from ..services.metrix_results import fetch_results
 from .ui import REGION_CHOICES, send_pages
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from ..bot import LakeusBot
 
 _METRIX_ID_RE = re.compile(r"(\d{4,})")
+PERIOD_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in PERIODS.items()]
 
 
 def metrix_id_from(text: str) -> str | None:
@@ -138,6 +140,24 @@ class Results(commands.Cog):
             empty="Ei vielä kirjattuja palkintosijoja. Lisää seuran pelaajia komennolla /seura lisaa.",
             per_page=15,
         )
+        await send_pages(interaction, pages)
+
+    @seura.command(name="pisteet", description="Seuran sisäinen pistekisa kisamenestyksistä")
+    @app_commands.describe(jakso="Viikko, kuukausi tai koko kausi (oletus: kausi)")
+    @app_commands.choices(jakso=PERIOD_CHOICES)
+    async def seura_pisteet(self, interaction: discord.Interaction, jakso: app_commands.Choice[str] | None = None) -> None:
+        period = jakso.value if jakso else "kausi"
+        since, label = period_start(period, self.bot.now())
+        table = standings(await self.db.club_results_between(since, None))
+        pages = fmt.paginate(
+            f"{self.bot.config.club_name}: pistekisa, {label}",
+            fmt.standings_lines(table),
+            fmt.RESULTS,
+            empty="Ei vielä pisteitä tällä jaksolla. Pisteet kertyvät seuran jäsenten kisatuloksista.",
+            per_page=15,
+        )
+        for page in pages:
+            page.set_footer(text="Osallistuminen 1 p · voitto +5 · 2. +3 · 3. +2 · PDGA-kisat ×2")
         await send_pages(interaction, pages)
 
     @seura.command(name="jasenet", description="Seuran pelaajat, joiden tuloksia seurataan")

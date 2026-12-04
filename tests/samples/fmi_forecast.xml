@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<wfs:FeatureCollection timeStamp="2026-12-04T05:00:00Z" numberMatched="20" numberReturned="20"
+  xmlns:wfs="http://www.opengis.net/wfs/2.0" xmlns:gml="http://www.opengis.net/gml/3.2"
+  xmlns:BsWfs="http://xml.fmi.fi/schema/wfs/2.0">
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.7.Temperature">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T05:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>Temperature</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>1.0</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.7.WindSpeedMS">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T05:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>WindSpeedMS</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>3.0</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.7.Precipitation1h">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T05:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>Precipitation1h</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>0.0</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.7.WeatherSymbol3">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T05:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>WeatherSymbol3</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>2</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.10.Temperature">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T08:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>Temperature</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>4.5</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.10.WindSpeedMS">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T08:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>WindSpeedMS</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>4.0</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.10.Precipitation1h">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T08:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>Precipitation1h</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>0.0</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.10.WeatherSymbol3">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T08:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>WeatherSymbol3</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>1</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.13.Temperature">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T11:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>Temperature</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>7.2</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.13.WindSpeedMS">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T11:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>WindSpeedMS</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>5.5</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.13.Precipitation1h">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T11:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>Precipitation1h</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>0.0</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.13.WeatherSymbol3">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T11:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>WeatherSymbol3</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>2</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.16.Temperature">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T14:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>Temperature</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>6.0</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.16.WindSpeedMS">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T14:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>WindSpeedMS</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>6.1</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.16.Precipitation1h">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T14:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>Precipitation1h</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>0.0</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.16.WeatherSymbol3">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T14:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>WeatherSymbol3</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>3</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.21.Temperature">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T19:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>Temperature</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>2.0</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.21.WindSpeedMS">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T19:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>WindSpeedMS</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>3.0</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.21.Precipitation1h">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T19:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>Precipitation1h</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>0.4</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+  <wfs:member>
+    <BsWfs:BsWfsElement gml:id="BsWfsElement.21.WeatherSymbol3">
+      <BsWfs:Location><gml:Point srsDimension="2" srsName="http://www.opengis.net/def/crs/EPSG/0/4258"><gml:pos>62.79 22.84 </gml:pos></gml:Point></BsWfs:Location>
+      <BsWfs:Time>2026-12-04T19:00:00Z</BsWfs:Time>
+      <BsWfs:ParameterName>WeatherSymbol3</BsWfs:ParameterName>
+      <BsWfs:ParameterValue>31</BsWfs:ParameterValue>
+    </BsWfs:BsWfsElement>
+  </wfs:member>
+</wfs:FeatureCollection>

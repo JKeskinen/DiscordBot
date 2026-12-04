@@ -46,6 +46,14 @@ def _int(name: str, default: int | None = None) -> int | None:
     return int(raw) if raw else default
 
 
+def _list(name: str, default: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """Pilkuilla eroteltu lista. Tyhjä tai puuttuva -> oletus."""
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return tuple(p.strip() for p in raw.split(",") if p.strip())
+
+
 def _bool(name: str, default: bool = False) -> bool:
     raw = os.environ.get(name, "").strip().lower()
     if not raw:
@@ -66,6 +74,7 @@ class Channels:
     results: int | None = None     # viikkareiden tulokset ja seuramenestykset
     spots: int | None = None       # "paikat vähissä" -hälytykset
     discs: int | None = None       # uudet PDGA-hyväksytyt kiekot
+    social: int | None = None      # Instagram-tarinat (kelitervehdykset ym.) tarkistettaviksi
 
 
 @dataclass(frozen=True)
@@ -95,6 +104,18 @@ class Config:
     metrix_password: str = field(default="", repr=False)
     pdga_api_user: str = field(default="", repr=False)
     pdga_api_password: str = field(default="", repr=False)
+    # Somejulkaisut (Instagram-tarinat)
+    club_color: str = "#ffcd00"          # seuran pääväri kuviin
+    club_logo: str = ""                  # polku seuran logoon (PNG), tyhjä = ei logoa
+    club_photos: str = ""                # taustakuvat radalta: kansio tai pilkuilla eroteltu lista
+    story_template: str = ""             # oma tarinapohja (PNG 1080×1920, logo mukana)
+    home_course: str = "Ahonkylä Disc Golf"  # kotirata, kuten Metrixissä (osa nimestä riittää)
+    weather_place: str = "Seinäjoki"     # paikkakunta sääennusteelle (Ilmatieteen laitos)
+    home_course_slug: str = "ahonkyla-discgolf"   # kotirata frisbeegolfradat.fi:ssä (radan tila)
+    nearby_cities: tuple[str, ...] = ("ilmajoki", "seinajoki")  # kunnat, joiden radat ovat lähiratoja
+    nearby_courses: tuple[str, ...] = () # lähiradat käsin (ohittaa haun frisbeegolfradat.fi:stä)
+    nice_weather_min_temp: float = 5.0   # "komia sää": poutaa ja vähintään tämä lämpötila
+    greeting_hour: int = 8               # kelitervehdyksen kellonaika, -1 = ei automaattista tervehdystä
 
     @classmethod
     def load(cls, env_file: str | os.PathLike | None = None, require_token: bool = True) -> "Config":
@@ -111,6 +132,7 @@ class Config:
                 results=_int("CHANNEL_RESULTS"),
                 spots=_int("CHANNEL_SPOTS"),
                 discs=_int("CHANNEL_DISCS"),
+                social=_int("CHANNEL_SOCIAL"),
             ),
             db_path=Path(os.environ.get("DB_PATH", "data/lakeusbot.sqlite3")),
             home_region=os.environ.get("HOME_REGION", "Etelä-Pohjanmaa").strip(),
@@ -132,6 +154,17 @@ class Config:
             metrix_password=os.environ.get("METRIX_PASSWORD", ""),
             pdga_api_user=os.environ.get("PDGA_API_USER", "").strip(),
             pdga_api_password=os.environ.get("PDGA_API_PASSWORD", ""),
+            club_color=os.environ.get("CLUB_COLOR", "#ffcd00").strip(),
+            club_logo=os.environ.get("CLUB_LOGO", "").strip(),
+            club_photos=os.environ.get("CLUB_PHOTOS", "").strip(),
+            story_template=os.environ.get("STORY_TEMPLATE", "").strip(),
+            home_course=os.environ.get("HOME_COURSE", "Ahonkylä Disc Golf").strip(),
+            weather_place=os.environ.get("WEATHER_PLACE", "Seinäjoki").strip(),
+            home_course_slug=os.environ.get("HOME_COURSE_SLUG", "ahonkyla-discgolf").strip(),
+            nearby_cities=_list("NEARBY_CITIES", ("ilmajoki", "seinajoki")),
+            nearby_courses=_list("NEARBY_COURSES"),
+            nice_weather_min_temp=float(os.environ.get("NICE_WEATHER_MIN_TEMP", "5") or 5),
+            greeting_hour=_int("GREETING_HOUR", 8),
         )
 
     @property

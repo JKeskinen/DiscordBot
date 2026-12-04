@@ -8,6 +8,8 @@ kertoo Discordissa:
 - viikkareiden palkintosijat ja seuran pelaajien menestyksen
 - pelaajien PDGA- ja Metrix-tiedot
 - PDGA:n hyväksymien kiekkojen tiedot ja uudet kiekot
+- seuran sisäisen pistekisan ja onnittelut palkintosijoista (vain Discordissa)
+- Instagram-tarinat tulevista kisoista, tapahtumista ja kelistä
 
 Kaikki tiedot haetaan taustalla SQLite-tietokantaan, joten komennot vastaavat
 heti eivätkä odota Metrixiä.
@@ -28,6 +30,8 @@ komennot ja niiden valinnat.
 | `/paikat` | Kisat, joissa paikkoja on vähän jäljellä |
 | `/tulokset` | Viikkareiden palkintosijat tältä viikolta tai yhden kisan tulokset |
 | `/seura tilasto` · `/seura jasenet` | Seuran pelaajien palkintosijat ja seuratut pelaajat |
+| `/seura pisteet` | Seuran pistekisa: viikko, kuukausi tai kausi |
+| `/rata tila` | Onko kotirata auki |
 | `/pdga profiili` · `/pdga linkita` · `/pdga poista` | PDGA-profiili ja oman numeron tallennus |
 | `/metrix profiili` · `/metrix linkita` · `/metrix poista` | Metrix-rating ja oman numeron tallennus |
 | `/kiekko` | PDGA-hyväksytyn kiekon tiedot, kuva ja lentonumerot |
@@ -41,6 +45,36 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti |
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
+| `/tarina kisat` · `/tarina tapahtuma` · `/tarina keli` | Instagram-tarina (kuva tai video) ja valmis saateteksti |
+| `/rata kiinni` · `/rata auki` · `/rata automaattinen` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon) |
+
+### Pistekisa
+
+Jokaisesta seuran jäsenen kisasta saa pisteitä: osallistuminen 1 p, voitto +5, toinen sija +3
+ja kolmas sija +2. PDGA-kisoissa pisteet tuplataan. Säännöt ovat tiedostossa `lakeusbot/scoring.py`.
+
+### Instagram-tarinat
+
+`/tarina` tekee 1080×1920-kokoisen tarinan seuran logolla ja väreillä, ja lähettää sen Discordiin
+saatetekstin kanssa. Botti ei julkaise Instagramiin itse; kuvan tai videon voi tallentaa ja julkaista.
+
+- **kisat** – tulevat kisat kotiradalla (`HOME_COURSE`)
+- **keli** – animoitu video: "Nyt on oikein hyvä keli tulla heittämään!", tai jos rata on kiinni,
+  "… on tänään kiinni, mutta sää on komia!" ja lähiradat. Sää tulee Ilmatieteen laitokselta,
+  radan tila ja lähiradat frisbeegolfradat.fi:stä.
+- **tapahtuma** – seuran oma tapahtuma (talkoot, kisailta): otsikko, aika, paikka ja kuvaus
+
+Tarinoissa ei näytetä pelaajien nimiä, tuloksia eikä pistekisaa: ne pysyvät Discordissa.
+
+Seuran logo: kopioi PNG-tiedosto (läpinäkyvä tausta, vaalea teksti) esimerkiksi polkuun
+`data/logo.png` ja aseta `.env`-tiedostoon `CLUB_LOGO=data/logo.png`. Taustakuvat radalta
+(seuran omat kuvat, mieluiten pystykuvia) kansioon `data/kuvat` ja `CLUB_PHOTOS=data/kuvat`;
+kuva vaihtuu päivittäin, ja videossa taustakuva zoomautuu hitaasti.
+
+Oman ulkoasun voi suunnitella itse (esim. Canva tai Figma): tee 1080×1920 PNG-pohja, jossa on
+tausta, logo ja koristeet, ja jätä tekstille tilaa 520 px kohdalta alaspäin. Aseta
+`STORY_TEMPLATE=data/pohja.png`, jolloin botti kirjoittaa vain tekstit pohjan päälle. Aseta myös somekanava
+komennolla `/asetukset kanava` → *Somejulkaisut*.
 
 ## Automaattiset ilmoitukset
 
@@ -54,6 +88,8 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | Uudet PDGA-hyväksytyt kiekot | Uudet kiekot | kerran vuorokaudessa |
 | Aamukooste: PDGA-kisat 30 pv eteenpäin | PDGA-kisat | joka aamu klo 7 (`DAILY_DIGEST_HOUR`) |
 | Aamukooste: oman maakunnan viikkarit viikon loppuun | Viikko- ja parikisat | samoin |
+| Onnittelut seuran pelaajien palkintosijoista | Tulokset ja seuramenestys | tulosten haun jälkeen |
+| Kelitervehdys (video ja saateteksti) | Somejulkaisut | aamulla klo 8 hyvän kelin päivinä (`GREETING_HOUR`) |
 
 Ensimmäisellä käynnistyksellä botti tallentaa kaikki löydetyt kisat ja kiekot
 hiljaa, ettei kanavalle tule satoja ilmoituksia kerralla.
@@ -144,6 +180,10 @@ Lokit ovat kansiossa `data/logs/`.
   eikä seuran pelaajia tunnisteta automaattisesti (jäsenet voi lisätä käsin komennolla `/seura lisaa`).
 - **Tjing-kisojen** paikkatilannetta ei haeta. Kisan tiedoissa näytetään linkki Tjingiin.
 - **Tasoitustulokset (HC)** näytetään, kun Metrix julkaisee ne tulosrajapinnassa.
+- **Videot** tehdään ffmpegillä, joka asentuu Python-paketin `imageio-ffmpeg` mukana.
+  Jos se puuttuu, tervehdys tehdään GIF-animaationa.
+- **UDisc** ei salli sivujensa automaattista lukemista, joten radan tila tulee frisbeegolfradat.fi:stä
+  tai ylläpitäjän komennosta `/rata kiinni`.
 - **Lentonumerot** eivät tule PDGA:lta, vaan ne tallennetaan itse (`/lentonumerot`).
 
 ## Lisää tietoa

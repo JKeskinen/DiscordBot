@@ -38,6 +38,8 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/tulokset", "viikkareiden palkintosijat tai yhden kisan tulokset"),
         ("/seura tilasto", "seuran pelaajien palkintosijat"),
         ("/seura jasenet", "seuratut seuran pelaajat"),
+        ("/seura pisteet", "seuran sisäinen pistekisa (viikko, kuukausi tai kausi)"),
+        ("/rata tila", "onko kotirata auki"),
     ]),
     ("👤 Pelaajat", [
         ("/pdga profiili", "PDGA-profiili; /pdga linkita tallentaa oman numerosi"),
@@ -52,6 +54,8 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/asetukset kanava", "valitse ilmoituskanavat (ylläpitäjä)"),
         ("/seura lisaa · /seura poista", "hallitse seuran pelaajia (ylläpitäjä)"),
         ("/lentonumerot", "tallenna kiekon lentonumerot (ylläpitäjä)"),
+        ("/tarina kisat · tapahtuma · keli", "Instagram-tarinat: kuva tai video ja saateteksti (ylläpitäjä)"),
+        ("/rata kiinni · auki · automaattinen", "kotiradan tila tervehdyksiin (ylläpitäjä)"),
     ]),
 ]
 

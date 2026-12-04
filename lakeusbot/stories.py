@@ -1,0 +1,516 @@
+"""Instagram-tarinat: kuvat ja animoitu video seuran somea varten.
+
+Tarinan koko on 1080×1920 (9:16). Instagram peittää ylimmät ja alimmat noin
+250 pikseliä omilla painikkeillaan, joten sisältö pidetään niiden välissä
+(`SAFE_TOP`, `SAFE_BOTTOM`).
+
+Tarinat:
+    upcoming_story()    tulevat kisat kotiradalla                        (/tarina kisat)
+    event_story()       seuran oma tapahtuma (talkoot, kisailta tms.)    (/tarina tapahtuma)
+    greeting_video()    kelitervehdys: rata auki tai kiinni, sää       (/tarina keli)
+
+Jokainen palauttaa `Story`-olion: tiedoston tavut, tiedostonimen ja valmiin
+saatetekstin, jonka voi kopioida Instagramiin. Tarinoissa ei näytetä pelaajien
+nimiä, tuloksia eikä seuran pistekisaa; ne pysyvät Discordissa.
+
+Ulkoasua muutetaan tämän tiedoston vakioista. Seuran pääväri, logo ja taustakuvat
+radalta tulevat `.env`-tiedostosta (CLUB_COLOR, CLUB_LOGO, CLUB_PHOTOS). Taustakuva
+tummennetaan, koska logon ja tekstien väri on valkoinen. Kuvia vaihdetaan päivittäin.
+
+Video tehdään ffmpeg-ohjelmalla (Python-paketti imageio-ffmpeg tuo sen mukanaan).
+Jos ffmpeg puuttuu, video tallennetaan animoituna GIF-kuvana.
+"""
+from __future__ import annotations
+
+import io
+import re
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from PIL import Image, ImageDraw, ImageFont
+
+if TYPE_CHECKING:
+    from .db import CompRow
+    from .services.weather import Forecast
+
+RGB = tuple[int, int, int]
+
+WIDTH, HEIGHT = 1080, 1920
+MARGIN = 90
+SAFE_TOP, SAFE_BOTTOM = 230, HEIGHT - 260
+BACKGROUND_TOP: RGB = (14, 14, 16)
+BACKGROUND_BOTTOM: RGB = (34, 34, 38)
+TEXT: RGB = (250, 250, 246)
+MUTED: RGB = (165, 165, 170)
+CARD: RGB = (44, 44, 50)
+MAX_UPCOMING = 4
+VIDEO_SECONDS, VIDEO_FPS = 6, 25
+TEMPLATE_TEXT_TOP = 520         # omassa pohjakuvassa tekstit alkavat tästä (logolle jää tilaa ylös)
+ZOOM = 0.08                     # taustakuvan hidas zoomaus videon aikana (8 %)
+WEEKDAYS = ["ma", "ti", "ke", "to", "pe", "la", "su"]
+
+# Fontit haetaan järjestyksessä; ensimmäinen löytyvä käytetään.
+FONT_CANDIDATES = {
+    True: ["DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "arialbd.ttf", "C:/Windows/Fonts/arialbd.ttf"],
+    False: ["DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "arial.ttf", "C:/Windows/Fonts/arial.ttf"],
+}
+
+
+@dataclass
+class Story:
+    data: bytes       # PNG, MP4 tai GIF
+    filename: str     # esim. "tulevat-kisat.png"
+    caption: str      # saateteksti Instagramiin
+
+
+@dataclass
+class Brand:
+    """Seuran ilme: nimi, pääväri ja logo."""
+
+    club_name: str
+    accent: RGB = (255, 205, 0)
+    logo_path: str = ""
+    photos: tuple[str, ...] = ()     # taustakuvat radalta (tiedostot); tyhjä = tumma pohja
+    template: str = ""               # oma pohjakuva 1080×1920 (logo mukana), käytetään sellaisenaan
+
+    @classmethod
+    def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "", template: str = "") -> "Brand":
+        template = template if template and Path(template).is_file() else ""
+        return cls(club_name, parse_color(color), logo_path, find_photos(photos), template)
+
+    @property
+    def hashtag(self) -> str:
+        return "#" + re.sub(r"[^0-9a-zA-ZäöåÄÖÅ]", "", self.club_name).lower()
+
+
+# ------------------------------------------------------------------ #
+# Apufunktiot
+# ------------------------------------------------------------------ #
+@lru_cache(maxsize=64)
+def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    for name in FONT_CANDIDATES[bold]:
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size=size)
+
+
+def parse_color(text: str, default: RGB = (255, 205, 0)) -> RGB:
+    """'#ffcd00' -> (255, 205, 0). Virheellinen arvo -> oletusväri."""
+    m = re.fullmatch(r"#?([0-9a-fA-F]{6})", (text or "").strip())
+    if not m:
+        return default
+    h = m.group(1)
+    return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def _fit(draw: ImageDraw.ImageDraw, text: str, font, max_width: float) -> str:
+    """Lyhentää tekstin "…":llä, jos se ei mahdu riville."""
+    if draw.textlength(text, font=font) <= max_width:
+        return text
+    while text and draw.textlength(text + "…", font=font) > max_width:
+        text = text[:-1]
+    return text + "…"
+
+
+def _wrap(draw: ImageDraw.ImageDraw, text: str, font, max_width: float, max_lines: int = 3) -> list[str]:
+    """Rivittää tekstin sanojen kohdalta."""
+    lines: list[str] = []
+    for word in text.split():
+        if lines and draw.textlength(lines[-1] + " " + word, font=font) <= max_width:
+            lines[-1] += " " + word
+        else:
+            lines.append(word)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        lines[-1] = _fit(draw, lines[-1] + " …", font, max_width)
+    return [_fit(draw, line, font, max_width) for line in lines]
+
+
+SHADOW = (0, 0, 0)
+
+
+def _text(draw: ImageDraw.ImageDraw, xy: tuple[float, float], text: str, font=None, fill=None) -> None:
+    """Teksti varjolla, jotta se erottuu myös vaaleasta taustakuvasta."""
+    x, y = xy
+    off = max(2, getattr(font, "size", 40) // 20)
+    draw.text((x + off, y + off), text, font=font, fill=SHADOW)
+    draw.text((x, y), text, font=font, fill=fill)
+
+
+def _center(draw: ImageDraw.ImageDraw, y: float, text: str, font, fill) -> None:
+    _text(draw, ((WIDTH - draw.textlength(text, font=font)) / 2, y), text, font=font, fill=fill)
+
+
+PHOTO_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def find_photos(spec: str) -> tuple[str, ...]:
+    """CLUB_PHOTOS-asetus -> kuvatiedostot. Arvo voi olla kansio tai pilkuilla eroteltu lista tiedostoja."""
+    out: list[str] = []
+    for part in (p.strip() for p in (spec or "").split(",") if p.strip()):
+        path = Path(part)
+        if path.is_dir():
+            out += sorted(str(f) for f in path.iterdir() if f.suffix.lower() in PHOTO_SUFFIXES)
+        elif path.is_file():
+            out.append(str(path))
+    return tuple(out)
+
+
+@lru_cache(maxsize=8)
+def _photo_background(path: str) -> Image.Image:
+    """Kuva rajattuna tarinan kokoon ja tummennettuna, jotta teksti erottuu."""
+    from PIL import ImageOps
+
+    photo = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    photo = ImageOps.fit(photo, (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS, centering=(0.5, 0.45))
+    # Tummennus: ylä- ja alareuna tummempia (logo, alateksti), keskikohta hieman vaaleampi.
+    shade = Image.new("L", (1, HEIGHT))
+    for y in range(HEIGHT):
+        t = y / HEIGHT
+        edge = max(0.0, 1 - min(t, 1 - t) * 4)            # 1 reunoilla, 0 neljänneksen päässä
+        shade.putpixel((0, y), int(255 * (0.62 + 0.25 * edge)))
+    shade = shade.resize((WIDTH, HEIGHT))
+    dark = Image.new("RGB", (WIDTH, HEIGHT), BACKGROUND_TOP)
+    return Image.composite(dark, photo, shade)
+
+
+@lru_cache(maxsize=2)
+def _template(path: str) -> Image.Image:
+    from PIL import ImageOps
+
+    return ImageOps.fit(Image.open(path).convert("RGB"), (WIDTH, HEIGHT), method=Image.Resampling.LANCZOS)
+
+
+def _pick_photo(brand: Brand) -> str | None:
+    """Päivän kuva: sama kuva koko päivän, seuraavana päivänä seuraava."""
+    if not brand.photos:
+        return None
+    import time
+
+    return brand.photos[int(time.time() // 86400) % len(brand.photos)]
+
+
+@lru_cache(maxsize=4)
+def _logo(path: str, max_width: int) -> Image.Image | None:
+    if not path or not Path(path).is_file():
+        return None
+    logo = Image.open(path).convert("RGBA")
+    logo.thumbnail((max_width, max_width))
+    return logo
+
+
+def _background(brand: Brand) -> Image.Image:
+    """Oma pohjakuva, päivän taustakuva radalta tummennettuna, tai tumma liukuväri."""
+    if brand.template:
+        return _template(brand.template).copy()
+    photo = _pick_photo(brand)
+    if photo:
+        return _photo_background(photo).copy()
+    img = Image.new("RGB", (WIDTH, HEIGHT))
+    d = ImageDraw.Draw(img)
+    for y in range(HEIGHT):
+        t = y / HEIGHT
+        d.line([(0, y), (WIDTH, y)], fill=tuple(int(a + (b - a) * t) for a, b in zip(BACKGROUND_TOP, BACKGROUND_BOTTOM)))
+    return img
+
+
+def _decorate(img: Image.Image, brand: Brand) -> Image.Image:
+    """Piirtää ylös logon (tai seuran nimen). Oma pohjakuva (STORY_TEMPLATE) sisältää jo logon."""
+    if brand.template:
+        return img
+    d = ImageDraw.Draw(img)
+    logo = _logo(brand.logo_path, 620)
+    if logo is not None:
+        img.paste(logo, ((WIDTH - logo.width) // 2, SAFE_TOP), logo)
+    else:
+        _center(d, SAFE_TOP + 40, brand.club_name.upper(), _font(54, True), brand.accent)
+    return img
+
+
+def _canvas(brand: Brand) -> Image.Image:
+    """Tarinan pohja: taustakuva, raidat ja logo."""
+    return _decorate(_background(brand), brand)
+
+
+def _zoom(img: Image.Image, factor: float) -> Image.Image:
+    """Rajaa keskeltä ja suurentaa (hidas zoomaus videossa)."""
+    if factor <= 1.0:
+        return img.copy()
+    w, h = int(WIDTH / factor), int(HEIGHT / factor)
+    left, top = (WIDTH - w) // 2, (HEIGHT - h) // 2
+    return img.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR, box=(left, top, left + w, top + h))
+
+
+def _header_bottom(brand: Brand) -> int:
+    if brand.template:
+        return TEMPLATE_TEXT_TOP
+    logo = _logo(brand.logo_path, 620)
+    return SAFE_TOP + (logo.height if logo is not None else 110) + 60
+
+
+def _png(img: Image.Image) -> bytes:
+    out = io.BytesIO()
+    img.save(out, format="PNG", optimize=True)
+    return out.getvalue()
+
+
+def _footer(d: ImageDraw.ImageDraw, text: str) -> None:
+    _center(d, SAFE_BOTTOM - 10, text, _font(26), MUTED)
+
+
+# ------------------------------------------------------------------ #
+# Tulevat kisat kotiradalla
+# ------------------------------------------------------------------ #
+def _when(dt: datetime | None, raw: str = "") -> str:
+    if dt is None:
+        return raw or "aika ei tiedossa"
+    text = f"{WEEKDAYS[dt.weekday()]} {dt.day}.{dt.month}."
+    return text + (f" klo {dt:%H:%M}" if (dt.hour, dt.minute) != (0, 0) else "")
+
+
+def render_upcoming(brand: Brand, course: str, comps: list["CompRow"]) -> bytes:
+    img = _canvas(brand)
+    d = ImageDraw.Draw(img)
+    width = WIDTH - 2 * MARGIN
+    y = _header_bottom(brand)
+    _center(d, y, "TULEVAT KISAT", _font(86, True), TEXT)
+    _center(d, y + 108, _fit(d, course, _font(38), width), _font(38), MUTED)
+    y += 200
+
+    if not comps:
+        _center(d, y + 40, "Ei tulevia kisoja.", _font(40), MUTED)
+    room = SAFE_BOTTOM - 60 - y
+    card_h = min(250, room // max(len(comps[:MAX_UPCOMING]), 1) - 26)
+    for c in comps[:MAX_UPCOMING]:
+        d.rounded_rectangle([MARGIN, y, WIDTH - MARGIN, y + card_h], radius=28, fill=CARD)
+        x, inner = MARGIN + 44, width - 80
+        _text(d, (x, y + 24), _when(c.start_at, c.date_raw).upper(), font=_font(32, True), fill=brand.accent)
+        name_lines = _wrap(d, c.name, _font(40, True), inner, max_lines=2)
+        ty = y + 70
+        for line in name_lines:
+            _text(d, (x, ty), line, font=_font(40, True), fill=TEXT)
+            ty += 50
+        info = []
+        if c.classes:
+            info.append(" · ".join(ci.code or ci.name for ci in c.classes[:6]))
+        if c.max_players and c.signups is not None:
+            info.append(f"{c.signups}/{c.max_players} ilmoittautunut")
+        elif c.signups:
+            info.append(f"{c.signups} ilmoittautunut")
+        if info and ty + 40 <= y + card_h:
+            _text(d, (x, ty + 6), _fit(d, "   ".join(info), _font(28), inner), font=_font(28), fill=MUTED)
+        y += card_h + 26
+    _footer(d, "Ilmoittautuminen: discgolfmetrix.com")
+    return _png(img)
+
+
+def upcoming_caption(brand: Brand, course: str, comps: list["CompRow"]) -> str:
+    lines = [f"Tulevat kisat: {course} 🥏", ""]
+    for c in comps[:MAX_UPCOMING]:
+        lines.append(f"📅 {_when(c.start_at, c.date_raw)} – {c.name}")
+        lines.append(f"   Ilmoittaudu: {c.url}")
+    lines += ["", "Tervetuloa heittämään! 👋", "", f"#frisbeegolf #discgolf #viikkokisat {brand.hashtag}"]
+    return "\n".join(lines)
+
+
+def upcoming_story(brand: Brand, course: str, comps: list["CompRow"]) -> Story:
+    comps = comps[:MAX_UPCOMING]
+    return Story(render_upcoming(brand, course, comps), "tulevat-kisat.png", upcoming_caption(brand, course, comps))
+
+
+# ------------------------------------------------------------------ #
+# Seuran oma tapahtuma
+# ------------------------------------------------------------------ #
+def render_event(brand: Brand, title: str, when: str, place: str, text: str) -> bytes:
+    img = _canvas(brand)
+    d = ImageDraw.Draw(img)
+    width = WIDTH - 2 * MARGIN
+    y = _header_bottom(brand) + 100
+    for line in _wrap(d, title.upper(), _font(76, True), width, 3):
+        _center(d, y, line, _font(76, True), TEXT)
+        y += 92
+    y += 20
+    for line in (when, place):
+        if line:
+            _center(d, y, _fit(d, line, _font(44, True), width), _font(44, True), brand.accent)
+            y += 62
+    y += 40
+    for line in _wrap(d, text, _font(38), width, 12):
+        _center(d, y, line, _font(38), TEXT)
+        y += 54
+    return _png(img)
+
+
+def event_story(brand: Brand, title: str, when: str, place: str = "", text: str = "") -> Story:
+    caption = "\n".join(p for p in (f"📣 {title}", f"🗓️ {when}" if when else "", f"📍 {place}" if place else "",
+                                     "", text, "", f"#frisbeegolf #discgolf {brand.hashtag}") if p is not None)
+    caption = re.sub(r"\n{3,}", "\n\n", caption).strip()
+    return Story(render_event(brand, title, when, place, text), "tapahtuma.png", caption)
+
+
+# ------------------------------------------------------------------ #
+# Kelitervehdys: animoitu video (rata auki tai kiinni)
+# ------------------------------------------------------------------ #
+@dataclass
+class Greeting:
+    """Tervehdyksen tekstit. `nice` = komia keli."""
+
+    title: str
+    sub: str
+    weather: str = ""
+    list_title: str = ""
+    items: tuple[str, ...] = ()
+    nice: bool = False
+    footer: str = ""            # lähteet, esim. "Sää: Ilmatieteen laitos · lähde: frisbeegolfradat.fi"
+
+
+def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", min_temp: float,
+                   nearby: list[str], next_comp: str = "", reason: str = "", footer: str = "") -> Greeting:
+    """Tervehdyksen sisältö radan tilan ja sään mukaan.
+
+    Rata auki, hyvä keli:   "Nyt on oikein hyvä keli tulla heittämään!" + seuraava kisa
+    Rata kiinni:            "<rata> on tänään kiinni, mutta sää on komia!" + lähiradat
+    """
+    nice = forecast is not None and forecast.is_nice(min_temp)
+    course = course or "Kotirata"
+    weather = forecast.summary if forecast is not None else ""
+    if is_open:
+        title = "Nyt on oikein hyvä keli tulla heittämään!" if nice else f"{course} on auki"
+        sub = course if nice else "Tervetuloa heittämään!"
+        items = (next_comp,) if next_comp else ()
+        return Greeting(title, sub, weather, "Seuraava kisa:" if items else "", items, nice, footer)
+    title = f"{course} on tänään kiinni" + (f" ({reason})" if reason else "")
+    sub = "mutta sää on komia!" if nice else "Lähiradoilla pääsee heittämään."
+    return Greeting(title, sub, weather, "Suuntaa lähiradoille heittämään:" if nearby else "", tuple(nearby[:6]), nice, footer)
+
+
+def _ease(t: float) -> float:
+    t = min(max(t, 0.0), 1.0)
+    return 1 - (1 - t) ** 3
+
+
+def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, Image.Image, list[tuple[Image.Image, int, float]]]:
+    """Tausta, kiinteä kerros (raidat, logo, alateksti) ja tekstikerrokset: (kuva, y, ilmestymisaika s)."""
+    background = _background(brand)
+    base = _decorate(Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0)), brand)
+    width = WIDTH - 2 * MARGIN
+    probe = ImageDraw.Draw(base)
+    if g.footer:
+        _footer(probe, _fit(probe, g.footer, _font(26), width))
+    layers: list[tuple[Image.Image, int, float]] = []
+
+    def layer(lines: list[tuple[str, ImageFont.FreeTypeFont, RGB]], gap: int = 14) -> Image.Image:
+        h = sum(f.size + gap for _, f, _ in lines) + 10
+        im = Image.new("RGBA", (WIDTH, h), (0, 0, 0, 0))
+        dd = ImageDraw.Draw(im)
+        yy = 0
+        for text, f, fill in lines:
+            _center(dd, yy, text, f, fill)
+            yy += f.size + gap
+        return im
+
+    y = _header_bottom(brand) + 120
+    title_lines = [(t, _font(62, True), TEXT) for t in _wrap(probe, g.title, _font(62, True), width, 3)]
+    layers.append((layer(title_lines), y, 0.4))
+    y += layers[-1][0].height + 20
+    sub_lines = [(t, _font(58, True), brand.accent) for t in _wrap(probe, g.sub, _font(58, True), width, 2)]
+    layers.append((layer(sub_lines), y, 1.3))
+    y += layers[-1][0].height + 10
+    if g.weather:
+        layers.append((layer([(g.weather, _font(36), MUTED)]), y, 1.8))
+        y += layers[-1][0].height + 40
+    if g.items:
+        lines = [(g.list_title, _font(38, True), TEXT)]
+        lines += [(_fit(probe, n, _font(38), width), _font(38), TEXT) for n in g.items]
+        layers.append((layer(lines, gap=18), y, 2.5))
+    return background, base, layers
+
+
+def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps: int = VIDEO_FPS):
+    """Tuottaa videon ruudut (PIL-kuvia) yksi kerrallaan."""
+    background, base, layers = _greeting_layers(brand, g)
+    zoom = ZOOM if _pick_photo(brand) else 0.0       # liukuväriä ei kannata zoomata
+    total = seconds * fps
+    for n in range(total):
+        t = n / fps
+        frame = _zoom(background, 1 + zoom * n / max(total - 1, 1)) if zoom else background.copy()
+        frame.paste(base, (0, 0), base)
+        for im, y, start in layers:
+            k = _ease((t - start) / 0.6)
+            if k <= 0:
+                continue
+            faded = im.copy()
+            faded.putalpha(faded.getchannel("A").point(lambda a, k=k: int(a * k)))
+            frame.paste(faded, (0, y + int(40 * (1 - k))), faded)
+        yield frame
+
+
+def _ffmpeg() -> str | None:
+    try:
+        import imageio_ffmpeg  # type: ignore[import-not-found]
+
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001 - paketti puuttuu tai siinä ei ole ffmpegiä tälle alustalle
+        return shutil.which("ffmpeg")
+
+
+def encode_video(frames, fps: int = VIDEO_FPS) -> tuple[bytes, str]:
+    """Koodaa ruudut MP4-videoksi (H.264). Ilman ffmpegiä tehdään GIF. Palauttaa (tavut, pääte)."""
+    exe = _ffmpeg()
+    if exe:
+        # MP4:n "faststart" vaatii tiedoston (ei putkea), joten video kirjoitetaan väliaikaiskansioon.
+        # Ruudut syötetään ffmpegille yksi kerrallaan, ettei koko video ole muistissa raakakuvina.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "video.mp4"
+            cmd = [
+                exe, "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}",
+                "-r", str(fps), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23",
+                "-movflags", "+faststart", str(out),
+            ]
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+            assert proc.stdin is not None
+            try:
+                for f in frames:
+                    proc.stdin.write(f.convert("RGB").tobytes())
+            finally:
+                proc.stdin.close()
+            _, err = proc.communicate(timeout=180)
+            if proc.returncode != 0:
+                raise RuntimeError(f"ffmpeg epäonnistui: {err.decode(errors='replace')[-500:]}")
+            return out.read_bytes(), "mp4"
+    small = [f.convert("RGB").resize((WIDTH // 2, HEIGHT // 2)) for i, f in enumerate(frames) if i % 2 == 0]
+    buf = io.BytesIO()
+    small[0].save(buf, format="GIF", save_all=True, append_images=small[1:], duration=int(2000 / fps), loop=0)
+    return buf.getvalue(), "gif"
+
+
+def greeting_caption(brand: Brand, g: Greeting) -> str:
+    if g.sub.startswith("mutta"):
+        first = f"{g.title}, {g.sub}"
+    elif g.title.endswith("!"):
+        first = f"{g.title} 📍 {g.sub}"
+    else:
+        first = f"{g.title}. {g.sub}"
+    lines = [first + (" ☀️" if g.nice else "")]
+    if g.weather:
+        lines.append(f"Sää tänään: {g.weather}")
+    if g.items:
+        lines += ["", g.list_title] + [f"🥏 {n}" for n in g.items]
+    if g.footer:
+        lines += ["", g.footer]
+    lines += ["", f"#frisbeegolf #discgolf {brand.hashtag}"]
+    return "\n".join(lines)
+
+
+def greeting_video(brand: Brand, g: Greeting) -> Story:
+    """Animoitu kelitervehdys MP4-videona (tai GIF, jos ffmpeg puuttuu)."""
+    data, ext = encode_video(greeting_frames(brand, g))
+    return Story(data, f"keli.{ext}", greeting_caption(brand, g))
