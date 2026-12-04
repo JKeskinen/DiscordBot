@@ -34,9 +34,9 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/formatting.py` | Kaikki Discord-upotukset ja listarivit |
 | `lakeusbot/jobs.py` | Taustatehtävät (`tasks.loop`) ja automaattiset ilmoitukset |
 | `lakeusbot/scoring.py` | Seuran pistekisan säännöt (`points_for`), pistetaulukko ja jaksot (viikko, kuukausi, kausi) |
-| `lakeusbot/stories.py` | Instagram-tarinat (1080×1920): onnistumiset, tulevat kisat ja animoitu kelitervehdys (MP4) |
+| `lakeusbot/stories.py` | Instagram-tarinat (1080×1920): tulevat kisat, tapahtumat ja animoitu kelitervehdys (MP4) |
 | `lakeusbot/cogs/competitions.py` | `/kisat`, `/tanaan`, `/viikkarit`, `/haku`, `/luokka`, `/ilmot`, `/paikat` |
-| `lakeusbot/cogs/results.py` | `/tulokset`, `/seura` (myös pistekisa, Instagram-tunnus, julkisuus) |
+| `lakeusbot/cogs/results.py` | `/tulokset`, `/seura` (myös pistekisa) |
 | `lakeusbot/cogs/social.py` | `/tarina`, `/rata` ja aamun kelitervehdys |
 | `lakeusbot/cogs/players.py` | `/pdga`, `/metrix` |
 | `lakeusbot/cogs/discs.py` | `/kiekko`, `/lentonumerot` |
@@ -104,7 +104,6 @@ Rakenne on `db.py`:n alussa (`SCHEMA`). Taulut luodaan automaattisesti käynnist
 | `players` | Discord-käyttäjän PDGA- ja Metrix-numerot |
 | `club_members`, `club_podiums` | Seuran pelaajat ja heidän palkintosijansa |
 | `club_results` | Seuran jäsenten kaikki kisatulokset (pistekisa) |
-| `member_profiles` | Jäsenen Instagram-tunnus ja lupa nimen näyttämiseen somejulkaisuissa |
 | `discs`, `discs_fts` | PDGA-kiekot ja hakuindeksi |
 | `flight_numbers` | Itse tallennetut lentonumerot |
 | `settings` | Discordissa muutetut asetukset (esim. `channel.pdga`) |

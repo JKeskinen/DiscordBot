@@ -1,13 +1,14 @@
 """Somejulkaisut: Instagram-tarinat ja kotiradan tila.
 
-    /tarina onnistumiset [jakso]   seuran palkintosijat ja pistekisan kärki (kuva)
     /tarina kisat [paivia]         tulevat kisat kotiradalla (kuva)
+    /tarina tapahtuma ...          seuran oma tapahtuma, esim. talkoot (kuva)
     /tarina keli                   animoitu kelitervehdys (video)
     /rata tila                     onko kotirata auki, ja mistä tieto tulee
     /rata kiinni [syy]             ylläpitäjä merkitsee radan kiinni (ohittaa automaattisen tiedon)
     /rata auki                     ylläpitäjä merkitsee radan auki
     /rata automaattinen            palataan frisbeegolfradat.fi:n tietoon
 
+Tarinoissa ei näytetä pelaajien nimiä, tuloksia eikä pistekisaa.
 Botti ei julkaise Instagramiin itse. Se lähettää kuvan tai videon ja valmiin
 saatetekstin Discordiin, josta ne voi tallentaa ja julkaista tarinana.
 
@@ -31,16 +32,15 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from ..scoring import PERIODS, period_start
 from ..services.fgr import ATTRIBUTION, CourseStatus, FgrClient
 from ..services.http import FetchError
 from ..services.weather import Forecast, fetch_forecast
 from ..stories import (
     Brand,
     Story,
+    event_story,
     greeting_texts,
     greeting_video,
-    results_story,
     upcoming_story,
 )
 
@@ -52,7 +52,6 @@ log = logging.getLogger(__name__)
 
 OVERRIDE_KEY = "course.override"        # "" = automaattinen, "open", "closed:<syy>"
 LAST_GREETING_KEY = "greeting.last_date"
-PERIOD_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in PERIODS.items()]
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
 
 
@@ -173,30 +172,27 @@ class Social(commands.Cog):
         default_permissions=discord.Permissions(manage_guild=True),
     )
 
-    @tarina.command(name="onnistumiset", description="Kuva seuran palkintosijoista ja pistekisan kärjestä")
-    @app_commands.describe(jakso="Viikko, kuukausi tai kausi (oletus: viikko)")
-    @app_commands.choices(jakso=PERIOD_CHOICES)
-    async def tarina_onnistumiset(self, interaction: discord.Interaction, jakso: app_commands.Choice[str] | None = None) -> None:
-        await interaction.response.defer(thinking=True)
-        now = self.bot.now()
-        since, label = period_start(jakso.value if jakso else "viikko", now)
-        season_start, _ = period_start("kausi", now)
-        story = await asyncio.to_thread(
-            results_story,
-            self.brand,
-            label,
-            await self.db.club_results_between(since, None),
-            await self.db.club_results_between(season_start, None),
-            await self.db.member_profiles(),
-        )
-        await self._reply(interaction, story)
-
     @tarina.command(name="kisat", description="Kuva tulevista kisoista kotiradalla")
     @app_commands.describe(paivia="Montako päivää eteenpäin (oletus 14)")
     async def tarina_kisat(self, interaction: discord.Interaction, paivia: app_commands.Range[int, 1, 60] = 14) -> None:
         await interaction.response.defer(thinking=True)
         comps = await self.home_competitions(paivia)
         story = await asyncio.to_thread(upcoming_story, self.brand, self.bot.config.home_course, comps)
+        await self._reply(interaction, story)
+
+    @tarina.command(name="tapahtuma", description="Kuva seuran omasta tapahtumasta (talkoot, kisailta tms.)")
+    @app_commands.describe(
+        otsikko="Esim. Ahonkylän talkoot",
+        aika="Esim. la 12.12. klo 10",
+        paikka="Oletus: kotirata",
+        kuvaus="Lyhyt kuvaus, esim. Tervetuloa raivaamaan väylää 7! Kahvia tarjolla.",
+    )
+    async def tarina_tapahtuma(
+        self, interaction: discord.Interaction, otsikko: str, aika: str, paikka: str | None = None, kuvaus: str = "",
+    ) -> None:
+        await interaction.response.defer(thinking=True)
+        place = paikka if paikka is not None else self.bot.config.home_course
+        story = await asyncio.to_thread(event_story, self.brand, otsikko[:80], aika[:60], place[:60], kuvaus[:400])
         await self._reply(interaction, story)
 
     @tarina.command(name="keli", description="Animoitu kelitervehdys (rata auki tai kiinni)")

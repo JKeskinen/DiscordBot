@@ -91,7 +91,7 @@ Päivitä samalla `/seura pisteet` -komennon alateksti (`cogs/results.py`) ja te
 ## Instagram-tarinoiden ulkoasu
 
 Ulkoasu on tiedostossa `lakeusbot/stories.py`: värit (`BACKGROUND_TOP`, `TEXT`, ...),
-fonttikoot ja rivimäärät (`MAX_PODIUM_ROWS`, `MAX_UPCOMING`). Seuran pääväri ja logo
+fonttikoot ja rivimäärät (`MAX_UPCOMING`). Seuran pääväri ja logo
 tulevat `.env`-tiedostosta (`CLUB_COLOR`, `CLUB_LOGO`). Tervehdysvideon tekstit ovat
 funktiossa `greeting_texts` ja animaatio funktiossa `greeting_frames`.
 

@@ -14,7 +14,6 @@ Taulut lyhyesti:
     club_members         seuran pelaajat (seuraranking)
     club_podiums         seuran pelaajien palkintosijat (/seura tilasto)
     club_results         seuran pelaajien kaikki tulokset (pistekisa, /seura pisteet)
-    member_profiles      jäsenen Instagram-tunnus ja lupa näkyä somejulkaisuissa
     discs, discs_fts     PDGA:n hyväksymät kiekot
     flight_numbers       itse ylläpidetyt lentonumerot
     settings             palvelimen asetukset (esim. ilmoituskanavat)
@@ -138,11 +137,6 @@ CREATE TABLE IF NOT EXISTS club_results (
 );
 CREATE INDEX IF NOT EXISTS idx_club_results_played ON club_results(played_at);
 
-CREATE TABLE IF NOT EXISTS member_profiles (
-    metrix_id  TEXT PRIMARY KEY,
-    instagram  TEXT,                   -- ilman @-merkkiä
-    public     INTEGER NOT NULL DEFAULT 1   -- 0 = ei nimeä somejulkaisuihin
-);
 
 CREATE TABLE IF NOT EXISTS discs (
     cert_number   TEXT PRIMARY KEY,
@@ -669,27 +663,6 @@ class Database:
         where = ("WHERE " + " AND ".join(conds)) if conds else ""
         async with self.db.execute(f"SELECT * FROM club_results {where} ORDER BY played_at, competition_name", params) as cur:
             return [ClubResult(r[0], r[1], r[2], r[3], Kind(r[4]), r[5], r[6], r[7], r[8]) for r in await cur.fetchall()]
-
-    async def set_instagram(self, metrix_id: str, handle: str | None) -> None:
-        await self.db.execute(
-            "INSERT INTO member_profiles(metrix_id, instagram) VALUES (?,?) "
-            "ON CONFLICT(metrix_id) DO UPDATE SET instagram = excluded.instagram",
-            (metrix_id, handle),
-        )
-        await self.db.commit()
-
-    async def set_public(self, metrix_id: str, public: bool) -> None:
-        await self.db.execute(
-            "INSERT INTO member_profiles(metrix_id, public) VALUES (?,?) "
-            "ON CONFLICT(metrix_id) DO UPDATE SET public = excluded.public",
-            (metrix_id, int(public)),
-        )
-        await self.db.commit()
-
-    async def member_profiles(self) -> dict[str, tuple[str | None, bool]]:
-        """metrix_id -> (Instagram-tunnus, saako nimen julkaista)."""
-        async with self.db.execute("SELECT metrix_id, instagram, public FROM member_profiles") as cur:
-            return {r[0]: (r[1], bool(r[2])) for r in await cur.fetchall()}
 
     async def discord_ids_for(self, metrix_ids: list[str]) -> dict[str, str]:
         """Metrix-ID -> Discord-käyttäjän ID niille, jotka ovat linkittäneet tunnuksensa."""

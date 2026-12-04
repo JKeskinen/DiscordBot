@@ -78,7 +78,7 @@ def standings(results: list[ClubResult]) -> list[Standing]:
 
 
 # ------------------------------------------------------------------ #
-# Jaksot: /seura pisteet ja /tarina onnistumiset
+# Jaksot: /seura pisteet
 # ------------------------------------------------------------------ #
 PERIODS = {"viikko": "Tämä viikko", "kuukausi": "Tämä kuukausi", "kausi": "Koko kausi"}
 MONTHS = ["tammikuu", "helmikuu", "maaliskuu", "huhtikuu", "toukokuu", "kesäkuu",

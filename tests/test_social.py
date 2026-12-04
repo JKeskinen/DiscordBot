@@ -7,7 +7,6 @@ from PIL import Image
 
 from lakeusbot import formatting as fmt
 from lakeusbot import stories
-from lakeusbot.cogs.results import instagram_handle
 from lakeusbot.cogs.social import course_matches
 from lakeusbot.db import ClassInfo, CompRow
 from lakeusbot.models import Kind
@@ -55,7 +54,7 @@ def test_period_start(now):
 # ------------------------------------------------------------------ #
 # Tietokanta
 # ------------------------------------------------------------------ #
-async def test_club_results_and_profiles(db, now):
+async def test_club_results(db, now):
     ts = int(now.timestamp())
     r = result("111", "Aino", 1, played_at=ts)
     assert await db.add_club_result(r) is True
@@ -63,12 +62,6 @@ async def test_club_results_and_profiles(db, now):
     await db.add_club_result(result("111", "Aino", 5, comp="old", played_at=ts - 60 * 86400))
     got = await db.club_results_between(now - timedelta(days=7), None)
     assert [g.competition_id for g in got] == ["c1"]
-
-    await db.set_instagram("111", "aino_dg")
-    await db.set_public("222", False)
-    assert await db.member_profiles() == {"111": ("aino_dg", True), "222": (None, False)}
-    await db.set_instagram("111", None)
-    assert (await db.member_profiles())["111"] == (None, True)
 
     await db.set_player(42, metrix="111")
     assert await db.discord_ids_for(["111", "999"]) == {"111": "42"}
@@ -80,12 +73,6 @@ def test_congrats_embed():
     assert "Aino" in e.description and "Bertta" in e.description
 
 
-def test_instagram_handle():
-    assert instagram_handle("@aino_dg") == "aino_dg"
-    assert instagram_handle("https://www.instagram.com/aino.dg/?hl=fi") == "aino.dg"
-    assert instagram_handle("ei kelpaa!") is None
-
-
 # ------------------------------------------------------------------ #
 # Tarinat
 # ------------------------------------------------------------------ #
@@ -93,15 +80,6 @@ def _size(data: bytes) -> tuple[int, int]:
     import io
 
     return Image.open(io.BytesIO(data)).size
-
-
-def test_results_story_hides_private_members():
-    results = [result("a", "Aino", 1), result("b", "Salainen", 2), result("c", "Cecilia", 3)]
-    story = stories.results_story(BRAND, "viikko 49", results, results, {"a": ("aino_dg", True), "b": ("salainen", False)})
-    assert _size(story.data) == (1080, 1920)
-    assert "Aino (@aino_dg)" in story.caption
-    assert "Salainen" not in story.caption and "@salainen" not in story.caption
-    assert "#lakeusdiscgolf" in story.caption
 
 
 def _comp(i: int, start: datetime) -> CompRow:
@@ -118,6 +96,12 @@ def test_upcoming_story(now):
     assert _size(story.data) == (1080, 1920)
     assert story.caption.count("Ilmoittaudu:") == stories.MAX_UPCOMING
     assert "https://discgolfmetrix.com/1" in story.caption
+
+
+def test_event_story():
+    story = stories.event_story(BRAND, "Ahonkylän talkoot", "la 12.12. klo 10", "Ahonkylä", "Kahvia tarjolla.")
+    assert _size(story.data) == (1080, 1920)
+    assert story.caption.startswith("📣 Ahonkylän talkoot") and "📍 Ahonkylä" in story.caption
 
 
 def test_greeting_texts():

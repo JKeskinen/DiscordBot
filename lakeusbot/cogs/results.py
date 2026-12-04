@@ -20,8 +20,8 @@ from discord.ext import commands
 
 from .. import formatting as fmt
 from ..config import REGION_LABELS, REGIONS
-from ..services.http import FetchError
 from ..scoring import PERIODS, period_start, standings
+from ..services.http import FetchError
 from ..services.metrix_results import fetch_results
 from .ui import REGION_CHOICES, send_pages
 
@@ -29,17 +29,7 @@ if TYPE_CHECKING:
     from ..bot import LakeusBot
 
 _METRIX_ID_RE = re.compile(r"(\d{4,})")
-_INSTAGRAM_RE = re.compile(r"^@?([A-Za-z0-9._]{1,30})$")
 PERIOD_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in PERIODS.items()]
-
-
-def instagram_handle(text: str) -> str | None:
-    """'@pelaaja', 'pelaaja' tai profiililinkki -> 'pelaaja'. Virheellinen -> None."""
-    text = (text or "").strip().rstrip("/")
-    if "instagram.com/" in text:
-        text = text.split("instagram.com/", 1)[1].split("?")[0].strip("/")
-    m = _INSTAGRAM_RE.match(text)
-    return m.group(1) if m else None
 
 
 def metrix_id_from(text: str) -> str | None:
@@ -169,56 +159,6 @@ class Results(commands.Cog):
         for page in pages:
             page.set_footer(text="Osallistuminen 1 p · voitto +5 · 2. +3 · 3. +2 · PDGA-kisat ×2")
         await send_pages(interaction, pages)
-
-    @seura.command(name="instagram", description="Liitä Instagram-tunnuksesi seuran somejulkaisuihin")
-    @app_commands.describe(
-        tunnus="Instagram-tunnus (esim. @pelaaja). Jätä tyhjäksi poistaaksesi.",
-        metrix="Ylläpitäjä: toisen pelaajan Metrix-numero",
-    )
-    async def seura_instagram(self, interaction: discord.Interaction, tunnus: str | None = None, metrix: str | None = None) -> None:
-        metrix_id = await self._target_member(interaction, metrix)
-        if metrix_id is None:
-            return
-        handle = None
-        if tunnus:
-            handle = instagram_handle(tunnus)
-            if not handle:
-                await interaction.response.send_message("Anna Instagram-tunnus muodossa @tunnus.", ephemeral=True)
-                return
-        await self.db.set_instagram(metrix_id, handle)
-        text = (f"Instagram-tunnus @{handle} liitetty. Se mainitaan seuran somejulkaisuissa." if handle
-                else "Instagram-tunnus poistettu.")
-        await interaction.response.send_message(text, ephemeral=True)
-
-    @seura.command(name="julkisuus", description="Saako nimesi näkyä seuran somejulkaisuissa")
-    @app_commands.describe(
-        sallittu="Kyllä = nimi voi näkyä Instagram-tarinoissa, Ei = jätetään pois",
-        metrix="Ylläpitäjä: toisen pelaajan Metrix-numero",
-    )
-    async def seura_julkisuus(self, interaction: discord.Interaction, sallittu: bool, metrix: str | None = None) -> None:
-        metrix_id = await self._target_member(interaction, metrix)
-        if metrix_id is None:
-            return
-        await self.db.set_public(metrix_id, sallittu)
-        text = ("Nimesi voi näkyä seuran somejulkaisuissa." if sallittu
-                else "Nimeäsi ei näytetä seuran somejulkaisuissa. Discordin onnittelut ja pistekisa näkyvät edelleen.")
-        await interaction.response.send_message(text, ephemeral=True)
-
-    async def _target_member(self, interaction: discord.Interaction, metrix: str | None) -> str | None:
-        """Oma linkitetty Metrix-numero, tai ylläpitäjälle annettu numero. Vastaa itse virheeseen."""
-        if metrix:
-            perms = getattr(interaction.user, "guild_permissions", None)
-            if not (perms and perms.manage_guild):
-                await interaction.response.send_message("Toisen pelaajan tietoja voi muuttaa vain ylläpitäjä.", ephemeral=True)
-                return None
-            metrix_id = metrix_id_from(metrix)
-        else:
-            metrix_id = (await self.db.get_player(interaction.user.id))[1]
-        if not metrix_id:
-            await interaction.response.send_message(
-                "Metrix-numeroa ei löytynyt. Linkitä omasi ensin komennolla /metrix linkita.", ephemeral=True)
-            return None
-        return metrix_id
 
     @seura.command(name="jasenet", description="Seuran pelaajat, joiden tuloksia seurataan")
     async def seura_jasenet(self, interaction: discord.Interaction) -> None:

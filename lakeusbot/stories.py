@@ -5,13 +5,13 @@ Tarinan koko on 1080×1920 (9:16). Instagram peittää ylimmät ja alimmat noin
 (`SAFE_TOP`, `SAFE_BOTTOM`).
 
 Tarinat:
-    results_story()     onnistumiset: palkintosijat ja pistekisan kärki (/tarina onnistumiset)
     upcoming_story()    tulevat kisat kotiradalla                        (/tarina kisat)
+    event_story()       seuran oma tapahtuma (talkoot, kisailta tms.)    (/tarina tapahtuma)
     greeting_video()    kelitervehdys: rata auki tai kiinni, sää       (/tarina keli)
 
 Jokainen palauttaa `Story`-olion: tiedoston tavut, tiedostonimen ja valmiin
-saatetekstin, jonka voi kopioida Instagramiin. Jäsenet, jotka ovat kieltäneet
-nimensä julkaisemisen (`/seura julkisuus`), jätetään pois kuvista ja teksteistä.
+saatetekstin, jonka voi kopioida Instagramiin. Tarinoissa ei näytetä pelaajien
+nimiä, tuloksia eikä seuran pistekisaa; ne pysyvät Discordissa.
 
 Ulkoasua muutetaan tämän tiedoston vakioista. Seuran pääväri, logo ja taustakuvat
 radalta tulevat `.env`-tiedostosta (CLUB_COLOR, CLUB_LOGO, CLUB_PHOTOS). Taustakuva
@@ -35,8 +35,6 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .scoring import ClubResult, Standing, standings
-
 if TYPE_CHECKING:
     from .db import CompRow
     from .services.weather import Forecast
@@ -51,9 +49,6 @@ BACKGROUND_BOTTOM: RGB = (34, 34, 38)
 TEXT: RGB = (250, 250, 246)
 MUTED: RGB = (165, 165, 170)
 CARD: RGB = (44, 44, 50)
-MEDAL_COLORS: dict[int, RGB] = {1: (255, 205, 0), 2: (200, 205, 212), 3: (205, 127, 50)}
-MAX_PODIUM_ROWS = 7
-MAX_STANDING_ROWS = 5
 MAX_UPCOMING = 4
 VIDEO_SECONDS, VIDEO_FPS = 6, 25
 ZOOM = 0.08                     # taustakuvan hidas zoomaus videon aikana (8 %)
@@ -69,7 +64,7 @@ FONT_CANDIDATES = {
 @dataclass
 class Story:
     data: bytes       # PNG, MP4 tai GIF
-    filename: str     # esim. "onnistumiset.png"
+    filename: str     # esim. "tulevat-kisat.png"
     caption: str      # saateteksti Instagramiin
 
 
@@ -267,89 +262,6 @@ def _footer(d: ImageDraw.ImageDraw, text: str) -> None:
 
 
 # ------------------------------------------------------------------ #
-# Onnistumiset: palkintosijat ja pistekisa
-# ------------------------------------------------------------------ #
-def render_results(brand: Brand, period: str, podiums: list[ClubResult], table: list[Standing]) -> bytes:
-    img = _canvas(brand)
-    d = ImageDraw.Draw(img)
-    width = WIDTH - 2 * MARGIN
-    y = _header_bottom(brand)
-    _center(d, y, "ONNISTUMISET", _font(92, True), TEXT)
-    _center(d, y + 115, period, _font(40), MUTED)
-    y += 210
-
-    y = _section(d, y, "PALKINTOSIJAT", brand)
-    rows = sorted(podiums, key=lambda p: (p.place or 9, p.name))[:MAX_PODIUM_ROWS]
-    if not rows:
-        _text(d, (MARGIN, y), "Ei palkintosijoja tällä jaksolla.", font=_font(36), fill=MUTED)
-        y += 70
-    for p in rows:
-        color = MEDAL_COLORS.get(p.place or 0, brand.accent)
-        d.ellipse([MARGIN, y + 2, MARGIN + 64, y + 66], fill=color)
-        num, f = str(p.place), _font(36, True)
-        d.text((MARGIN + 32 - d.textlength(num, font=f) / 2, y + 12), num, font=f, fill=BACKGROUND_TOP)
-        name_font = _font(40, True)
-        _text(d, (MARGIN + 90, y - 2), _fit(d, f"{p.name}  {p.to_par}", name_font, width - 90), font=name_font, fill=TEXT)
-        _text(d, (MARGIN + 90, y + 48), _fit(d, f"{p.competition_name} · {p.class_name}", _font(28), width - 90), font=_font(28), fill=MUTED)
-        y += 112
-
-    y = max(y + 30, SAFE_BOTTOM - 90 - 80 - MAX_STANDING_ROWS * 62)
-    y = _section(d, y, "PISTEKISAN KÄRKI", brand)
-    for i, s in enumerate(table[:MAX_STANDING_ROWS], start=1):
-        f, fb = _font(38), _font(38, True)
-        _text(d, (MARGIN, y), f"{i}.", font=fb, fill=MUTED)
-        _text(d, (MARGIN + 70, y), _fit(d, s.name, f, width - 280), font=f, fill=TEXT)
-        pts = f"{s.points} p"
-        _text(d, (WIDTH - MARGIN - d.textlength(pts, font=fb), y), pts, font=fb, fill=brand.accent)
-        y += 62
-    _footer(d, "Tulokset: Disc Golf Metrix")
-    return _png(img)
-
-
-def results_caption(brand: Brand, period: str, podiums: list[ClubResult], table: list[Standing],
-                    instagram: dict[str, str]) -> str:
-    """Saateteksti. Pelaajan @-tunnus lisätään, jos se on linkitetty."""
-    def who(metrix_id: str, name: str) -> str:
-        handle = instagram.get(metrix_id)
-        return f"{name} (@{handle})" if handle else name
-
-    medals = {1: "🥇", 2: "🥈", 3: "🥉"}
-    lines = [f"{brand.club_name}: onnistumiset {period} 🥏", ""]
-    if podiums:
-        for p in sorted(podiums, key=lambda p: (p.place or 9, p.name)):
-            lines.append(f"{medals.get(p.place or 0, '•')} {who(p.metrix_id, p.name)} – {p.competition_name}, {p.class_name} ({p.to_par})")
-        lines += ["", "Onnittelut kaikille! 👏"]
-    if table:
-        lines += ["", "Pistekisan kärki:"]
-        lines += [f"{i}. {who(s.metrix_id, s.name)} {s.points} p" for i, s in enumerate(table[:MAX_STANDING_ROWS], start=1)]
-    lines += ["", f"#frisbeegolf #discgolf {brand.hashtag}"]
-    return "\n".join(lines)
-
-
-def results_story(
-    brand: Brand, period: str, results: list[ClubResult], season_results: list[ClubResult],
-    profiles: dict[str, tuple[str | None, bool]],
-) -> Story:
-    """Onnistumiset-tarina.
-
-    results          jakson tulokset (palkintosijat poimitaan näistä)
-    season_results   kauden tulokset (pistekisan kärki)
-    profiles         metrix_id -> (Instagram-tunnus, saako nimen julkaista)
-    """
-    def public(metrix_id: str) -> bool:
-        return profiles.get(metrix_id, (None, True))[1]
-
-    podiums = [r for r in results if r.is_podium and public(r.metrix_id)]
-    table = [s for s in standings(season_results) if public(s.metrix_id)]
-    instagram = {mid: h for mid, (h, pub) in profiles.items() if h and pub}
-    return Story(
-        data=render_results(brand, period, podiums, table),
-        filename="onnistumiset.png",
-        caption=results_caption(brand, period, podiums, table, instagram),
-    )
-
-
-# ------------------------------------------------------------------ #
 # Tulevat kisat kotiradalla
 # ------------------------------------------------------------------ #
 def _when(dt: datetime | None, raw: str = "") -> str:
@@ -408,6 +320,38 @@ def upcoming_caption(brand: Brand, course: str, comps: list["CompRow"]) -> str:
 def upcoming_story(brand: Brand, course: str, comps: list["CompRow"]) -> Story:
     comps = comps[:MAX_UPCOMING]
     return Story(render_upcoming(brand, course, comps), "tulevat-kisat.png", upcoming_caption(brand, course, comps))
+
+
+# ------------------------------------------------------------------ #
+# Seuran oma tapahtuma
+# ------------------------------------------------------------------ #
+def render_event(brand: Brand, title: str, when: str, place: str, text: str) -> bytes:
+    img = _canvas(brand)
+    d = ImageDraw.Draw(img)
+    width = WIDTH - 2 * MARGIN
+    y = _header_bottom(brand) + 40
+    d.rectangle([WIDTH / 2 - 120, y, WIDTH / 2 + 120, y + 8], fill=brand.accent)
+    y += 60
+    for line in _wrap(d, title.upper(), _font(76, True), width, 3):
+        _center(d, y, line, _font(76, True), TEXT)
+        y += 92
+    y += 20
+    for line in (when, place):
+        if line:
+            _center(d, y, _fit(d, line, _font(44, True), width), _font(44, True), brand.accent)
+            y += 62
+    y += 40
+    for line in _wrap(d, text, _font(38), width, 12):
+        _center(d, y, line, _font(38), TEXT)
+        y += 54
+    return _png(img)
+
+
+def event_story(brand: Brand, title: str, when: str, place: str = "", text: str = "") -> Story:
+    caption = "\n".join(p for p in (f"📣 {title}", f"🗓️ {when}" if when else "", f"📍 {place}" if place else "",
+                                     "", text, "", f"#frisbeegolf #discgolf {brand.hashtag}") if p is not None)
+    caption = re.sub(r"\n{3,}", "\n\n", caption).strip()
+    return Story(render_event(brand, title, when, place, text), "tapahtuma.png", caption)
 
 
 # ------------------------------------------------------------------ #
