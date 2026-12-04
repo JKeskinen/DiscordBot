@@ -55,7 +55,8 @@ class InstagramClient:
         return bool(self.user_id and self.token)
 
     # -------------------------------------------------------------- #
-    async def _json(self, method: str, url: str, **kwargs) -> dict:
+    async def _json(self, method: str, url: str, step: str = "", **kwargs) -> dict:
+        """Kutsuu rajapintaa. Virheessä kerrotaan vaihe ja Metan virhekoodi vianetsintää varten."""
         async with self.session.request(method, url, timeout=aiohttp.ClientTimeout(total=120), **kwargs) as resp:
             try:
                 data = await resp.json(content_type=None)
@@ -63,7 +64,10 @@ class InstagramClient:
                 data = {}
             if resp.status >= 400 or "error" in data:
                 err = data.get("error", {}) if isinstance(data, dict) else {}
-                raise InstagramError(err.get("error_user_msg") or err.get("message") or f"HTTP {resp.status}")
+                msg = err.get("error_user_msg") or err.get("message") or f"HTTP {resp.status}"
+                code = "/".join(str(err[k]) for k in ("code", "error_subcode") if err.get(k))
+                prefix = f"{step}: " if step else ""
+                raise InstagramError(f"{prefix}{msg}" + (f" (koodi {code})" if code else ""))
             return data
 
     async def account_name(self) -> str:
@@ -79,15 +83,15 @@ class InstagramClient:
         fields = {"media_type": "STORIES", "upload_type": "resumable", "access_token": self.token}
         if self.tags:
             fields["user_tags"] = json.dumps([{"username": t} for t in self.tags])
-        container = await self._json("POST", f"{GRAPH}/{self.user_id}/media", data=fields)
+        container = await self._json("POST", f"{GRAPH}/{self.user_id}/media", "säiliön luonti", data=fields)
         cid = container["id"]
         # 2. Videon tavut suoraan koneelta
-        await self._json("POST", f"{RUPLOAD}/{cid}", data=video, headers={
+        await self._json("POST", f"{RUPLOAD}/{cid}", "videon lähetys", data=video, headers={
             "Authorization": f"OAuth {self.token}", "offset": "0", "file_size": str(len(video)),
         })
         # 3. Odotetaan käsittelyä ja julkaistaan
         await self._wait_finished(cid)
-        published = await self._json("POST", f"{GRAPH}/{self.user_id}/media_publish", data={
+        published = await self._json("POST", f"{GRAPH}/{self.user_id}/media_publish", "julkaisu", data={
             "creation_id": cid, "access_token": self.token,
         })
         log.info("Tarina julkaistu Instagramiin: %s", published.get("id"))
@@ -96,7 +100,7 @@ class InstagramClient:
     async def _wait_finished(self, container_id: str) -> None:
         waited = 0
         while waited < POLL_TIMEOUT:
-            data = await self._json("GET", f"{GRAPH}/{container_id}", params={
+            data = await self._json("GET", f"{GRAPH}/{container_id}", "käsittelyn tila", params={
                 "fields": "status_code,status", "access_token": self.token,
             })
             status = data.get("status_code")

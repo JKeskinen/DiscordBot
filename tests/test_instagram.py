@@ -59,8 +59,8 @@ async def test_story_tags(monkeypatch):
 async def test_errors():
     with pytest.raises(InstagramError, match="ei ole asetettu"):
         await InstagramClient(FakeSession([]), "", "").publish_story_video(b"x")
-    session = FakeSession([(400, {"error": {"message": "Invalid OAuth access token"}})])
-    with pytest.raises(InstagramError, match="Invalid OAuth"):
+    session = FakeSession([(400, {"error": {"message": "Invalid OAuth access token", "code": 190}})])
+    with pytest.raises(InstagramError, match=r"säiliön luonti: Invalid OAuth access token \(koodi 190\)"):
         await InstagramClient(session, "1", "t").publish_story_video(b"x")
 
 
