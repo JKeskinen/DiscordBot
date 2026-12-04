@@ -32,6 +32,7 @@ EXTENSIONS = [
     "lakeusbot.cogs.discs",
     "lakeusbot.cogs.social",
     "lakeusbot.cogs.admin",
+    "lakeusbot.cogs.club",
     "lakeusbot.jobs",
 ]
 
@@ -43,6 +44,7 @@ CHANNEL_KEYS = {
     "spots": "Paikat vähissä",
     "discs": "Uudet kiekot",
     "social": "Somejulkaisut (Instagram-tarinat)",
+    "admin": "Ylläpidon ilmoitukset (CLUB-roolit)",
 }
 
 

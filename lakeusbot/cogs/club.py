@@ -1,0 +1,158 @@
+"""Seuran jäsenet Discordissa: CLUB-rooli ja jäsenedut.
+
+    /edut        jäsenedut ja alennuskoodit (näkyy vain komennon antajalle, vain CLUB-roolilla)
+
+CLUB-rooli (nimi asetuksessa CLUB_ROLE) annetaan Discord-käyttäjälle, jonka linkittämä
+Metrix-numero (/metrix linkita) on seuran Metrix-jäsenlistalla (METRIX_CLUB_ID).
+Jäsenlista päivitetään kerran päivässä (jobs.py), ja roolit tarkistetaan samalla.
+Rooli poistetaan, jos pelaaja ei ole enää seuran jäsen tai poistaa linkityksensä.
+Käsin annettuihin rooleihin (ilman Metrix-linkitystä) ei kosketa.
+
+Väärinkäytön estämiseksi:
+- Rooli annetaan vain, jos Metrix-numeron on linkittänyt yksi Discord-käyttäjä.
+- Jokainen roolin anto ja poisto ilmoitetaan ylläpidon kanavalle (/asetukset kanava admin),
+  jotta ylläpito huomaa, jos joku linkittää toisen pelaajan numeron.
+
+Botti tarvitsee oikeuden "Hallitse rooleja", ja sen oman roolin pitää olla roolilistassa
+CLUB-roolin yläpuolella.
+
+Jäsenedut luetaan .env-tiedostosta: kaikki avaimet, jotka päättyvät "_alennuskoodi" tai
+"_alennus" (kirjainkoolla ei väliä), esimerkiksi
+
+    UDISC_alennuskoodi=KOODI123
+    UPSI_alennuskoodi=KOODI456
+    Jokin_muu_alennus=Kahvilan kahvi -20 % näyttämällä jäsenkortin
+"""
+from __future__ import annotations
+
+import logging
+import os
+from typing import TYPE_CHECKING
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+if TYPE_CHECKING:
+    from ..bot import LakeusBot
+
+log = logging.getLogger(__name__)
+
+PERK_SUFFIXES = ("_alennuskoodi", "_alennus")
+
+
+def read_perks(environ: dict[str, str] | None = None) -> list[tuple[str, str, bool]]:
+    """Jäsenedut .env-tiedostosta: [(nimi, arvo, onko koodi)], esim. ("UDISC", "KOODI123", True)."""
+    env = os.environ if environ is None else environ
+    perks = []
+    for key, value in env.items():
+        low = key.lower()
+        suffix = next((s for s in PERK_SUFFIXES if low.endswith(s) and len(low) > len(s)), None)
+        if suffix and value.strip():
+            perks.append((key[: -len(suffix)].replace("_", " ").strip(), value.strip(), suffix == "_alennuskoodi"))
+    return sorted(perks, key=lambda p: p[0].lower())
+
+
+def perks_text(perks: list[tuple[str, str, bool]]) -> str:
+    lines = ["**Seuran jäsenedut** (älä jaa koodeja eteenpäin)", ""]
+    for name, value, is_code in perks:
+        lines.append(f"• **{name}**: `{value}`" if is_code else f"• **{name}**: {value}")
+    return "\n".join(lines)
+
+
+class Club(commands.Cog):
+    def __init__(self, bot: "LakeusBot"):
+        self.bot = bot
+        self.db = bot.db
+
+    # -------------------------------------------------------------- #
+    def _guild(self) -> discord.Guild | None:
+        gid = self.bot.config.guild_id
+        return self.bot.get_guild(gid) if gid else (self.bot.guilds[0] if self.bot.guilds else None)
+
+    def _role(self, guild: discord.Guild) -> discord.Role | None:
+        return discord.utils.get(guild.roles, name=self.bot.config.club_role)
+
+    async def _member(self, guild: discord.Guild, discord_id: str) -> discord.Member | None:
+        member = guild.get_member(int(discord_id))
+        if member is None:
+            try:
+                member = await guild.fetch_member(int(discord_id))
+            except (discord.NotFound, discord.HTTPException):
+                return None
+        return member
+
+    async def sync_roles(self, only_discord_id: str | None = None) -> tuple[int, int]:
+        """Antaa ja poistaa CLUB-roolin linkitysten ja seuran jäsenlistan mukaan. Palauttaa (annettu, poistettu)."""
+        guild = self._guild()
+        if guild is None or not self.bot.config.club_role:
+            return 0, 0
+        role = self._role(guild)
+        if role is None:
+            log.warning("Discordista ei löydy roolia '%s' (CLUB_ROLE)", self.bot.config.club_role)
+            return 0, 0
+        members = await self.db.club_member_ids()
+        links = await self.db.metrix_links()                   # [(discord_id, metrix_id)]
+        counts: dict[str, int] = {}
+        for _, metrix_id in links:
+            counts[metrix_id] = counts.get(metrix_id, 0) + 1
+        added = removed = 0
+        for discord_id, metrix_id in links:
+            if only_discord_id and discord_id != only_discord_id:
+                continue
+            member = await self._member(guild, discord_id)
+            if member is None:
+                continue
+            should_have = metrix_id in members and counts[metrix_id] == 1
+            has = role in member.roles
+            try:
+                if should_have and not has:
+                    await member.add_roles(role, reason=f"Seuran Metrix-jäsen ({metrix_id})")
+                    added += 1
+                    await self._notify(f"✅ {member.mention} sai roolin {role.name} (Metrix {metrix_id}).")
+                elif has and not should_have:
+                    await member.remove_roles(role, reason="Ei seuran Metrix-jäsenlistalla")
+                    removed += 1
+                    why = "sama Metrix-numero usealla käyttäjällä" if counts[metrix_id] > 1 else "ei seuran jäsenlistalla"
+                    await self._notify(f"➖ {member.mention}: rooli {role.name} poistettu ({why}, Metrix {metrix_id}).")
+            except discord.Forbidden:
+                log.warning("Ei oikeutta muuttaa roolia %s: anna botille 'Hallitse rooleja' ja nosta sen rooli ylemmäs",
+                            role.name)
+                return added, removed
+        return added, removed
+
+    async def remove_role(self, discord_id: str) -> None:
+        """Linkitys poistettiin: rooli pois, jos sillä oli se."""
+        guild = self._guild()
+        role = self._role(guild) if guild else None
+        member = await self._member(guild, discord_id) if role else None
+        if member and role in member.roles:
+            try:
+                await member.remove_roles(role, reason="Metrix-linkitys poistettu")
+                await self._notify(f"➖ {member.mention}: rooli {role.name} poistettu (Metrix-linkitys poistettu).")
+            except discord.Forbidden:
+                log.warning("Ei oikeutta poistaa roolia %s", role.name)
+
+    async def _notify(self, text: str) -> None:
+        await self.bot.send_to("admin", content=text)
+
+    # -------------------------------------------------------------- #
+    @app_commands.command(name="edut", description="Seuran jäsenedut ja alennuskoodit (vain seuran jäsenille)")
+    async def edut(self, interaction: discord.Interaction) -> None:
+        role_name = self.bot.config.club_role
+        member = interaction.user if isinstance(interaction.user, discord.Member) else None
+        if member is None or not any(r.name == role_name for r in member.roles):
+            await interaction.response.send_message(
+                f"Jäsenedut näkyvät seuran jäsenille ({role_name}-rooli). Rooli tulee automaattisesti, kun "
+                "linkität Metrix-numerosi komennolla `/metrix linkita` ja olet seuran jäsenlistalla Metrixissä.",
+                ephemeral=True)
+            return
+        perks = read_perks()
+        if not perks:
+            await interaction.response.send_message("Jäsenetuja ei ole vielä lisätty.", ephemeral=True)
+            return
+        await interaction.response.send_message(perks_text(perks), ephemeral=True)
+
+
+async def setup(bot: "LakeusBot") -> None:
+    await bot.add_cog(Club(bot))
