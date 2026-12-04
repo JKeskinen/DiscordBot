@@ -38,6 +38,7 @@ komennot ja niiden valinnat.
 | `/rata tila` | Onko kotirata auki |
 | `/pdga profiili` · `/pdga linkita` · `/pdga poista` | PDGA-profiili ja oman numeron tallennus |
 | `/metrix profiili` · `/metrix linkita` · `/metrix poista` | Metrix-rating ja oman numeron tallennus |
+| `/edut` | Seuran jäsenedut ja alennuskoodit (vain CLUB-roolilla; rooli tulee automaattisesti seuran Metrix-jäsenille, jotka ovat linkittäneet numeronsa) |
 | `/kiekko` | PDGA-hyväksytyn kiekon tiedot, kuva ja lentonumerot |
 | `/ohje` · `/tila` | Komentolista ja botin tila |
 

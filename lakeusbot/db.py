@@ -669,6 +669,11 @@ class Database:
         async with self.db.execute("SELECT pdga, discord_id FROM players WHERE pdga IS NOT NULL AND pdga != ''") as cur:
             return [(r[0], r[1]) for r in await cur.fetchall()]
 
+    async def metrix_links(self) -> list[tuple[str, str]]:
+        """Kaikki Metrix-linkitykset: [(Discord-käyttäjän ID, Metrix-ID)]."""
+        async with self.db.execute("SELECT discord_id, metrix FROM players WHERE metrix IS NOT NULL AND metrix != ''") as cur:
+            return [(r[0], r[1]) for r in await cur.fetchall()]
+
     async def discord_ids_for(self, metrix_ids: list[str]) -> dict[str, str]:
         """Metrix-ID -> Discord-käyttäjän ID niille, jotka ovat linkittäneet tunnuksensa."""
         if not metrix_ids:

@@ -333,6 +333,9 @@ class Jobs(commands.Cog):
                 new += 1
             await self.db.add_club_member(metrix_id, name, self.bot.now())
         log.info("Seuran jäsenlista päivitetty: %d jäsentä, %d uutta", len(members), new)
+        club = self.bot.get_cog("Club")
+        if club is not None:   # CLUB-roolit jäsenlistan mukaan
+            await club.sync_roles()
         return new
 
     @tasks.loop(minutes=24 * 60)
