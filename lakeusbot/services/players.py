@@ -142,6 +142,9 @@ def _num(text: str) -> float | None:
         return None
 
 
+MENU_WORDS = {"seura", "seurat", "club", "clubs", "omat seurat", "my clubs"}
+
+
 def parse_metrix_player(text: str, metrix_id: str) -> MetrixPlayer:
     """Lukee kirjautuneena haetun Metrix-profiilin tärkeimmät tiedot."""
     url = METRIX_PLAYER_URL.format(id=metrix_id)
@@ -159,11 +162,13 @@ def parse_metrix_player(text: str, metrix_id: str) -> MetrixPlayer:
     if change_el and (m := re.search(r"[+\-]?\d+(?:[.,]\d+)?", change_el.get_text())):
         player.rating_change = _num(m.group(0))
 
-    # Seurat: linkit seurasivuille
+    # Seurat: linkit yksittäisten seurojen sivuille. Sivun valikossa on myös linkki
+    # "Seurat" seuraluetteloon; se ohitetaan, koska siinä ei ole seuran numeroa.
     for a in soup.find_all("a", href=True):
-        if re.search(r"/club/|club_id=|\?u=clubs", a["href"]):
+        href = a["href"]
+        if re.search(r"/club/|club_id=|\?u=clubs", href) and re.search(r"\d", href):
             club = a.get_text(" ", strip=True)
-            if club and club not in player.clubs:
+            if club and club.lower() not in MENU_WORDS and club not in player.clubs:
                 player.clubs.append(club)
 
     # Rating-analyysitaulukko: kilpailu | ... | päivä | ... | radan rating (7.) | ... | laskettu (9.)
