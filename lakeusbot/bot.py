@@ -19,6 +19,8 @@ from discord.ext import commands
 from .config import Config
 from .db import Database
 from .services.http import HttpClient
+from .services.metrix_login import MetrixAccount
+from .services.pdga_api import PdgaApi
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +55,8 @@ class LakeusBot(commands.Bot):
         self.db = Database(config.db_path, config.timezone)
         self._session: aiohttp.ClientSession | None = None
         self.http_client: HttpClient | None = None
+        self.metrix: MetrixAccount | None = None   # kirjautunut Metrix-haku pelaajasivuille
+        self.pdga_api = PdgaApi()                  # PDGA:n virallinen API (rating)
 
     def now(self) -> datetime:
         return datetime.now(self.config.timezone)
@@ -62,6 +66,11 @@ class LakeusBot(commands.Bot):
         await self.db.open()
         self._session = aiohttp.ClientSession()
         self.http_client = HttpClient(self._session)
+        self.metrix = MetrixAccount(
+            self.http_client, email=self.config.metrix_email, password=self.config.metrix_password, cookie=self.config.metrix_cookie
+        )
+        self.pdga_api = PdgaApi(self.config.pdga_api_user, self.config.pdga_api_password)
+        log.info("PDGA-profiilit: %s", "PDGA API" if self.pdga_api.configured else "pdga.com-sivu (usein estetty)")
         for ext in EXTENSIONS:
             await self.load_extension(ext)
         self.tree.on_error = self.on_app_command_error
@@ -78,6 +87,7 @@ class LakeusBot(commands.Bot):
     async def close(self) -> None:
         if self._session:
             await self._session.close()
+        await self.pdga_api.close()
         await self.db.close()
         await super().close()
 

@@ -28,7 +28,6 @@ from ..services.players import (
     PDGA_PLAYER_URL,
     MetrixPlayer,
     PdgaPlayer,
-    fetch_metrix_player,
     fetch_pdga_player,
 )
 from .results import metrix_id_from
@@ -42,11 +41,12 @@ def pdga_embed(p: PdgaPlayer) -> discord.Embed:
         return discord.Embed(
             title=f"PDGA #{p.number}",
             url=p.url,
-            description="PDGA:n sivu ei päästänyt bottia lukemaan tietoja. Avaa profiili linkistä.",
+            description="PDGA:n tietoja ei saatu luettua. Avaa profiili linkistä.",
             color=fmt.COLORS[Kind.PDGA],
         )
     e = discord.Embed(title=f"{p.name}"[:256], url=p.url, color=fmt.COLORS[Kind.PDGA])
     for label, value in (
+        ("PDGA #", p.number),
         ("Rating", p.rating),
         ("Luokka", p.classification),
         ("Jäsenyys", p.membership),
@@ -54,6 +54,7 @@ def pdga_embed(p: PdgaPlayer) -> discord.Embed:
     ):
         if value:
             e.add_field(name=label, value=value[:1024])
+    e.set_footer(text="Tiedot: PDGA (pdga.com)")   # PDGA:n API:n ehdot vaativat lähdemaininnan
     return e
 
 
@@ -62,7 +63,7 @@ def metrix_embed(p: MetrixPlayer) -> discord.Embed:
         return discord.Embed(
             title=f"Metrix #{p.metrix_id}",
             url=p.url,
-            description="Metrixin profiilin lukeminen vaatii kirjautumisen (METRIX_COOKIE). Avaa profiili linkistä.",
+            description="Metrixin profiilin lukeminen vaatii kirjautumisen (METRIX_EMAIL ja METRIX_PASSWORD). Avaa profiili linkistä.",
             color=fmt.NEUTRAL,
         )
     e = discord.Embed(title=p.name[:256], url=p.url, color=fmt.NEUTRAL)
@@ -104,7 +105,7 @@ class Players(commands.Cog):
             await interaction.response.send_message("PDGA-numeroa ei ole linkitetty. Käytä /pdga linkita <numero>.", ephemeral=True)
             return
         await interaction.response.defer()
-        await interaction.followup.send(embed=pdga_embed(await fetch_pdga_player(self.bot.http_client, number)))
+        await interaction.followup.send(embed=pdga_embed(await fetch_pdga_player(self.bot.http_client, number, self.bot.pdga_api)))
 
     @pdga.command(name="linkita", description="Tallenna oma PDGA-numerosi")
     async def pdga_link(self, interaction: discord.Interaction, numero: app_commands.Range[int, 1]) -> None:
@@ -127,7 +128,7 @@ class Players(commands.Cog):
             await interaction.response.send_message("Metrix-numeroa ei ole linkitetty. Käytä /metrix linkita <numero>.", ephemeral=True)
             return
         await interaction.response.defer()
-        player = await fetch_metrix_player(self.bot.http_client, metrix_id, self.bot.config.metrix_cookie)
+        player = await self.bot.metrix.fetch_player(metrix_id)
         await interaction.followup.send(embed=metrix_embed(player))
 
     @metrix.command(name="linkita", description="Tallenna oma Metrix-numerosi")

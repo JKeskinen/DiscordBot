@@ -2,21 +2,25 @@
 
 Huomioita:
 - PDGA:n pelaajasivu (pdga.com/player/<numero>) on Cloudflare-suojauksen takana,
-  joten skriptin haku palauttaa usein 403-virheen. Silloin /pdga näyttää
-  linkin profiiliin ilman ratingia.
-- Metrixin pelaajasivu vaatii kirjautumisen. Aseta `.env`-tiedostoon
-  `METRIX_COOKIE` (selaimen Cookie-otsake kirjautuneena), niin /metrix ja
-  seuran tunnistus toimivat. Ilman sitä näytetään vain linkki.
+  joten skriptin haku palauttaa usein 403-virheen. Siksi tiedot haetaan
+  PDGA:n virallisesta API:sta (`pdga_api.py`), kun `PDGA_API_USER` ja
+  `PDGA_API_PASSWORD` on asetettu. Muuten /pdga näyttää linkin profiiliin.
+- Metrixin pelaajasivu vaatii kirjautumisen, joka hoidetaan tiedostossa
+  `metrix_login.py`. Ilman kirjautumista näytetään vain linkki.
 """
 from __future__ import annotations
 
 import html
 import re
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from bs4 import BeautifulSoup
 
 from .http import FetchError, HttpClient
+
+if TYPE_CHECKING:
+    from .pdga_api import PdgaApi
 
 PDGA_PLAYER_URL = "https://www.pdga.com/player/{number}"
 METRIX_PLAYER_URL = "https://discgolfmetrix.com/player/{id}"
@@ -61,11 +65,48 @@ def parse_pdga_player(text: str, number: str) -> PdgaPlayer:
     )
 
 
-async def fetch_pdga_player(http: HttpClient, number: str) -> PdgaPlayer:
+_MEMBERSHIP = {"current": "Voimassa", "expired": "Vanhentunut"}
+_CLASSIFICATION = {"P": "Pro", "A": "Amateur"}
+
+
+def pdga_player_from_api(data: dict, number: str) -> PdgaPlayer:
+    """Muuntaa PDGA:n API:n players-vastauksen rivin `PdgaPlayer`-olioksi."""
+    name = " ".join(x for x in (data.get("first_name"), data.get("last_name")) if x) or f"PDGA #{number}"
+    rating = str(data.get("rating") or "").strip()
+    if rating and (eff := str(data.get("rating_effective_date") or "").strip()):
+        rating = f"{rating} ({eff})"
+    status = str(data.get("membership_status") or "").strip()
+    membership = _MEMBERSHIP.get(status.lower(), status)
+    if membership and (exp := str(data.get("membership_expiration_date") or "").strip()):
+        membership = f"{membership} ({exp} asti)"
+    cls = str(data.get("classification") or "").strip()
+    location = ", ".join(str(x) for x in (data.get("city"), data.get("state_prov"), data.get("country")) if x)
+    return PdgaPlayer(
+        number=number,
+        url=PDGA_PLAYER_URL.format(number=number),
+        name=name,
+        rating=rating,
+        classification=_CLASSIFICATION.get(cls, cls),
+        membership=membership,
+        location=location,
+    )
+
+
+async def fetch_pdga_player(http: HttpClient, number: str, api: "PdgaApi | None" = None) -> PdgaPlayer:
+    """Hakee pelaajan PDGA:n API:sta, jos tunnukset on asetettu, muuten pdga.com-sivulta."""
+    url = PDGA_PLAYER_URL.format(number=number)
+    if api is not None and api.configured:
+        try:
+            data = await api.player(number)
+        except FetchError:
+            return PdgaPlayer(number=number, url=url, available=False)
+        if data is None:
+            return PdgaPlayer(number=number, url=url, name=f"PDGA #{number} – pelaajaa ei löytynyt")
+        return pdga_player_from_api(data, number)
     try:
-        return parse_pdga_player(await http.get_text(PDGA_PLAYER_URL.format(number=number), timeout=15), number)
+        return parse_pdga_player(await http.get_text(url, timeout=15), number)
     except FetchError:
-        return PdgaPlayer(number=number, url=PDGA_PLAYER_URL.format(number=number), available=False)
+        return PdgaPlayer(number=number, url=url, available=False)
 
 
 # --------------------------------------------------------------------------- #
@@ -142,13 +183,3 @@ def parse_metrix_player(text: str, metrix_id: str) -> MetrixPlayer:
                 player.rounds.append(RatingRound(date=tds[2], competition=tds[0], rating=max(candidates)))
         break
     return player
-
-
-async def fetch_metrix_player(http: HttpClient, metrix_id: str, cookie: str) -> MetrixPlayer:
-    url = METRIX_PLAYER_URL.format(id=metrix_id)
-    if not cookie:
-        return MetrixPlayer(metrix_id=metrix_id, url=url, available=False)
-    try:
-        return parse_metrix_player(await http.get_text(url, headers={"Cookie": cookie}, timeout=20), metrix_id)
-    except FetchError:
-        return MetrixPlayer(metrix_id=metrix_id, url=url, available=False)

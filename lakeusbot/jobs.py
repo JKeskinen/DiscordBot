@@ -30,7 +30,6 @@ from .services import metrix_lists, pdga_discs
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
 from .services.metrix_results import fetch_results
-from .services.players import fetch_metrix_player
 
 if TYPE_CHECKING:
     from .bot import LakeusBot
@@ -64,6 +63,7 @@ class Jobs(commands.Cog):
         self.refresh_results.change_interval(minutes=cfg.results_interval_min)
         self.refresh_discs.change_interval(minutes=cfg.discs_interval_min)
         self._lists_lock = asyncio.Lock()
+        self._club_checked: set[str] = set()   # pelaajat, joiden seura on jo tarkistettu profiilista
 
     async def cog_load(self) -> None:
         for loop in (self.refresh_competitions, self.refresh_details, self.refresh_results, self.refresh_discs):
@@ -228,9 +228,10 @@ class Jobs(commands.Cog):
             for r in podium:
                 if not r.metrix_id:
                     continue
-                if r.metrix_id not in members and cfg.metrix_cookie:
-                    # Tuntematon pelaaja: tarkistetaan profiilista, kuuluuko hän seuraan.
-                    profile = await fetch_metrix_player(self.bot.http_client, r.metrix_id, cfg.metrix_cookie)
+                if r.metrix_id not in members and r.metrix_id not in self._club_checked and self.bot.metrix.configured:
+                    # Tuntematon pelaaja: tarkistetaan profiilista (kerran), kuuluuko hän seuraan.
+                    self._club_checked.add(r.metrix_id)
+                    profile = await self.bot.metrix.fetch_player(r.metrix_id)
                     if any(cfg.club_name.lower() in c.lower() for c in profile.clubs):
                         await self.db.add_club_member(r.metrix_id, r.name, self.bot.now())
                         members.add(r.metrix_id)
