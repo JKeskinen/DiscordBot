@@ -16,6 +16,9 @@ Väärinkäytön estämiseksi:
 Botti tarvitsee oikeuden "Hallitse rooleja", ja sen oman roolin pitää olla roolilistassa
 CLUB-roolin yläpuolella.
 
+Kun seuran jäsen linkittää Metrix-numeronsa ja saa roolin, botti vastaa tervehdyksellä
+(CLUB_WELCOME) ja jäseneduilla. Vastaus näkyy vain hänelle.
+
 Jäsenedut luetaan .env-tiedostosta: kaikki avaimet, jotka päättyvät "_alennuskoodi" tai
 "_alennus" (kirjainkoolla ei väliä), esimerkiksi
 
@@ -135,6 +138,18 @@ class Club(commands.Cog):
 
     async def _notify(self, text: str) -> None:
         await self.bot.send_to("admin", content=text)
+
+    async def welcome_for(self, discord_id: int) -> str | None:
+        """Tervehdys ja jäsenedut, jos käyttäjällä on CLUB-rooli (näytetään /metrix linkita -komennon jälkeen)."""
+        guild = self._guild()
+        role = self._role(guild) if guild else None
+        member = await self._member(guild, str(discord_id)) if role else None
+        if member is None or role not in member.roles:
+            return None
+        cfg = self.bot.config
+        text = cfg.club_welcome.replace("{seura}", cfg.club_name).replace("{nimi}", member.display_name)
+        perks = read_perks()
+        return f"{text}\n\n{perks_text(perks)}" if perks else text
 
     # -------------------------------------------------------------- #
     @app_commands.command(name="edut", description="Seuran jäsenedut ja alennuskoodit (vain seuran jäsenille)")
