@@ -61,8 +61,9 @@ def test_week_and_winner():
     assert story.data[:8] == b"\x89PNG\r\n\x1a\n"
 
 
-def test_overall_winner():
+
+def test_class_winner_without_class():
     now = datetime(2026, 12, 6, 20, 0, tzinfo=TZ)
     week = played_between(parse_activity(PAGE, TZ), week_start(now), now)
-    results = {"501": CompetitionResults("501", "FGK", [ResultRow(1, "Harri Paavola", "MPO", to_par="+8", metrix_id="1")])}
+    results = {"501": CompetitionResults("501", "FGK", [ResultRow(1, "Harri Paavola", "", to_par="+8", metrix_id="1")])}
     assert "Onnittelut voitosta Harri Paavola!" in winners(build_week(week, results))
