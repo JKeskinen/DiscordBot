@@ -4,9 +4,8 @@ Huomioita:
 - PDGA:n pelaajasivu (pdga.com/player/<numero>) on Cloudflare-suojauksen takana,
   joten skriptin haku palauttaa usein 403-virheen. Silloin /pdga näyttää
   linkin profiiliin ilman ratingia.
-- Metrixin pelaajasivu vaatii kirjautumisen. Aseta `.env`-tiedostoon
-  `METRIX_COOKIE` (selaimen Cookie-otsake kirjautuneena), niin /metrix ja
-  seuran tunnistus toimivat. Ilman sitä näytetään vain linkki.
+- Metrixin pelaajasivu vaatii kirjautumisen, joka hoidetaan tiedostossa
+  `metrix_login.py`. Ilman kirjautumista näytetään vain linkki.
 """
 from __future__ import annotations
 
@@ -142,13 +141,3 @@ def parse_metrix_player(text: str, metrix_id: str) -> MetrixPlayer:
                 player.rounds.append(RatingRound(date=tds[2], competition=tds[0], rating=max(candidates)))
         break
     return player
-
-
-async def fetch_metrix_player(http: HttpClient, metrix_id: str, cookie: str) -> MetrixPlayer:
-    url = METRIX_PLAYER_URL.format(id=metrix_id)
-    if not cookie:
-        return MetrixPlayer(metrix_id=metrix_id, url=url, available=False)
-    try:
-        return parse_metrix_player(await http.get_text(url, headers={"Cookie": cookie}, timeout=20), metrix_id)
-    except FetchError:
-        return MetrixPlayer(metrix_id=metrix_id, url=url, available=False)

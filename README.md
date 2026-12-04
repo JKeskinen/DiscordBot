@@ -134,9 +134,9 @@ Lokit ovat kansiossa `data/logs/`.
 
 - **PDGA:n pelaajasivut** ovat Cloudflare-suojauksen takana. Jos sivu ei aukea botille,
   `/pdga profiili` näyttää linkin profiiliin ilman ratingia.
-- **Metrixin pelaajasivut** vaativat kirjautumisen. Ilman `METRIX_COOKIE`-asetusta
-  `/metrix profiili` näyttää vain linkin, eikä seuran pelaajia tunnisteta automaattisesti
-  (jäsenet voi lisätä käsin komennolla `/seura lisaa`).
+- **Metrixin pelaajasivut** vaativat kirjautumisen. Ilman `METRIX_EMAIL`- ja
+  `METRIX_PASSWORD`-asetuksia (tai `METRIX_COOKIE`) `/metrix profiili` näyttää vain linkin,
+  eikä seuran pelaajia tunnisteta automaattisesti (jäsenet voi lisätä käsin komennolla `/seura lisaa`).
 - **Tjing-kisojen** paikkatilannetta ei haeta. Kisan tiedoissa näytetään linkki Tjingiin.
 - **Tasoitustulokset (HC)** näytetään, kun Metrix julkaisee ne tulosrajapinnassa.
 - **Lentonumerot** eivät tule PDGA:lta, vaan ne tallennetaan itse (`/lentonumerot`).

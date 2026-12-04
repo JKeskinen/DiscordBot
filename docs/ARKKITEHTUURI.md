@@ -43,7 +43,8 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/services/metrix_lists.py` | Metrixin kisalistat (`competitions_server.php`) |
 | `lakeusbot/services/metrix_competition.py` | Yksittäinen kisasivu: ilmoittautumisajat, paikat, luokat |
 | `lakeusbot/services/metrix_results.py` | Tulokset Metrixin JSON-rajapinnasta |
-| `lakeusbot/services/players.py` | PDGA- ja Metrix-pelaajasivut |
+| `lakeusbot/services/players.py` | PDGA- ja Metrix-pelaajasivujen jäsennys |
+| `lakeusbot/services/metrix_login.py` | Kirjautuminen Metrixiin pelaajasivuja varten |
 | `lakeusbot/services/pdga_discs.py` | PDGA:n hyväksyttyjen kiekkojen CSV ja kiekon kuva |
 | `scripts/migrate_old_db.py` | Vanhan botin linkitysten ja lentonumeroiden siirto |
 | `tests/` | Testit; `tests/samples/` sisältää lyhennetyt esimerkkisivut |

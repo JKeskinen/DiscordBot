@@ -89,6 +89,8 @@ class Config:
     finland_lookahead_days: int = 14
     announce_on_first_run: bool = False
     metrix_cookie: str = field(default="", repr=False)
+    metrix_email: str = field(default="", repr=False)
+    metrix_password: str = field(default="", repr=False)
 
     @classmethod
     def load(cls, env_file: str | os.PathLike | None = None, require_token: bool = True) -> "Config":
@@ -120,6 +122,8 @@ class Config:
             finland_lookahead_days=_int("FINLAND_LOOKAHEAD_DAYS", 14),
             announce_on_first_run=_bool("ANNOUNCE_ON_FIRST_RUN", False),
             metrix_cookie=os.environ.get("METRIX_COOKIE", "").strip(),
+            metrix_email=os.environ.get("METRIX_EMAIL", "").strip(),
+            metrix_password=os.environ.get("METRIX_PASSWORD", ""),
         )
 
     @property

@@ -29,13 +29,26 @@ class HttpClient:
 
     async def get_text(self, url: str, *, headers: dict[str, str] | None = None, timeout: float = 30) -> str:
         """Hakee sivun tekstinä. Heittää `FetchError`-poikkeuksen, jos haku ei onnistu."""
+        return await self._request("GET", url, headers=headers, timeout=timeout)
+
+    async def post_form(self, url: str, data: dict[str, str], *, timeout: float = 30) -> str:
+        """Lähettää lomakkeen (esim. kirjautuminen) ja palauttaa vastaussivun tekstinä.
+
+        Palvelimen asettamat evästeet tallentuvat istuntoon, joten seuraavat
+        haut samaan palveluun ovat kirjautuneita.
+        """
+        return await self._request("POST", url, data=data, timeout=timeout)
+
+    async def _request(
+        self, method: str, url: str, *, headers: dict[str, str] | None = None, data: dict[str, str] | None = None, timeout: float = 30
+    ) -> str:
         all_headers = {"User-Agent": USER_AGENT, **(headers or {})}
         last_error: Exception | None = None
         async with self._sem:
             for attempt in range(1, self._retries + 1):
                 try:
-                    async with self._session.get(
-                        url, headers=all_headers, timeout=aiohttp.ClientTimeout(total=timeout)
+                    async with self._session.request(
+                        method, url, headers=all_headers, data=data, timeout=aiohttp.ClientTimeout(total=timeout)
                     ) as resp:
                         if resp.status == 404:
                             raise FetchError(f"404: {url}")

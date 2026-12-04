@@ -19,6 +19,7 @@ from discord.ext import commands
 from .config import Config
 from .db import Database
 from .services.http import HttpClient
+from .services.metrix_login import MetrixAccount
 
 log = logging.getLogger(__name__)
 
@@ -53,6 +54,7 @@ class LakeusBot(commands.Bot):
         self.db = Database(config.db_path, config.timezone)
         self._session: aiohttp.ClientSession | None = None
         self.http_client: HttpClient | None = None
+        self.metrix: MetrixAccount | None = None   # kirjautunut Metrix-haku pelaajasivuille
 
     def now(self) -> datetime:
         return datetime.now(self.config.timezone)
@@ -62,6 +64,9 @@ class LakeusBot(commands.Bot):
         await self.db.open()
         self._session = aiohttp.ClientSession()
         self.http_client = HttpClient(self._session)
+        self.metrix = MetrixAccount(
+            self.http_client, email=self.config.metrix_email, password=self.config.metrix_password, cookie=self.config.metrix_cookie
+        )
         for ext in EXTENSIONS:
             await self.load_extension(ext)
         self.tree.on_error = self.on_app_command_error

@@ -28,7 +28,6 @@ from ..services.players import (
     PDGA_PLAYER_URL,
     MetrixPlayer,
     PdgaPlayer,
-    fetch_metrix_player,
     fetch_pdga_player,
 )
 from .results import metrix_id_from
@@ -62,7 +61,7 @@ def metrix_embed(p: MetrixPlayer) -> discord.Embed:
         return discord.Embed(
             title=f"Metrix #{p.metrix_id}",
             url=p.url,
-            description="Metrixin profiilin lukeminen vaatii kirjautumisen (METRIX_COOKIE). Avaa profiili linkistä.",
+            description="Metrixin profiilin lukeminen vaatii kirjautumisen (METRIX_EMAIL ja METRIX_PASSWORD). Avaa profiili linkistä.",
             color=fmt.NEUTRAL,
         )
     e = discord.Embed(title=p.name[:256], url=p.url, color=fmt.NEUTRAL)
@@ -127,7 +126,7 @@ class Players(commands.Cog):
             await interaction.response.send_message("Metrix-numeroa ei ole linkitetty. Käytä /metrix linkita <numero>.", ephemeral=True)
             return
         await interaction.response.defer()
-        player = await fetch_metrix_player(self.bot.http_client, metrix_id, self.bot.config.metrix_cookie)
+        player = await self.bot.metrix.fetch_player(metrix_id)
         await interaction.followup.send(embed=metrix_embed(player))
 
     @metrix.command(name="linkita", description="Tallenna oma Metrix-numerosi")
