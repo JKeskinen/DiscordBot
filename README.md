@@ -52,6 +52,8 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | samoin |
 | Viikkarin palkintosijat ja seuran pelaajien podiumit | Tulokset ja seuramenestys | tunnin välein pelattujen kisojen jälkeen |
 | Uudet PDGA-hyväksytyt kiekot | Uudet kiekot | kerran vuorokaudessa |
+| Aamukooste: PDGA-kisat 30 pv eteenpäin | PDGA-kisat | joka aamu klo 7 (`DAILY_DIGEST_HOUR`) |
+| Aamukooste: oman maakunnan viikkarit viikon loppuun | Viikko- ja parikisat | samoin |
 
 Ensimmäisellä käynnistyksellä botti tallentaa kaikki löydetyt kisat ja kiekot
 hiljaa, ettei kanavalle tule satoja ilmoituksia kerralla.

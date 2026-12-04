@@ -8,6 +8,7 @@
 | refresh_results      | 1 h           | hakee pelattujen viikkareiden tulokset, ilmoittaa ne ja      |
 |                      |               | seuran pelaajien palkintosijat                               |
 | refresh_discs        | 24 h          | hakee PDGA:n kiekkolistan, ilmoittaa uudet kiekot            |
+| daily_digest         | klo 7.00      | aamukooste: tulevat PDGA-kisat ja viikon viikkarit           |
 
 Ensimmäisellä käynnistyksellä (tyhjä tietokanta) kaikki tallennetaan hiljaa,
 ettei kanavalle tule satoja vanhoja ilmoituksia.
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import time as dtime
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -40,6 +42,7 @@ log = logging.getLogger(__name__)
 DETAILS_HORIZON_DAYS = 120       # kuinka pitkälle eteenpäin kisasivuja tarkistetaan
 DETAILS_RECHECK_S = 6 * 3600     # kisasivun tiedot päivitetään 6 tunnin välein
 DETAILS_PER_RUN = 25             # montako kisasivua yhdellä kierroksella
+DIGEST_PDGA_DAYS = 30           # aamukoosteen PDGA-kisat näin monelta päivältä
 REG_SOON_WINDOW_S = 24 * 3600    # "ilmoittautuminen alkaa huomenna" -muistutus
 SPOTS_LEVELS = (50, 25, 10, 5)   # paikkahälytysten rajat (% paikoista jäljellä)
 
@@ -62,15 +65,16 @@ class Jobs(commands.Cog):
         self.refresh_details.change_interval(minutes=cfg.details_interval_min)
         self.refresh_results.change_interval(minutes=cfg.results_interval_min)
         self.refresh_discs.change_interval(minutes=cfg.discs_interval_min)
+        self.daily_digest.change_interval(time=dtime(cfg.digest_hour, cfg.digest_minute, tzinfo=cfg.timezone))
         self._lists_lock = asyncio.Lock()
         self._club_checked: set[str] = set()   # pelaajat, joiden seura on jo tarkistettu profiilista
 
     async def cog_load(self) -> None:
-        for loop in (self.refresh_competitions, self.refresh_details, self.refresh_results, self.refresh_discs):
+        for loop in (self.refresh_competitions, self.refresh_details, self.refresh_results, self.refresh_discs, self.daily_digest):
             loop.start()
 
     async def cog_unload(self) -> None:
-        for loop in (self.refresh_competitions, self.refresh_details, self.refresh_results, self.refresh_discs):
+        for loop in (self.refresh_competitions, self.refresh_details, self.refresh_results, self.refresh_discs, self.daily_digest):
             loop.cancel()
 
     # ------------------------------------------------------------------ #
@@ -269,8 +273,50 @@ class Jobs(commands.Cog):
             log.exception("Kiekkolistan päivitys epäonnistui")
 
     # ------------------------------------------------------------------ #
+    # 5. Päivittäinen kooste (vanhan botin "digest")
+    # ------------------------------------------------------------------ #
+    async def build_digest(self) -> dict[str, list]:
+        """Kokoaa aamukoosteen. Palauttaa {kanava-avain: [upotukset]}.
+
+        - "pdga": PDGA-kisat koko Suomesta seuraavalta 30 päivältä
+        - "weekly": oman maakunnan viikko- ja parikisat tämän viikon loppuun
+        """
+        cfg = self.bot.config
+        now = self.bot.now()
+        today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        week_end = today + timedelta(days=7 - today.weekday())   # seuraava maanantai
+        pdga = await self.db.upcoming(today, today + timedelta(days=DIGEST_PDGA_DAYS), [Kind.PDGA], limit=500)
+        weekly = await self.db.upcoming(today, week_end, [Kind.VIIKKOKISA, Kind.PARIKISA], [cfg.home_region], limit=500)
+        digest: dict[str, list] = {}
+        if pdga:
+            digest["pdga"] = fmt.comp_pages(
+                f"PDGA-kisat seuraavat {DIGEST_PDGA_DAYS} pv", pdga, fmt.COLORS[Kind.PDGA], show_spots=True
+            )[:10]
+        if weekly:
+            digest["weekly"] = fmt.comp_pages(
+                f"Viikkarit tällä viikolla – {cfg.home_region}", weekly, fmt.COLORS[Kind.VIIKKOKISA], show_kind=True, show_spots=True
+            )[:10]
+        return digest
+
+    async def post_digest(self) -> int:
+        """Lähettää aamukoosteen kanaville. Palauttaa lähetettyjen osien määrän."""
+        sent = 0
+        for key, embeds in (await self.build_digest()).items():
+            if await self.bot.send_to(key, embeds=embeds):
+                sent += 1
+        return sent
+
+    @tasks.loop(time=dtime(7, 0))
+    async def daily_digest(self) -> None:
+        try:
+            await self.post_digest()
+        except Exception:
+            log.exception("Päivittäisen koosteen lähetys epäonnistui")
+
+    # ------------------------------------------------------------------ #
     @refresh_competitions.before_loop
     @refresh_discs.before_loop
+    @daily_digest.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
 

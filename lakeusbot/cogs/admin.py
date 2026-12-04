@@ -48,7 +48,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ]),
     ("🔧 Ylläpito", [
         ("/tila", "botin ja tietokannan tila"),
-        ("/paivita", "hae tiedot heti (ylläpitäjä)"),
+        ("/paivita", "hae tiedot tai lähetä aamukooste heti (ylläpitäjä)"),
         ("/asetukset kanava", "valitse ilmoituskanavat (ylläpitäjä)"),
         ("/seura lisaa · /seura poista", "hallitse seuran pelaajia (ylläpitäjä)"),
         ("/lentonumerot", "tallenna kiekon lentonumerot (ylläpitäjä)"),
@@ -61,6 +61,7 @@ REFRESH_CHOICES = [
     app_commands.Choice(name="Ilmoittautumiset ja paikat", value="details"),
     app_commands.Choice(name="Tulokset", value="results"),
     app_commands.Choice(name="Kiekot", value="discs"),
+    app_commands.Choice(name="Päivittäinen kooste (lähetä nyt)", value="digest"),
 ]
 
 
@@ -130,6 +131,8 @@ class Admin(commands.Cog):
                 text = f"Kisasivuja päivitetty: {count}."
             elif mita.value == "results":
                 text = f"Uusia tuloksia: {await jobs.update_results()}."
+            elif mita.value == "digest":
+                text = f"Kooste lähetetty {await jobs.post_digest()} kanavalle (vain asetetuille kanaville)."
             else:
                 total, new = await jobs.update_discs()
                 text = f"Kiekkolista päivitetty: {total} kiekkoa, {new} uutta."

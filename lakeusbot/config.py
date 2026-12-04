@@ -80,6 +80,8 @@ class Config:
     timezone: ZoneInfo
     # Aikataulut minuutteina
     scrape_interval_min: int = 180
+    digest_hour: int = 7          # päivittäisen koosteen kellonaika (tunnit)
+    digest_minute: int = 0
     details_interval_min: int = 30
     results_interval_min: int = 60
     discs_interval_min: int = 24 * 60
@@ -116,6 +118,8 @@ class Config:
             country=os.environ.get("COUNTRY", "FI").strip(),
             timezone=ZoneInfo(os.environ.get("TZ_NAME", "Europe/Helsinki")),
             scrape_interval_min=_int("SCRAPE_INTERVAL_MIN", 180),
+            digest_hour=_int("DAILY_DIGEST_HOUR", 7),
+            digest_minute=_int("DAILY_DIGEST_MINUTE", 0),
             details_interval_min=_int("DETAILS_INTERVAL_MIN", 30),
             results_interval_min=_int("RESULTS_INTERVAL_MIN", 60),
             discs_interval_min=_int("DISCS_INTERVAL_MIN", 24 * 60),
