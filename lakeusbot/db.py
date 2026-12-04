@@ -12,7 +12,9 @@ Taulut lyhyesti:
     results              haetut tulokset JSON-muodossa
     players              Discord-käyttäjän PDGA-numero ja Metrix-ID
     club_members         seuran pelaajat (seuraranking)
-    club_podiums         seuran pelaajien palkintosijat
+    club_podiums         seuran pelaajien palkintosijat (/seura tilasto)
+    club_results         seuran pelaajien kaikki tulokset (pistekisa, /seura pisteet)
+    member_profiles      jäsenen Instagram-tunnus ja lupa näkyä somejulkaisuissa
     discs, discs_fts     PDGA:n hyväksymät kiekot
     flight_numbers       itse ylläpidetyt lentonumerot
     settings             palvelimen asetukset (esim. ilmoituskanavat)
@@ -31,6 +33,7 @@ from zoneinfo import ZoneInfo
 
 import aiosqlite
 
+from .scoring import ClubResult
 from .models import Competition, CompetitionDetails, CompetitionResults, HandicapRow, Kind, ResultRow
 from .services.metrix_competition import ClassInfo
 from .services.pdga_discs import Disc
@@ -119,6 +122,26 @@ CREATE TABLE IF NOT EXISTS club_podiums (
     place            INTEGER NOT NULL,
     played_at        INTEGER,
     PRIMARY KEY (metrix_id, competition_id, class_name)
+);
+
+CREATE TABLE IF NOT EXISTS club_results (
+    metrix_id        TEXT NOT NULL,
+    name             TEXT NOT NULL,
+    competition_id   TEXT NOT NULL,
+    competition_name TEXT NOT NULL,
+    kind             TEXT NOT NULL,
+    class_name       TEXT NOT NULL,
+    place            INTEGER,
+    to_par           TEXT NOT NULL DEFAULT '',
+    played_at        INTEGER,
+    PRIMARY KEY (metrix_id, competition_id, class_name)
+);
+CREATE INDEX IF NOT EXISTS idx_club_results_played ON club_results(played_at);
+
+CREATE TABLE IF NOT EXISTS member_profiles (
+    metrix_id  TEXT PRIMARY KEY,
+    instagram  TEXT,                   -- ilman @-merkkiä
+    public     INTEGER NOT NULL DEFAULT 1   -- 0 = ei nimeä somejulkaisuihin
 );
 
 CREATE TABLE IF NOT EXISTS discs (
@@ -478,19 +501,25 @@ class Database:
             return [(self._comp(r[:-1]), r[-1]) for r in await cur.fetchall()]
 
     async def needs_results(self, now: datetime, regions: list[str], limit: int = 30) -> list[CompRow]:
-        """Pelatut viikko- ja parikisat (viimeiset 3 vrk), joiden tuloksia ei ole vielä haettu.
+        """Pelatut kisat, joiden tuloksia ei ole vielä haettu.
 
-        Kisa tarkistetaan aikaisintaan 2 h alkamisen jälkeen ja sen jälkeen tunnin välein.
+        - lähimaakuntien viikko- ja parikisat: aikaisintaan 2 h alkamisen jälkeen
+        - PDGA-kisat koko Suomesta: aikaisintaan 6 h viimeisen kisapäivän alun jälkeen,
+          jotta monipäiväisen kisan välitulokset eivät tallennu lopullisina
+        Haku toistetaan tunnin välein, kunnes tulokset löytyvät (enintään 5 vrk).
         """
         n = int(now.timestamp())
         return await self._comps(
             f"""
-            results_posted = 0 AND start_at < ? AND start_at > ?
-            AND kind IN ('VIIKKOKISA', 'PARIKISA')
-            AND region IN ({','.join('?' * len(regions)) or "''"})
+            results_posted = 0 AND start_at > ?
             AND (results_checked_at IS NULL OR results_checked_at < ?)
+            AND (
+                (kind IN ('VIIKKOKISA', 'PARIKISA') AND start_at < ?
+                 AND region IN ({','.join('?' * len(regions)) or "''"}))
+                OR (kind = 'PDGA' AND COALESCE(end_at, start_at) < ?)
+            )
             """,
-            (n - 2 * 3600, n - 3 * 86400, *regions, n - 3600),
+            (n - 5 * 86400, n - 3600, n - 2 * 3600, *regions, n - 6 * 3600),
             order="start_at",
             limit=limit,
         )
@@ -615,6 +644,60 @@ class Database:
             (*params, limit),
         ) as cur:
             return [tuple(r) for r in await cur.fetchall()]
+
+    # ------------------------------------------------------------------ #
+    # Seuran pistekisa ja somejulkaisut
+    # ------------------------------------------------------------------ #
+    async def add_club_result(self, r: ClubResult) -> bool:
+        """Tallentaa jäsenen tuloksen. Palauttaa True, jos tulos oli uusi."""
+        cur = await self.db.execute(
+            "INSERT OR IGNORE INTO club_results VALUES (?,?,?,?,?,?,?,?,?)",
+            (r.metrix_id, r.name, r.competition_id, r.competition_name, r.kind.value,
+             r.class_name, r.place, r.to_par, r.played_at),
+        )
+        await self.db.commit()
+        return cur.rowcount > 0
+
+    async def club_results_between(self, since: datetime | None, until: datetime | None) -> list[ClubResult]:
+        conds, params = [], []
+        if since:
+            conds.append("played_at >= ?")
+            params.append(_ts(since))
+        if until:
+            conds.append("played_at < ?")
+            params.append(_ts(until))
+        where = ("WHERE " + " AND ".join(conds)) if conds else ""
+        async with self.db.execute(f"SELECT * FROM club_results {where} ORDER BY played_at, competition_name", params) as cur:
+            return [ClubResult(r[0], r[1], r[2], r[3], Kind(r[4]), r[5], r[6], r[7], r[8]) for r in await cur.fetchall()]
+
+    async def set_instagram(self, metrix_id: str, handle: str | None) -> None:
+        await self.db.execute(
+            "INSERT INTO member_profiles(metrix_id, instagram) VALUES (?,?) "
+            "ON CONFLICT(metrix_id) DO UPDATE SET instagram = excluded.instagram",
+            (metrix_id, handle),
+        )
+        await self.db.commit()
+
+    async def set_public(self, metrix_id: str, public: bool) -> None:
+        await self.db.execute(
+            "INSERT INTO member_profiles(metrix_id, public) VALUES (?,?) "
+            "ON CONFLICT(metrix_id) DO UPDATE SET public = excluded.public",
+            (metrix_id, int(public)),
+        )
+        await self.db.commit()
+
+    async def member_profiles(self) -> dict[str, tuple[str | None, bool]]:
+        """metrix_id -> (Instagram-tunnus, saako nimen julkaista)."""
+        async with self.db.execute("SELECT metrix_id, instagram, public FROM member_profiles") as cur:
+            return {r[0]: (r[1], bool(r[2])) for r in await cur.fetchall()}
+
+    async def discord_ids_for(self, metrix_ids: list[str]) -> dict[str, str]:
+        """Metrix-ID -> Discord-käyttäjän ID niille, jotka ovat linkittäneet tunnuksensa."""
+        if not metrix_ids:
+            return {}
+        q = ",".join("?" * len(metrix_ids))
+        async with self.db.execute(f"SELECT metrix, discord_id FROM players WHERE metrix IN ({q})", metrix_ids) as cur:
+            return {r[0]: r[1] for r in await cur.fetchall()}
 
     # ------------------------------------------------------------------ #
     # Kiekot

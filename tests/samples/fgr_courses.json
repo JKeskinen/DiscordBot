@@ -1,0 +1,7 @@
+{"data": [
+ {"slug": "ahonkyla-discgolf", "name": "Ahonkylän frisbeegolfrata", "cityName": "Ilmajoki", "lat": 62.75, "lng": 22.62, "holeCount": 18, "closed": false, "winter": "2"},
+ {"slug": "ahonkyla-discgolf-puttirata", "name": "Ahonkylä DiscGolf Puttirata", "cityName": "Ilmajoki", "lat": 62.75, "lng": 22.62, "holeCount": 9, "closed": false, "winter": "4"},
+ {"slug": "frisbeegolf-kalajarvi", "name": "Frisbeegolf Kalajärvi", "cityName": "Seinäjoki", "lat": 62.5742, "lng": 23.1064, "holeCount": 18, "closed": false, "winter": null},
+ {"slug": "honkakylan-frisbeegolfrata", "name": "Honkakylän frisbeegolfrata", "cityName": "Seinäjoki", "lat": 62.80, "lng": 22.85, "holeCount": 18, "closed": false, "winter": "3"},
+ {"slug": "suljettu-rata", "name": "Suljettu rata", "cityName": "Seinäjoki", "lat": 62.79, "lng": 22.84, "holeCount": 9, "closed": true, "winter": null}
+], "meta": {"total": 5, "take": 100, "skip": 0}}

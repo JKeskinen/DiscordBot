@@ -74,6 +74,33 @@ Automaattiset ilmoitukset ovat `jobs.py`:ssä. Esimerkkejä:
 - Ilmoitusten ulkoasu: `formatting.py`, esim. `new_competitions_embeds` tai `results_embed`.
 - Hakuvälit: `.env`-tiedoston `*_INTERVAL_MIN`-asetukset.
 
+## Pistekisan sääntöjen muuttaminen
+
+Säännöt ovat tiedoston `lakeusbot/scoring.py` alussa:
+
+```python
+PARTICIPATION_POINTS = 1                # osallistuminen
+PODIUM_BONUS = {1: 5, 2: 3, 3: 2}       # lisäpisteet sijoista
+KIND_MULTIPLIER = {Kind.PDGA: 2}        # PDGA-kisat tuplana
+```
+
+Esimerkiksi neljännen sijan lisäpiste: `PODIUM_BONUS = {1: 5, 2: 3, 3: 2, 4: 1}`.
+Pisteet lasketaan aina tallennetuista tuloksista, joten muutos näkyy heti myös vanhoissa kisoissa.
+Päivitä samalla `/seura pisteet` -komennon alateksti (`cogs/results.py`) ja testi `tests/test_social.py`.
+
+## Instagram-tarinoiden ulkoasu
+
+Ulkoasu on tiedostossa `lakeusbot/stories.py`: värit (`BACKGROUND_TOP`, `TEXT`, ...),
+fonttikoot ja rivimäärät (`MAX_PODIUM_ROWS`, `MAX_UPCOMING`). Seuran pääväri ja logo
+tulevat `.env`-tiedostosta (`CLUB_COLOR`, `CLUB_LOGO`). Tervehdysvideon tekstit ovat
+funktiossa `greeting_texts` ja animaatio funktiossa `greeting_frames`.
+
+Kokeile muutosta ilman Discordia:
+
+```bash
+python -c "from lakeusbot import stories; from lakeusbot.services.weather import Forecast; g = stories.greeting_texts('Ahonkylä', True, Forecast('x', 8, 3, 0, 1), 5, []); open('keli.mp4', 'wb').write(stories.greeting_video(stories.Brand('Lakeus Disc Golf'), g).data)"
+```
+
 ## Kun Metrix muuttaa sivujaan
 
 Jos kisoja tai tietoja ei enää löydy, sivun rakenne on todennäköisesti muuttunut.

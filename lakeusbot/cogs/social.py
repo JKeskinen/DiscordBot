@@ -1,0 +1,275 @@
+"""Somejulkaisut: Instagram-tarinat ja kotiradan tila.
+
+    /tarina onnistumiset [jakso]   seuran palkintosijat ja pistekisan kärki (kuva)
+    /tarina kisat [paivia]         tulevat kisat kotiradalla (kuva)
+    /tarina keli                   animoitu kelitervehdys (video)
+    /rata tila                     onko kotirata auki, ja mistä tieto tulee
+    /rata kiinni [syy]             ylläpitäjä merkitsee radan kiinni (ohittaa automaattisen tiedon)
+    /rata auki                     ylläpitäjä merkitsee radan auki
+    /rata automaattinen            palataan frisbeegolfradat.fi:n tietoon
+
+Botti ei julkaise Instagramiin itse. Se lähettää kuvan tai videon ja valmiin
+saatetekstin Discordiin, josta ne voi tallentaa ja julkaista tarinana.
+
+Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR somekanavalle
+(`/asetukset kanava` → Somejulkaisut), jos sää on komia. Rata auki: "Nyt on oikein
+hyvä keli tulla heittämään!". Rata kiinni: "<rata> on tänään kiinni, mutta sää on
+komia!" ja lähiradat.
+
+Tiedot: sää Ilmatieteen laitokselta (services/weather.py), radan tila ja
+lähiradat frisbeegolfradat.fi:stä (services/fgr.py), kuvat stories.py:ssä.
+"""
+from __future__ import annotations
+
+import asyncio
+import io
+import logging
+from datetime import datetime, time, timedelta
+from typing import TYPE_CHECKING
+
+import discord
+from discord import app_commands
+from discord.ext import commands, tasks
+
+from ..scoring import PERIODS, period_start
+from ..services.fgr import ATTRIBUTION, CourseStatus, FgrClient
+from ..services.http import FetchError
+from ..services.weather import Forecast, fetch_forecast
+from ..stories import (
+    Brand,
+    Story,
+    greeting_texts,
+    greeting_video,
+    results_story,
+    upcoming_story,
+)
+
+if TYPE_CHECKING:
+    from ..bot import LakeusBot
+    from ..db import CompRow
+
+log = logging.getLogger(__name__)
+
+OVERRIDE_KEY = "course.override"        # "" = automaattinen, "open", "closed:<syy>"
+LAST_GREETING_KEY = "greeting.last_date"
+PERIOD_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in PERIODS.items()]
+CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
+
+
+def course_matches(course: str, home: str) -> bool:
+    """Onko kisan rata kotirata? Verrataan kotiradan nimen ensimmäiseen sanaan ("Ahonkylä")."""
+    key = (home.split() or [""])[0].lower()
+    return bool(key) and key in (course or "").lower()
+
+
+class Social(commands.Cog):
+    def __init__(self, bot: "LakeusBot"):
+        self.bot = bot
+        self.db = bot.db
+        cfg = bot.config
+        if cfg.greeting_hour is not None and 0 <= cfg.greeting_hour <= 23:
+            self.daily_greeting.change_interval(time=time(hour=cfg.greeting_hour, tzinfo=cfg.timezone))
+            self.daily_greeting.start()
+
+    async def cog_unload(self) -> None:
+        self.daily_greeting.cancel()
+
+    @property
+    def brand(self) -> Brand:
+        c = self.bot.config
+        return Brand.from_config(c.club_name, c.club_color, c.club_logo)
+
+    @property
+    def fgr(self) -> FgrClient:
+        return FgrClient(self.bot.http_client)
+
+    # -------------------------------------------------------------- #
+    # Tiedot tarinoihin
+    # -------------------------------------------------------------- #
+    async def course_status(self) -> tuple[CourseStatus, object | None]:
+        """Kotiradan tila: ylläpitäjän asetus voittaa, muuten frisbeegolfradat.fi."""
+        override = await self.db.get_setting(OVERRIDE_KEY) or ""
+        course = None
+        auto = CourseStatus(True)
+        try:
+            auto, course = await self.fgr.status(self.bot.config.home_course_slug, self.bot.now().date())
+        except (FetchError, ValueError, KeyError) as exc:
+            log.warning("Radan tilaa ei saatu frisbeegolfradat.fi:stä: %s", exc)
+        if override == "open":
+            return CourseStatus(True, source="ylläpitäjä"), course
+        if override.startswith("closed"):
+            return CourseStatus(False, override.partition(":")[2], "ylläpitäjä"), course
+        return auto, course
+
+    async def forecast(self) -> Forecast | None:
+        cfg = self.bot.config
+        try:
+            return await fetch_forecast(self.bot.http_client, cfg.weather_place, self.bot.now(), cfg.timezone)
+        except Exception as exc:  # noqa: BLE001 - säätä ei saatu: tervehdys tehdään ilman sitä
+            log.warning("Sääennustetta ei saatu: %s", exc)
+            return None
+
+    async def nearby(self, home) -> list[str]:
+        cfg = self.bot.config
+        if cfg.nearby_courses:
+            return list(cfg.nearby_courses)
+        try:
+            courses = await self.fgr.nearby(home, list(cfg.nearby_cities), self.bot.now().date())
+        except (FetchError, ValueError, KeyError) as exc:
+            log.warning("Lähiratoja ei saatu: %s", exc)
+            return []
+        return [c.label for c in courses]
+
+    async def home_competitions(self, days: int) -> list["CompRow"]:
+        now = self.bot.now()
+        rows = await self.db.upcoming(now, now + timedelta(days=days))
+        out = []
+        for row in rows:
+            if course_matches(row.course, self.bot.config.home_course):
+                out.append(await self.db.get_competition(row.id) or row)  # luokat mukaan
+        return out
+
+    async def build_greeting(self) -> tuple[Story, bool]:
+        """Kelitervehdys. Palauttaa (tarina, onko keli komia)."""
+        cfg = self.bot.config
+        status, course = await self.course_status()
+        forecast = await self.forecast()
+        nearby = [] if status.is_open else await self.nearby(course)
+        next_comp = ""
+        if status.is_open:
+            comps = await self.home_competitions(7)
+            if comps:
+                c = comps[0]
+                next_comp = f"{c.name} ({c.start_at:%d.%m. klo %H:%M})" if c.start_at else c.name
+        sources = ["Sää: Ilmatieteen laitos"] if forecast else []
+        if status.source in ("tiedote", "talvi") or (nearby and not cfg.nearby_courses):
+            sources.append(ATTRIBUTION)
+        g = greeting_texts(
+            cfg.home_course, status.is_open, forecast, cfg.nice_weather_min_temp, nearby, next_comp,
+            reason="" if status.reason in ("", "suljettu") else status.reason, footer=" · ".join(sources),
+        )
+        story = await asyncio.to_thread(greeting_video, self.brand, g)
+        return story, g.nice
+
+    # -------------------------------------------------------------- #
+    # Lähetys
+    # -------------------------------------------------------------- #
+    @staticmethod
+    def _message(story: Story) -> tuple[str, discord.File]:
+        caption = story.caption if len(story.caption) <= CAPTION_LIMIT else story.caption[:CAPTION_LIMIT] + "…"
+        content = f"Saateteksti Instagramiin:\n```\n{caption}\n```"
+        return content, discord.File(io.BytesIO(story.data), filename=story.filename)
+
+    async def _reply(self, interaction: discord.Interaction, story: Story) -> None:
+        content, file = self._message(story)
+        await interaction.followup.send(content=content, file=file)
+
+    # -------------------------------------------------------------- #
+    # /tarina
+    # -------------------------------------------------------------- #
+    tarina = app_commands.Group(
+        name="tarina",
+        description="Instagram-tarinat seuran somea varten",
+        default_permissions=discord.Permissions(manage_guild=True),
+    )
+
+    @tarina.command(name="onnistumiset", description="Kuva seuran palkintosijoista ja pistekisan kärjestä")
+    @app_commands.describe(jakso="Viikko, kuukausi tai kausi (oletus: viikko)")
+    @app_commands.choices(jakso=PERIOD_CHOICES)
+    async def tarina_onnistumiset(self, interaction: discord.Interaction, jakso: app_commands.Choice[str] | None = None) -> None:
+        await interaction.response.defer(thinking=True)
+        now = self.bot.now()
+        since, label = period_start(jakso.value if jakso else "viikko", now)
+        season_start, _ = period_start("kausi", now)
+        story = await asyncio.to_thread(
+            results_story,
+            self.brand,
+            label,
+            await self.db.club_results_between(since, None),
+            await self.db.club_results_between(season_start, None),
+            await self.db.member_profiles(),
+        )
+        await self._reply(interaction, story)
+
+    @tarina.command(name="kisat", description="Kuva tulevista kisoista kotiradalla")
+    @app_commands.describe(paivia="Montako päivää eteenpäin (oletus 14)")
+    async def tarina_kisat(self, interaction: discord.Interaction, paivia: app_commands.Range[int, 1, 60] = 14) -> None:
+        await interaction.response.defer(thinking=True)
+        comps = await self.home_competitions(paivia)
+        story = await asyncio.to_thread(upcoming_story, self.brand, self.bot.config.home_course, comps)
+        await self._reply(interaction, story)
+
+    @tarina.command(name="keli", description="Animoitu kelitervehdys (rata auki tai kiinni)")
+    async def tarina_keli(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(thinking=True)
+        story, _ = await self.build_greeting()
+        await self._reply(interaction, story)
+
+    # -------------------------------------------------------------- #
+    # /rata
+    # -------------------------------------------------------------- #
+    rata = app_commands.Group(name="rata", description="Kotiradan tila")
+
+    @rata.command(name="tila", description="Onko kotirata auki")
+    async def rata_tila(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        status, _ = await self.course_status()
+        name = self.bot.config.home_course
+        text = f"{name} on auki." if status.is_open else f"{name} on kiinni" + (f" ({status.reason})." if status.reason else ".")
+        source = {"ylläpitäjä": "ylläpitäjän asetus", "tiedote": "frisbeegolfradat.fi:n tiedote",
+                  "talvi": "frisbeegolfradat.fi (ei pelattavissa talvella)"}.get(status.source, "frisbeegolfradat.fi")
+        await interaction.followup.send(f"{text}\nTieto: {source}.", ephemeral=True)
+
+    @rata.command(name="kiinni", description="Merkitse kotirata kiinni (ylläpitäjä)")
+    @app_commands.describe(syy="Syy, esim. talvikausi tai metsätyöt")
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def rata_kiinni(self, interaction: discord.Interaction, syy: str | None = None) -> None:
+        await self.db.set_setting(OVERRIDE_KEY, f"closed:{(syy or '').strip()[:80]}")
+        await interaction.response.send_message(
+            f"{self.bot.config.home_course} merkitty kiinni. Palauta automaattinen tieto komennolla /rata automaattinen.", ephemeral=True)
+
+    @rata.command(name="auki", description="Merkitse kotirata auki (ylläpitäjä)")
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def rata_auki(self, interaction: discord.Interaction) -> None:
+        await self.db.set_setting(OVERRIDE_KEY, "open")
+        await interaction.response.send_message(
+            f"{self.bot.config.home_course} merkitty auki. Palauta automaattinen tieto komennolla /rata automaattinen.", ephemeral=True)
+
+    @rata.command(name="automaattinen", description="Radan tila frisbeegolfradat.fi:stä (ylläpitäjä)")
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def rata_automaattinen(self, interaction: discord.Interaction) -> None:
+        await self.db.set_setting(OVERRIDE_KEY, "")
+        await interaction.response.send_message("Radan tila luetaan taas frisbeegolfradat.fi:stä.", ephemeral=True)
+
+    # -------------------------------------------------------------- #
+    # Aamun kelitervehdys
+    # -------------------------------------------------------------- #
+    @tasks.loop(time=time(hour=8))
+    async def daily_greeting(self) -> None:
+        try:
+            await self.post_greeting_if_nice()
+        except Exception:
+            log.exception("Kelitervehdys epäonnistui")
+
+    async def post_greeting_if_nice(self, now: datetime | None = None) -> bool:
+        """Postaa tervehdyksen somekanavalle, jos keli on komia eikä tänään ole vielä postattu."""
+        today = (now or self.bot.now()).date().isoformat()
+        if await self.db.get_setting(LAST_GREETING_KEY) == today:
+            return False
+        story, nice = await self.build_greeting()
+        if not nice:
+            log.info("Kelitervehdys ohitettu: keli ei ole komia")
+            return False
+        content, file = self._message(story)
+        if await self.bot.send_to("social", content=content, files=[file]):
+            await self.db.set_setting(LAST_GREETING_KEY, today)
+            return True
+        return False
+
+    @daily_greeting.before_loop
+    async def _wait_ready(self) -> None:
+        await self.bot.wait_until_ready()
+
+
+async def setup(bot: "LakeusBot") -> None:
+    await bot.add_cog(Social(bot))
