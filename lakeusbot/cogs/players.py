@@ -148,7 +148,7 @@ class Players(commands.Cog):
         await interaction.response.send_message(f"Metrix-numerosi {metrix_id} on tallennettu: {METRIX_PLAYER_URL.format(id=metrix_id)}", ephemeral=True)
         club = self.bot.get_cog("Club")
         if club is not None:   # seuran jäsen saa CLUB-roolin heti, ja botti toivottaa tervetulleeksi
-            await club.sync_roles(str(interaction.user.id))
+            await club.check_new_link(interaction.user.id, metrix_id)
             if welcome := await club.welcome_for(interaction.user.id):
                 await interaction.followup.send(welcome, ephemeral=True)
 
