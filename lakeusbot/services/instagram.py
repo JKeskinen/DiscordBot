@@ -1,0 +1,106 @@
+"""Tarinoiden julkaisu Instagramiin Metan virallisella rajapinnalla.
+
+Käytössä on "Instagram API with Facebook Login for Business", koska vain se sallii
+videon lähettämisen suoraan botin koneelta (ei tarvita julkista verkko-osoitetta).
+Vaatii:
+    - seuran Instagram-tilin ammattilaistiliksi (yritys tai sisällöntuottaja)
+      ja liitettynä seuran Facebook-sivuun,
+    - Metan kehittäjäsovelluksen ja sivun pääsytunnuksen (Page access token),
+      jossa on oikeudet instagram_basic, instagram_content_publish ja pages_read_engagement.
+Ohje tunnusten hankkimiseen: docs/INSTAGRAM.md. Salasanaa ei koskaan tarvita.
+
+Julkaisu kulkee kolmessa vaiheessa:
+    1. POST /<IG_ID>/media  media_type=STORIES, upload_type=resumable  -> säiliön id
+    2. POST rupload.facebook.com/ig-api-upload/<versio>/<säiliö>        videon tavut
+    3. odotetaan, että säiliön status_code on FINISHED, ja
+       POST /<IG_ID>/media_publish creation_id=<säiliö>                -> julkaistun tarinan id
+
+Kuvatarinat (esim. tulevat kisat) muutetaan ensin lyhyeksi videoksi, koska suora
+lähetys koneelta onnistuu rajapinnassa vain videoille.
+
+Rajoja: 100 rajapinnan kautta julkaistua julkaisua vuorokaudessa, tarinavideo 3–60 s,
+enintään 100 Mt, H.264, 23–60 fps. Botin tarinat ovat näiden sisällä.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+
+import aiohttp
+
+log = logging.getLogger(__name__)
+
+API_VERSION = "v25.0"
+GRAPH = f"https://graph.facebook.com/{API_VERSION}"
+RUPLOAD = f"https://rupload.facebook.com/ig-api-upload/{API_VERSION}"
+POLL_SECONDS = 5
+POLL_TIMEOUT = 300            # Instagram käsittelee videon yleensä alle minuutissa
+
+
+class InstagramError(Exception):
+    """Julkaisu epäonnistui. Viestissä on Metan virheilmoitus."""
+
+
+@dataclass
+class InstagramClient:
+    session: aiohttp.ClientSession
+    user_id: str              # Instagram-ammattilaistilin id (INSTAGRAM_USER_ID)
+    token: str                # sivun pääsytunnus (INSTAGRAM_ACCESS_TOKEN)
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.user_id and self.token)
+
+    # -------------------------------------------------------------- #
+    async def _json(self, method: str, url: str, **kwargs) -> dict:
+        async with self.session.request(method, url, timeout=aiohttp.ClientTimeout(total=120), **kwargs) as resp:
+            try:
+                data = await resp.json(content_type=None)
+            except ValueError:
+                data = {}
+            if resp.status >= 400 or "error" in data:
+                err = data.get("error", {}) if isinstance(data, dict) else {}
+                raise InstagramError(err.get("error_user_msg") or err.get("message") or f"HTTP {resp.status}")
+            return data
+
+    async def account_name(self) -> str:
+        """Tilin käyttäjänimi: kevyt tarkistus, että tunnus ja tilin id toimivat."""
+        data = await self._json("GET", f"{GRAPH}/{self.user_id}", params={"fields": "username", "access_token": self.token})
+        return data.get("username", "")
+
+    async def publish_story_video(self, video: bytes) -> str:
+        """Julkaisee MP4-videon tarinana ja palauttaa julkaisun id:n."""
+        if not self.configured:
+            raise InstagramError("Instagram-tunnuksia ei ole asetettu (INSTAGRAM_USER_ID, INSTAGRAM_ACCESS_TOKEN)")
+        # 1. Säiliö
+        container = await self._json("POST", f"{GRAPH}/{self.user_id}/media", data={
+            "media_type": "STORIES", "upload_type": "resumable", "access_token": self.token,
+        })
+        cid = container["id"]
+        # 2. Videon tavut suoraan koneelta
+        await self._json("POST", f"{RUPLOAD}/{cid}", data=video, headers={
+            "Authorization": f"OAuth {self.token}", "offset": "0", "file_size": str(len(video)),
+        })
+        # 3. Odotetaan käsittelyä ja julkaistaan
+        await self._wait_finished(cid)
+        published = await self._json("POST", f"{GRAPH}/{self.user_id}/media_publish", data={
+            "creation_id": cid, "access_token": self.token,
+        })
+        log.info("Tarina julkaistu Instagramiin: %s", published.get("id"))
+        return published.get("id", "")
+
+    async def _wait_finished(self, container_id: str) -> None:
+        waited = 0
+        while waited < POLL_TIMEOUT:
+            data = await self._json("GET", f"{GRAPH}/{container_id}", params={
+                "fields": "status_code,status", "access_token": self.token,
+            })
+            status = data.get("status_code")
+            if status == "FINISHED":
+                return
+            if status in ("ERROR", "EXPIRED"):
+                raise InstagramError(f"Instagram ei hyväksynyt videota: {data.get('status') or status}")
+            await asyncio.sleep(POLL_SECONDS)
+            waited += POLL_SECONDS
+        raise InstagramError("Instagram ei käsitellyt videota viidessä minuutissa")
