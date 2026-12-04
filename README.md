@@ -11,6 +11,10 @@ kertoo Discordissa:
 - seuran sisäisen pistekisan ja onnittelut palkintosijoista (vain Discordissa)
 - Instagram-tarinat tulevista kisoista, tapahtumista ja kelistä
 
+> **PDGA:han haetaan vain kerran päivässä** (PDGA:n vaatimus). Kiekkolista, kiekkojen kuvat ja
+> pelaajien PDGA-profiilit haetaan yhdellä kertaa aamuisin (`PDGA_HOUR`), ja komennot näyttävät
+> tallennetut tiedot. PDGA-kisat tulevat Metrixistä, eivät PDGA:sta.
+
 Kaikki tiedot haetaan taustalla SQLite-tietokantaan, joten komennot vastaavat
 heti eivätkä odota Metrixiä.
 

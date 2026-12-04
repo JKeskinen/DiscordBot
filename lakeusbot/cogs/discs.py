@@ -1,7 +1,8 @@
 """Kiekkokomennot: /kiekko ja /lentonumerot.
 
 Kiekkojen tekniset tiedot tulevat PDGA:n hyväksyttyjen kiekkojen listasta,
-joka päivitetään tietokantaan kerran vuorokaudessa (jobs.py, `refresh_discs`).
+joka päivitetään tietokantaan kerran vuorokaudessa (jobs.py, `refresh_discs`). PDGA sallii haut
+vain kerran päivässä, joten /kiekko käyttää vain tallennettuja tietoja (myös kuvat).
 
 PDGA ei julkaise lentonumeroita (speed, glide, turn, fade), joten ne
 tallennetaan itse komennolla /lentonumerot. Ne näkyvät sen jälkeen /kiekko-vastauksessa.
@@ -15,8 +16,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import formatting as fmt
-from ..services.http import FetchError
-from ..services.pdga_discs import fetch_image_url
+from ..services import pdga_cache
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -39,10 +39,7 @@ class Discs(commands.Cog):
             await interaction.response.send_message(f"Kiekkoa '{malli}' ei löytynyt PDGA:n listalta.", ephemeral=True)
             return
         await interaction.response.defer()
-        try:
-            image = await fetch_image_url(self.bot.http_client, disc)
-        except FetchError:
-            image = None
+        image = await pdga_cache.cached_image(self.db, disc.cert_number)   # ei hakua PDGA:sta (kerran päivässä)
         flight = await self.db.get_flight_numbers(disc.model)
         await interaction.followup.send(embed=fmt.disc_embed(disc, image, flight))
 

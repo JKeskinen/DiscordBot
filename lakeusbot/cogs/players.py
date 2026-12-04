@@ -28,8 +28,8 @@ from ..services.players import (
     PDGA_PLAYER_URL,
     MetrixPlayer,
     PdgaPlayer,
-    fetch_pdga_player,
 )
+from ..services import pdga_cache
 from .results import metrix_id_from
 
 if TYPE_CHECKING:
@@ -41,7 +41,8 @@ def pdga_embed(p: PdgaPlayer) -> discord.Embed:
         return discord.Embed(
             title=f"PDGA #{p.number}",
             url=p.url,
-            description="PDGA:n tietoja ei saatu luettua. Avaa profiili linkistä.",
+            description="PDGA:n tiedot haetaan kerran päivässä, eikä tätä pelaajaa ole vielä haettu. "
+                        "Avaa profiili linkistä.",
             color=fmt.COLORS[Kind.PDGA],
         )
     e = discord.Embed(title=f"{p.name}"[:256], url=p.url, color=fmt.COLORS[Kind.PDGA])
@@ -104,12 +105,17 @@ class Players(commands.Cog):
         if not number:
             await interaction.response.send_message("PDGA-numeroa ei ole linkitetty. Käytä /pdga linkita <numero>.", ephemeral=True)
             return
-        await interaction.response.defer()
-        await interaction.followup.send(embed=pdga_embed(await fetch_pdga_player(self.bot.http_client, number, self.bot.pdga_api)))
+        # PDGA:sta haetaan vain kerran päivässä (services/pdga_cache.py): näytetään tallennettu tieto.
+        player = await pdga_cache.cached_player(self.db, number)
+        if player is None:
+            await pdga_cache.queue_player(self.db, number)
+            player = pdga_cache.placeholder(number)
+        await interaction.response.send_message(embed=pdga_embed(player))
 
     @pdga.command(name="linkita", description="Tallenna oma PDGA-numerosi")
     async def pdga_link(self, interaction: discord.Interaction, numero: app_commands.Range[int, 1]) -> None:
         await self.db.set_player(interaction.user.id, pdga=str(numero))
+        await pdga_cache.queue_player(self.db, str(numero))   # tiedot haetaan seuraavassa päivittäisessä ajossa
         await interaction.response.send_message(f"PDGA-numerosi {numero} on tallennettu: {PDGA_PLAYER_URL.format(number=numero)}", ephemeral=True)
 
     @pdga.command(name="poista", description="Poista oma PDGA-linkityksesi")

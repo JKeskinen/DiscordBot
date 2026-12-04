@@ -107,7 +107,7 @@ class Admin(commands.Cog):
                 ("Kisalistat", jobs.refresh_competitions),
                 ("Kisasivut", jobs.refresh_details),
                 ("Tulokset", jobs.refresh_results),
-                ("Kiekot", jobs.refresh_discs),
+                ("PDGA (kerran päivässä)", jobs.refresh_discs),
             ]
             lines = []
             for label, loop in loops:
@@ -138,8 +138,9 @@ class Admin(commands.Cog):
             elif mita.value == "digest":
                 text = f"Kooste lähetetty {await jobs.post_digest()} kanavalle (vain asetetuille kanaville)."
             else:
-                total, new = await jobs.update_discs()
-                text = f"Kiekkolista päivitetty: {total} kiekkoa, {new} uutta."
+                done = await jobs.update_discs()
+                text = ("PDGA-haku on jo tehty tänään. PDGA sallii haut vain kerran päivässä." if done is None
+                        else f"PDGA-haku tehty: {done[0]} kiekkoa, {done[1]} uutta.")
         except Exception as exc:  # näytetään virhe ylläpitäjälle, loki saa koko jäljen
             log.exception("Käsin käynnistetty päivitys epäonnistui")
             text = f"Päivitys epäonnistui: {exc}"
