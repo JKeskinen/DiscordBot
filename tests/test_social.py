@@ -310,3 +310,15 @@ def _yellow(im: Image.Image) -> bool:
     r, g, b = im.convert("RGB").split()
     both = ImageChops.multiply(r.point(lambda v: 255 if v > 200 else 0), g.point(lambda v: 255 if v > 160 else 0))
     return ImageChops.multiply(both, b.point(lambda v: 255 if v < 90 else 0)).getbbox() is not None
+
+
+def test_weather_effect_starts_with_blur(tmp_path):
+    """Sääefekti (värisävy, pilvet, lumi) ei näy alussa: kuva on ensin sellaisenaan, efekti tulee sumennuksen kanssa."""
+    photo = Image.new("RGB", (1350, 2000), (60, 90, 40))
+    photo.paste((90, 150, 230), (0, 0, 1350, 800))
+    photo.save(tmp_path / "rata.jpg")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", str(tmp_path))
+    frames = {sky: list(stories.greeting_frames(brand, stories.Greeting("Otsikko", "ala", sky=sky), seconds=9, fps=1))
+              for sky in ("aurinko", "lumi")}
+    assert frames["aurinko"][0].tobytes() == frames["lumi"][0].tobytes()       # alussa sama kuva säästä riippumatta
+    assert frames["aurinko"][-1].tobytes() != frames["lumi"][-1].tobytes()     # lopussa sää näkyy

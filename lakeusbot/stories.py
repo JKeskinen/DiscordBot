@@ -657,12 +657,14 @@ def _media(brand: Brand, total: int, fps: int):
 # Kelitervehdys seuran kuvalla (kesä- tai talvikuva)
 # ------------------------------------------------------------------ #
 # Aikajana (s):
-#   0–1,6   kuva kirkkaana, hidas zoomaus, sääefekti (säteet, pilvet puiden takana, lumi)
+#   0–1,6   kuva kirkkaana sellaisenaan, hidas zoomaus
 #   1,6     tummennus häivytetään esiin: yläosa tummempi, maa jää valoisammaksi
 #   2,2     logo ja lähteiden logot alareunaan
 #   2,7     animoitu sääkuvake ja iso lämpötila
 #   3,1 →   säärivi, otsikko, alaotsikko ja lista liukuvat esiin
-#   4,6 →   taustakuva sumenee kuin kameran syväterävyys; tekstit pysyvät terävinä
+#   4,6 →   taustakuva sumenee kuin kameran syväterävyys; tekstit pysyvät terävinä.
+#           Samalla päivän ennusteen mukainen sääefekti häivytetään esiin: värisävy,
+#           valonsäteet kuvan omasta auringosta, pilvet puiden takana, sade tai lumisade.
 #   5,0     tuntiennuste: paneeli ja sarakkeet yksi kerrallaan, kuvakkeet elävät
 # Kaikki liike piirretään alle pikselin tarkkuudella (weather_fx.paste_f).
 PHOTO_ZOOM = 0.07
@@ -670,6 +672,7 @@ PHOTO_DARK_AT, PHOTO_DARK_FOR = 1.6, 1.4
 PHOTO_LOGO_AT, PHOTO_ICON_AT = 2.2, 2.7
 PHOTO_TEXT_AT = (3.1, 3.5, 4.0, 4.5)        # säärivi, otsikko, alaotsikko, lista
 PHOTO_BLUR_AT, PHOTO_BLUR_FOR = 4.6, 3.6
+PHOTO_FX_AT, PHOTO_FX_FOR = 4.6, 1.4        # sääefekti tulee esiin sumennuksen ja tuntiennusteen kanssa
 PHOTO_BLUR_RADIUS = 16.0                    # sumennuksen säde lopussa
 PHOTO_BLUR_CONTRAST, PHOTO_BLUR_COLOR = 0.30, 0.25   # sumennus vie kontrastia ja värejä: ne palautetaan (ei maitomaista utua)
 PHOTO_FORECAST_AT, PHOTO_CELL_AT, PHOTO_CELL_GAP = 5.0, 5.3, 0.14
@@ -818,12 +821,13 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
         p = n / max(total - 1, 1)
         z = 1 + PHOTO_ZOOM * (p * p * (3 - 2 * p) * 0.35 + p * 0.65)      # pehmeä alku ja loppu
         # 1) kuvan koordinaatistossa: valo ja pilvet liikkuvat kuvan mukana, sitten yksi zoomaus kaikelle
-        scene = graded
-        if sunny:
-            scene = ImageChops.screen(scene, sun_light(sun, t, 1.0 if sky == "aurinko" else 0.6))
+        kfx = _ease((t - PHOTO_FX_AT) / PHOTO_FX_FOR)                  # sääefektin voimakkuus 0–1
+        scene = base if kfx <= 0 else graded if kfx >= 1 else Image.blend(base, graded, kfx)
+        if sunny and kfx > 0:
+            scene = ImageChops.screen(scene, sun_light(sun, t, (1.0 if sky == "aurinko" else 0.6) * kfx))
         scene = scene.convert("RGBA")
-        if clouds.visible:
-            scene.alpha_composite(clouds.layer(t, sky_area))
+        if clouds.visible and kfx > 0:
+            scene.alpha_composite(_fade(clouds.layer(t, sky_area), kfx))
         w, h = WIDTH / z, HEIGHT / z
         left, top = focus[0] - focus[0] * w / WIDTH, focus[1] - focus[1] * h / HEIGHT
         frame = scene.resize((WIDTH, HEIGHT), Image.Resampling.BICUBIC, box=(left, top, left + w, top + h))
@@ -833,8 +837,10 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
             soft = ImageEnhance.Contrast(soft).enhance(1 + PHOTO_BLUR_CONTRAST * k)
             frame = ImageEnhance.Color(soft).enhance(1 + PHOTO_BLUR_COLOR * k).convert("RGBA")
         # 2) näytön koordinaatistossa: hiukkaset, tummennus, logo, kuvake ja tekstit
-        if particles is not None:
-            particles.draw(frame, t)
+        if particles is not None and kfx > 0:
+            drops = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+            particles.draw(drops, t)
+            frame.alpha_composite(_fade(drops, kfx))
         k = _ease((t - PHOTO_DARK_AT) / PHOTO_DARK_FOR)
         if k > 0:
             dark.putalpha(shade.point(lambda a, k=k: int(a * k)))
