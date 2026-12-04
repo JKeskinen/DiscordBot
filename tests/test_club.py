@@ -3,11 +3,15 @@ from lakeusbot.cogs.club import perks_text, read_perks
 
 
 def test_read_perks():
-    env = {"UDISC_alennuskoodi": "ABC", "UPSI_alennuskoodi": " ", "Jokin_muu_alennus": "Kahvi -20 %", "DISCORD_TOKEN": "x"}
+    env = {"EDUT": "[udisc:ABC123, upsi:XYZ, kauppa:Jäsenille -15 %, paikkaX:Katsastuksista -10 %, lisää_joku:Viesti, jossa pilkku]"}
     perks = read_perks(env)
-    assert perks == [("Jokin muu", "Kahvi -20 %", False), ("UDISC", "ABC", True)]
+    assert perks == [
+        ("udisc", "ABC123", True), ("upsi", "XYZ", True), ("kauppa", "Jäsenille -15 %", False),
+        ("paikkaX", "Katsastuksista -10 %", False), ("lisää joku", "Viesti, jossa pilkku", False),
+    ]
     text = perks_text(perks)
-    assert "**UDISC**: `ABC`" in text and "**Jokin muu**: Kahvi -20 %" in text
+    assert "**udisc**: `ABC123`" in text and "**kauppa**: Jäsenille -15 %" in text
+    assert read_perks({}) == []
 
 
 async def test_welcome_for():
