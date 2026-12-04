@@ -225,8 +225,9 @@ def test_forecast_hours(now):
 def test_source_logos(tmp_path):
     Image.new("RGBA", (300, 100), (255, 255, 255, 255)).save(tmp_path / "fmi.png")
     brand = stories.Brand.from_config("Lakeus Disc Golf", "", "", "", "", "",
-                                      f"{tmp_path / 'fmi.png'},{tmp_path / 'puuttuu.png'}")
-    assert brand.source_logos == (str(tmp_path / "fmi.png"),)
-    base, _ = stories._greeting_layers(brand, stories.Greeting("Otsikko", "ala", footer="lähde: x"))
-    y = stories.FOOTER_Y - 6 + stories.SOURCE_LOGO_HEIGHT // 2
-    assert base.getpixel((540, y))[3] > 150                # logo näkyy keskellä alareunaa
+                                      f"fmi={tmp_path / 'fmi.png'},fgr={tmp_path / 'puuttuu.png'}")
+    assert brand.source_logos == (("fmi", str(tmp_path / "fmi.png")),)
+    g = stories.Greeting("Otsikko", "ala", sources=(("fmi", "sää: Ilmatieteen laitos"), ("fgr", "lähde: x")))
+    base, _ = stories._greeting_layers(brand, g)
+    row = base.crop((0, stories.FOOTER_Y - 8, stories.WIDTH, stories.FOOTER_Y + 30)).getchannel("A")
+    assert row.getbbox() is not None                      # logo ja teksti näkyvät alareunassa

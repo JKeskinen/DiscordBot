@@ -23,6 +23,7 @@ lähiradat frisbeegolfradat.fi:stä (services/fgr.py), kuvat stories.py:ssä.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import io
 import logging
 from datetime import datetime, time, timedelta
@@ -143,13 +144,14 @@ class Social(commands.Cog):
             if comps:
                 c = comps[0]
                 next_comp = f"{c.name} ({c.start_at:%d.%m. klo %H:%M})" if c.start_at else c.name
-        sources = ["Sää: Ilmatieteen laitos"] if forecast else []
+        sources = [("fmi", "sää: Ilmatieteen laitos")] if forecast else []
         if status.source in ("tiedote", "talvi") or (nearby and not cfg.nearby_courses):
-            sources.append(ATTRIBUTION)
+            sources.append(("fgr", ATTRIBUTION))
         g = greeting_texts(
             cfg.home_course, status.is_open, forecast, cfg.nice_weather_min_temp, nearby, next_comp,
-            reason="" if status.reason in ("", "suljettu") else status.reason, footer=" · ".join(sources),
+            reason="" if status.reason in ("", "suljettu") else status.reason, footer=" · ".join(t for _, t in sources),
         )
+        g = dataclasses.replace(g, sources=tuple(sources))
         story = await asyncio.to_thread(greeting_video, self.brand, g)
         return story, g.nice
 

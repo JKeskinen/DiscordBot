@@ -82,14 +82,16 @@ class Brand:
     template: str = ""               # oma pohjakuva 1080×1920 (logo mukana), käytetään sellaisenaan
     video: str = ""                  # taustavideo kelitervehdykseen (esim. MP4 radalta), tyhjä = kuva
     sun_point: tuple[float, float] | None = None  # auringon paikka taustakuvassa (0–1, 0–1), valonsäteille
-    source_logos: tuple[str, ...] = ()  # lähteiden pienet logot alareunaan tekstin sijaan (vain luvan kanssa)
+    # Lähteiden pienet logot tekstin sijaan (vain luvan kanssa): ((avain, tiedosto), ...), avain "fmi" tai "fgr"
+    source_logos: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "", template: str = "",
                     video: str = "", source_logos: str = "") -> "Brand":
         template = template if template and Path(template).is_file() else ""
         video = video if video and Path(video).is_file() else ""
-        logos = tuple(p.strip() for p in source_logos.split(",") if p.strip() and Path(p.strip()).is_file())
+        logos = tuple((k.strip().lower(), v.strip()) for k, _, v in (p.partition("=") for p in source_logos.split(","))
+                      if v.strip() and Path(v.strip()).is_file())
         return cls(club_name, parse_color(color), logo_path, find_photos(photos), template, video,
                    source_logos=logos)
 
@@ -297,26 +299,30 @@ def _footer(d: ImageDraw.ImageDraw, text: str) -> None:
     _center(d, FOOTER_Y, text, _font(21), MUTED)
 
 
-def _source_logos(img: Image.Image, paths: tuple[str, ...]) -> bool:
-    """Lähteiden pienet logot rivinä alareunaan, hieman läpikuultavina. False, jos yhtään ei saatu auki."""
-    logos = []
-    for path in paths:
-        try:
-            im = Image.open(path).convert("RGBA")
-        except OSError:
-            continue
-        w = round(im.width * SOURCE_LOGO_HEIGHT / im.height)
-        im = im.resize((w, SOURCE_LOGO_HEIGHT), Image.Resampling.LANCZOS)
-        im.putalpha(im.getchannel("A").point(lambda a: a * 80 // 100))
-        logos.append(im)
-    if not logos:
-        return False
-    gap = 40
-    x = (WIDTH - sum(im.width for im in logos) - gap * (len(logos) - 1)) // 2
-    for im in logos:
-        img.alpha_composite(im, (x, FOOTER_Y - 6))
+def _source_row(img: Image.Image, sources: tuple[tuple[str, str], ...], logos: dict[str, str]) -> None:
+    """Lähteet yhdeksi riviksi alareunaan: logo, jos sellainen on annettu, muuten pieni teksti."""
+    parts: list[Image.Image] = []
+    for key, text in sources:
+        im = None
+        if key in logos:
+            try:
+                im = Image.open(logos[key]).convert("RGBA")
+                w = round(im.width * SOURCE_LOGO_HEIGHT / im.height)
+                im = im.resize((w, SOURCE_LOGO_HEIGHT), Image.Resampling.LANCZOS)
+                im.putalpha(im.getchannel("A").point(lambda a: a * 85 // 100))
+            except OSError:
+                im = None
+        if im is None:
+            f = _font(21)
+            probe = ImageDraw.Draw(img)
+            im = Image.new("RGBA", (int(probe.textlength(text, font=f)) + 4, SOURCE_LOGO_HEIGHT), (0, 0, 0, 0))
+            _text(ImageDraw.Draw(im), (0, (SOURCE_LOGO_HEIGHT - 24) // 2), text, font=f, fill=MUTED)
+        parts.append(im)
+    gap = 36
+    x = (WIDTH - sum(im.width for im in parts) - gap * (len(parts) - 1)) // 2
+    for im in parts:
+        img.alpha_composite(im, (max(0, x), FOOTER_Y - 8))
         x += im.width + gap
-    return True
 
 
 # ------------------------------------------------------------------ #
@@ -425,6 +431,7 @@ class Greeting:
     sky: str = ""               # sääefekti: aurinko, puolipilvi, pilvi, sade, lumi, sumu (weather_fx.py)
     footer: str = ""            # lähteet, esim. "Sää: Ilmatieteen laitos · lähde: frisbeegolfradat.fi"
     hours: tuple = ()           # päivän tuntiennuste (services.weather.Hour), klo 9, 12, 15, 18
+    sources: tuple[tuple[str, str], ...] = ()   # ((avain, teksti), ...) alareunaan; logo korvaa tekstin
 
 
 def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", min_temp: float,
@@ -471,8 +478,9 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, list[tuple
     base = _decorate(Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0)), brand)
     width = WIDTH - 2 * MARGIN
     probe = ImageDraw.Draw(base)
-    logos_drawn = bool(brand.source_logos) and _source_logos(base, brand.source_logos)
-    if g.footer and not logos_drawn:                   # logot korvaavat lähdetekstin
+    if g.sources:
+        _source_row(base, g.sources, dict(brand.source_logos))
+    elif g.footer:
         _footer(probe, _fit(probe, g.footer, _font(21), width))
     layers: list[tuple[Image.Image, int, float]] = []
 
