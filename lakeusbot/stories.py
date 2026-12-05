@@ -497,21 +497,28 @@ def _week_height(lines: list[tuple[str, str, str]]) -> int:
     return sum(WEEK_ROW_HEIGHTS[kind] * rows(kind, left) for kind, left, _ in lines)
 
 
-def _render_rows(brand: Brand, title: str, subtitle: str, count: int, make_lines, today: date | None) -> bytes:
-    """Tulostarinan pohja: otsikko ja rivit. `make_lines(n)` antaa rivit n ensimmäisestä ryhmästä.
+def _rows_layer(brand: Brand, title: str, subtitle: str, count: int, make_lines
+                ) -> tuple[Image.Image, list[tuple[int, int]]]:
+    """Tulostarinan tekstit läpinäkyvälle kerrokselle: logo, otsikko ja rivit.
 
-    Paljon rivejä → teksti pienenee; viimeisenä keinona viimeisiä ryhmiä jätetään pois.
+    `make_lines(n)` antaa rivit n ensimmäisestä ryhmästä. Paljon rivejä → teksti pienenee;
+    viimeisenä keinona viimeisiä ryhmiä jätetään pois. Palauttaa (kerros, kaistat), jossa
+    kaistat ovat jokaisen tekstirivin pystyalueet (y0, y1) videon porrastettua esiin tuloa varten.
     """
-    img = _decorate(_week_background(brand, today), brand)
+    img = _decorate(Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0)), brand)
     d = ImageDraw.Draw(img)
+    bands: list[tuple[int, int]] = []
     width = WIDTH - 2 * MARGIN
     y = _header_bottom(brand)
+    bands.append((0, y))                                   # logo
+    top = y
     for line in _wrap(d, title, _font(58, True), width, 3):
         _center(d, y, line, _font(58, True), TEXT)
         y += 72
     if subtitle:
         _center(d, y + 4, _fit(d, subtitle, _font(36), width), _font(36), MUTED)
         y += 56
+    bands.append((top, y + 10))                            # otsikko
     y += 40
 
     room = SAFE_BOTTOM - y
@@ -529,20 +536,71 @@ def _render_rows(brand: Brand, title: str, subtitle: str, count: int, make_lines
             y += round(24 * scale)
             continue
         f = fonts[kind]
+        top = y
         if kind in ("cheer", "win"):
             if kind == "cheer":
                 y += round(16 * scale)
+                top = y
             for part in _wrap(d, left, f, width, 2):
                 _center(d, y, part, f, TEXT)
                 y += round((54 if kind == "cheer" else 56) * scale)
-            continue
-        x = MARGIN + (0 if kind == "comp" else 40)
-        right_w = d.textlength(right, font=f) if right else 0
-        _text(d, (x, y), _fit(d, left, f, WIDTH - MARGIN - x - right_w - 30), font=f, fill=TEXT)
-        if right:
-            _text(d, (WIDTH - MARGIN - right_w, y), right, font=f, fill=TEXT)
-        y += round(WEEK_ROW_HEIGHTS[kind] * scale)
-    return _png(img)
+        else:
+            x = MARGIN + (0 if kind == "comp" else 40)
+            right_w = d.textlength(right, font=f) if right else 0
+            _text(d, (x, y), _fit(d, left, f, WIDTH - MARGIN - x - right_w - 30), font=f, fill=TEXT)
+            if right:
+                _text(d, (WIDTH - MARGIN - right_w, y), right, font=f, fill=TEXT)
+            y += round(WEEK_ROW_HEIGHTS[kind] * scale)
+        bands.append((max(top - 4, 0), min(y + 4, HEIGHT)))
+    return img, bands
+
+
+def _render_rows(brand: Brand, title: str, subtitle: str, count: int, make_lines, today: date | None) -> bytes:
+    """Tulostarina kuvana (PNG)."""
+    img = _week_background(brand, today).convert("RGBA")
+    layer, _ = _rows_layer(brand, title, subtitle, count, make_lines)
+    img.alpha_composite(layer)
+    return _png(img.convert("RGB"))
+
+
+# Tulostarinan animaatio, samaan tapaan kuin kelitervehdyksessä: kuva näkyy ensin kirkkaana,
+# tummuu ja sumenee hieman, ja tekstit tulevat esiin rivi kerrallaan.
+ROWS_SECONDS, ROWS_FPS = 9, 30
+ROWS_TEXT_START = 0.4        # s tummennuksen alusta, kun logo ja otsikko alkavat näkyä
+ROWS_STAGGER = 0.12          # s rivien välillä
+ROWS_FADE = 0.5              # s yhden rivin esiin tulo
+
+
+def _rows_frames(brand: Brand, layer: Image.Image, bands: list[tuple[int, int]], today: date | None,
+                 seconds: int = ROWS_SECONDS, fps: int = ROWS_FPS):
+    photo = None if brand.template else _pick_photo(brand, today)
+    clear = _photo(photo) if photo else _week_background(brand, today)
+    intro = INTRO_SECONDS if photo else 0.0
+    start = intro + (ROWS_TEXT_START if photo else 0.2)
+    crops = [layer.crop((0, y0, WIDTH, y1)) for y0, y1 in bands]
+    for i in range(seconds * fps):
+        t = i / fps
+        img = _zoom(clear, 1 + ZOOM * t / seconds) if photo else clear.copy()
+        if photo:
+            img = _darken(img, _smooth((t - intro) / DARKEN_SECONDS))
+            img = _soften(img, BLUR_MAX * _smooth((t - intro - BLUR_START) / 2.0))
+        frame = img.convert("RGBA")
+        for j, ((y0, _), crop) in enumerate(zip(bands, crops)):
+            k = _smooth((t - start - j * ROWS_STAGGER) / ROWS_FADE)
+            if k <= 0:
+                break
+            frame.alpha_composite(_fade(crop, k), (0, y0))
+        yield frame
+
+
+def _rows_story(brand: Brand, title: str, subtitle: str, count: int, make_lines, today: date | None,
+                name: str, caption: str, animate: bool = True) -> Story:
+    """Tulostarina animoituna videona (MP4, ilman ffmpegiä GIF) tai kuvana (animate=False)."""
+    if not animate:
+        return Story(_render_rows(brand, title, subtitle, count, make_lines, today), f"{name}.png", caption)
+    layer, bands = _rows_layer(brand, title, subtitle, count, make_lines)
+    data, ext = encode_video(_rows_frames(brand, layer, bands, today), fps=ROWS_FPS, crf=VIDEO_CRF)
+    return Story(data, f"{name}.{ext}", caption)
 
 
 def render_club_week(brand: Brand, blocks: list["CompetitionBlock"], won: list[str], today: date | None = None) -> bytes:
@@ -570,8 +628,10 @@ def club_week_caption(brand: Brand, blocks: list["CompetitionBlock"], won: list[
     return "\n".join(lines)
 
 
-def club_week_story(brand: Brand, blocks: list["CompetitionBlock"], won: list[str], today: date | None = None) -> Story:
-    return Story(render_club_week(brand, blocks, won, today), "viikon-tulokset.png", club_week_caption(brand, blocks, won))
+def club_week_story(brand: Brand, blocks: list["CompetitionBlock"], won: list[str], today: date | None = None,
+                    animate: bool = True) -> Story:
+    return _rows_story(brand, WEEK_TITLE, "", len(blocks), lambda n: _week_lines(blocks[:n], won), today,
+                       "viikon-tulokset", club_week_caption(brand, blocks, won), animate)
 
 
 # ------------------------------------------------------------------ #
@@ -587,13 +647,11 @@ def _podium_lines(podiums: list[tuple[str, list["ResultRow"]]]) -> list[tuple[st
 
 
 def weekly_results_story(brand: Brand, results: "CompetitionResults", when: datetime | None = None,
-                         url: str = "") -> Story:
+                         url: str = "", animate: bool = True) -> Story:
     """Viikkarin tulokset: jokaisen luokan kolme parasta. Taustana kauden kuva."""
     name = results.name.replace("&rarr;", "→")
     podiums = list(results.podium_by_class().items())
     subtitle = _when(when) if when else ""
-    data = _render_rows(brand, f"Tulokset: {name}", subtitle, len(podiums),
-                        lambda n: _podium_lines(podiums[:n]), when.date() if when else None)
     lines = [f"🏆 Tulokset: {name}", ""]
     for class_name, rows in podiums:
         lines.append(class_name)
@@ -603,7 +661,8 @@ def weekly_results_story(brand: Brand, results: "CompetitionResults", when: date
     if url:
         lines.append(f"Kaikki tulokset: {url}")
     lines += ["", f"#frisbeegolf #discgolf #viikkokisat {brand.hashtag}"]
-    return Story(data, "viikkarin-tulokset.png", "\n".join(lines))
+    return _rows_story(brand, f"Tulokset: {name}", subtitle, len(podiums), lambda n: _podium_lines(podiums[:n]),
+                       when.date() if when else None, "viikkarin-tulokset", "\n".join(lines), animate)
 
 
 # ------------------------------------------------------------------ #
@@ -622,11 +681,11 @@ def _morning_lines(comps: list["DayCompetition"]) -> list[tuple[str, str, str]]:
     return lines
 
 
-def competition_morning_story(brand: Brand, comps: list["DayCompetition"], day: date) -> Story:
+def competition_morning_story(brand: Brand, comps: list["DayCompetition"], day: date, animate: bool = True) -> Story:
     """Kisapäivän aamu: kisat, joihin seuran jäseniä on ilmoittautunut, ja sääennuste."""
     subtitle = f"{WEEKDAYS[day.weekday()]} {day.day}.{day.month}."
-    data = _render_rows(brand, MORNING_TITLE, subtitle, len(comps), lambda n: _morning_lines(comps[:n]), day)
-    return Story(data, "onnea-kisaan.png", morning_caption(comps, brand.hashtag))
+    return _rows_story(brand, MORNING_TITLE, subtitle, len(comps), lambda n: _morning_lines(comps[:n]), day,
+                       "onnea-kisaan", morning_caption(comps, brand.hashtag), animate)
 
 
 def _evening_lines(blocks: list["ResultBlock"]) -> list[tuple[str, str, str]]:
@@ -640,11 +699,11 @@ def _evening_lines(blocks: list["ResultBlock"]) -> list[tuple[str, str, str]]:
     return lines[:-1] if lines else lines
 
 
-def competition_evening_story(brand: Brand, blocks: list["ResultBlock"], day: date) -> Story:
+def competition_evening_story(brand: Brand, blocks: list["ResultBlock"], day: date, animate: bool = True) -> Story:
     """Kisapäivän ilta: kierroksen tulokset (kisa jatkuu) tai kisan lopputulos sijoituksineen."""
     subtitle = f"{WEEKDAYS[day.weekday()]} {day.day}.{day.month}."
-    data = _render_rows(brand, EVENING_TITLE, subtitle, len(blocks), lambda n: _evening_lines(blocks[:n]), day)
-    return Story(data, "kisapaivan-tulokset.png", evening_caption(blocks, brand.hashtag))
+    return _rows_story(brand, EVENING_TITLE, subtitle, len(blocks), lambda n: _evening_lines(blocks[:n]), day,
+                       "kisapaivan-tulokset", evening_caption(blocks, brand.hashtag), animate)
 
 
 # ------------------------------------------------------------------ #

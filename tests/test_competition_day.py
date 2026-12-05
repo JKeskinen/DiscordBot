@@ -101,10 +101,10 @@ def test_missing_results_and_no_results():
 def test_stories_render():
     brand = Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", "", "", "", "", "", "")
     comps = competitions_on(parse_activity(PAGE, TZ), FRI)
-    morning = competition_morning_story(brand, comps, FRI)
+    morning = competition_morning_story(brand, comps, FRI, animate=False)
     assert morning.data[:4] == b"\x89PNG" and morning.filename == "onnea-kisaan.png"
     block = result_block(comps[0], results("701", (2, "Harri Paavola", "MA3", "56", "+2", "1")))
-    evening = competition_evening_story(brand, [block], FRI)
+    evening = competition_evening_story(brand, [block], FRI, animate=False)
     assert evening.data[:4] == b"\x89PNG"
     assert "Tsempit huomisen kierrokselle!" in evening.caption
 
@@ -118,3 +118,22 @@ def test_parse_day_and_discord_text():
     assert parse_day("2026-12-11", today) == FRI
     assert parse_day("huomenna", today) is None
     assert discord_text("Rivi\n\n#frisbeegolf #discgolf") == "Rivi"
+
+
+def test_rows_animation(tmp_path):
+    """Tulostarinan video: kuva ensin kirkkaana, tekstit tulevat esiin rivi kerrallaan."""
+    from PIL import Image
+
+    from lakeusbot import stories
+
+    Image.new("RGB", (1200, 2000), (40, 120, 200)).save(tmp_path / "talvi.jpg")
+    brand = Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", str(tmp_path))
+    comps = competitions_on(parse_activity(PAGE, TZ), FRI)
+    layer, bands = stories._rows_layer(brand, "Onnea kisaan!", "pe 11.12.", len(comps),
+                                       lambda n: stories._morning_lines(comps[:n]))
+    assert len(bands) > 5 and all(y0 < y1 for y0, y1 in bands)
+    frames = list(stories._rows_frames(brand, layer, bands, FRI, seconds=8, fps=2))
+    assert len(frames) == 16
+    first, last = frames[0].convert("RGB"), frames[-1].convert("RGB")
+    assert first.getpixel((540, 1000))[2] > 150           # alussa kuva kirkkaana
+    assert last.getpixel((540, 1000))[2] < first.getpixel((540, 1000))[2]   # lopussa tummennettu
