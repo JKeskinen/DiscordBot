@@ -37,9 +37,19 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from .services.competition_day import (
+    EVENING_TITLE,
+    MORNING_CHEER,
+    MORNING_TITLE,
+    evening_caption,
+    info_line,
+    morning_caption,
+)
+
 if TYPE_CHECKING:
     from .db import CompRow
     from .models import CompetitionResults, ResultRow
+    from .services.competition_day import DayCompetition, ResultBlock
     from .services.metrix_activity import CompetitionBlock
     from .services.weather import Forecast
 
@@ -475,11 +485,16 @@ def _week_lines(blocks: list["CompetitionBlock"], won: list[str]) -> list[tuple[
     return lines
 
 
-WEEK_ROW_HEIGHTS = {"comp": 64, "player": 52, "gap": 24, "cheer": 70, "win": 56}
+WEEK_ROW_HEIGHTS = {"comp": 64, "info": 46, "player": 52, "gap": 24, "cheer": 70, "win": 56}
+
+
+WRAP_CHARS = 30                             # tätä pidemmät tsemppi- ja onnittelurivit jaetaan kahdelle riville
 
 
 def _week_height(lines: list[tuple[str, str, str]]) -> int:
-    return sum(WEEK_ROW_HEIGHTS[kind] for kind, _, _ in lines)
+    def rows(kind: str, text: str) -> int:
+        return 2 if kind in ("cheer", "win") and len(text) > WRAP_CHARS else 1
+    return sum(WEEK_ROW_HEIGHTS[kind] * rows(kind, left) for kind, left, _ in lines)
 
 
 def _render_rows(brand: Brand, title: str, subtitle: str, count: int, make_lines, today: date | None) -> bytes:
@@ -506,7 +521,7 @@ def _render_rows(brand: Brand, title: str, subtitle: str, count: int, make_lines
         count -= 1
         lines = make_lines(count)
     fonts = {
-        "comp": _font(round(42 * scale), True), "player": _font(round(38 * scale)),
+        "comp": _font(round(42 * scale), True), "player": _font(round(38 * scale)), "info": _font(round(32 * scale)),
         "cheer": _font(round(46 * scale), True), "win": _font(round(40 * scale), True),
     }
     for kind, left, right in lines:
@@ -517,15 +532,16 @@ def _render_rows(brand: Brand, title: str, subtitle: str, count: int, make_lines
         if kind in ("cheer", "win"):
             if kind == "cheer":
                 y += round(16 * scale)
-            _center(d, y, _fit(d, left, f, width), f, TEXT)
-            y += round((54 if kind == "cheer" else 56) * scale)
+            for part in _wrap(d, left, f, width, 2):
+                _center(d, y, part, f, TEXT)
+                y += round((54 if kind == "cheer" else 56) * scale)
             continue
         x = MARGIN + (0 if kind == "comp" else 40)
         right_w = d.textlength(right, font=f) if right else 0
         _text(d, (x, y), _fit(d, left, f, WIDTH - MARGIN - x - right_w - 30), font=f, fill=TEXT)
         if right:
             _text(d, (WIDTH - MARGIN - right_w, y), right, font=f, fill=TEXT)
-        y += round((64 if kind == "comp" else 52) * scale)
+        y += round(WEEK_ROW_HEIGHTS[kind] * scale)
     return _png(img)
 
 
@@ -588,6 +604,47 @@ def weekly_results_story(brand: Brand, results: "CompetitionResults", when: date
         lines.append(f"Kaikki tulokset: {url}")
     lines += ["", f"#frisbeegolf #discgolf #viikkokisat {brand.hashtag}"]
     return Story(data, "viikkarin-tulokset.png", "\n".join(lines))
+
+
+# ------------------------------------------------------------------ #
+# Kisapäivä: aamun "Onnea kisaan!" ja illan tulokset (services/competition_day.py)
+# ------------------------------------------------------------------ #
+def _morning_lines(comps: list["DayCompetition"]) -> list[tuple[str, str, str]]:
+    lines: list[tuple[str, str, str]] = []
+    for c in comps:
+        when = f"klo {c.start_at:%H:%M}" if c.start_at and (c.start_at.hour or c.start_at.minute) else ""
+        lines.append(("comp", c.name, when))
+        if info := info_line(c):
+            lines.append(("info", info, ""))
+        lines += [("player", name, "") for name in c.players.values()]
+        lines.append(("gap", "", ""))
+    lines.append(("cheer", MORNING_CHEER, ""))
+    return lines
+
+
+def competition_morning_story(brand: Brand, comps: list["DayCompetition"], day: date) -> Story:
+    """Kisapäivän aamu: kisat, joihin seuran jäseniä on ilmoittautunut, ja sääennuste."""
+    subtitle = f"{WEEKDAYS[day.weekday()]} {day.day}.{day.month}."
+    data = _render_rows(brand, MORNING_TITLE, subtitle, len(comps), lambda n: _morning_lines(comps[:n]), day)
+    return Story(data, "onnea-kisaan.png", morning_caption(comps, brand.hashtag))
+
+
+def _evening_lines(blocks: list["ResultBlock"]) -> list[tuple[str, str, str]]:
+    lines: list[tuple[str, str, str]] = []
+    for b in blocks:
+        lines.append(("comp", b.title, ""))
+        lines += [("player", p.label, p.to_par) for p in b.players]
+        lines += [("cheer", text, "") for text in b.cheers]
+        lines += [("win", text, "") for text in b.congrats]
+        lines.append(("gap", "", ""))
+    return lines[:-1] if lines else lines
+
+
+def competition_evening_story(brand: Brand, blocks: list["ResultBlock"], day: date) -> Story:
+    """Kisapäivän ilta: kierroksen tulokset (kisa jatkuu) tai kisan lopputulos sijoituksineen."""
+    subtitle = f"{WEEKDAYS[day.weekday()]} {day.day}.{day.month}."
+    data = _render_rows(brand, EVENING_TITLE, subtitle, len(blocks), lambda n: _evening_lines(blocks[:n]), day)
+    return Story(data, "kisapaivan-tulokset.png", evening_caption(blocks, brand.hashtag))
 
 
 # ------------------------------------------------------------------ #

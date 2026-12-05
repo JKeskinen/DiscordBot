@@ -367,6 +367,11 @@ class Database:
             row.classes = [ClassInfo(*r) for r in await cur.fetchall()]
         return row
 
+    async def find_by_name(self, name: str, start: datetime, end: datetime) -> CompRow | None:
+        """Kisa nimellä, joka alkaa aikavälillä (monipäiväisen kisan pääkisa kierroksen nimestä)."""
+        rows = await self._comps("name = ? AND start_at >= ? AND start_at < ?", (name, _ts(start), _ts(end)), limit=1)
+        return rows[0] if rows else None
+
     async def upcoming(
         self, start: datetime, end: datetime, kinds: list[Kind] | None = None, regions: list[str] | None = None, limit: int = 300
     ) -> list[CompRow]:

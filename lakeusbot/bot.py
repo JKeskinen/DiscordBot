@@ -33,6 +33,7 @@ EXTENSIONS = [
     "lakeusbot.cogs.social",
     "lakeusbot.cogs.admin",
     "lakeusbot.cogs.club",
+    "lakeusbot.cogs.competition_day",
     "lakeusbot.jobs",
 ]
 

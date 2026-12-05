@@ -1,0 +1,208 @@
+"""Kisapäivän julkaisut seuran jäsenille: aamun tsemppi ja illan tulokset.
+
+Tiedot tulevat Metrixin seuran aktiivisuussyötteestä (metrix_activity.py). Syötteessä on
+jokaisesta jäsenestä rivi jokaiseen kisaan (kierrokseen), johon hän on ilmoittautunut
+("pelaa:") tai jonka hän on pelannut ("pelasi kierroksen"). Rivin linkissä on kierroksen
+id, jolla tulokset haetaan Metrixin rajapinnasta (metrix_results.py).
+
+Kulku (esim. perjantaina alkava kaksipäiväinen PDGA-kisa):
+
+    pe aamu    "Onnea kisaan!": kaikki tänään alkavat kisat, joihin jäseniä on ilmoittautunut
+               (myös viikkarit ja parikisat), paikkakunta ja sääennuste
+    pe ilta    PDGA-kisan kierroksen tulokset. Kisa jatkuu huomenna:
+               "Hienoa suorittamista, tästä on hyvä jatkaa!" ja tsempit huomiselle
+    la ilta    viimeinen kierros: kisan yhteistulos ja sijoitus luokassa,
+               "Hienoa tekemistä kaikilta!" (tai "Hienoa tekemistä, <nimi>!", jos pelaajia oli yksi),
+               palkintosijoille onnittelut. Seurapisteet kirjataan (jobs.py), mutta niitä
+               ei näytetä tarinassa (vain Discordissa: /pistetilanne).
+
+Kisa jatkuu huomenna, jos syötteessä on saman kisan kierros myöhempänä päivänä tai kisan
+tietokantarivin päättymispäivä on myöhemmin. Aamun tsemppi tehdään vain kisan ensimmäisenä
+päivänä; seuraavien päivien tsempit tulevat edellisen illan tulosten yhteydessä.
+
+Tässä ovat vain puhtaat funktiot (testattavissa ilman verkkoa). Haut ja julkaisu: cogs/competition_day.py.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+from ..models import CompetitionResults, Kind
+from .metrix_activity import Activity
+
+ROUND_GAP_DAYS = 4                       # monipäiväisen kisan kierrokset ovat enintään näin monen päivän päässä
+
+MORNING_TITLE = "Onnea kisaan!"
+MORNING_CHEER = "Tsemppiä ja hyviä heittoja!"
+EVENING_TITLE = "Kisapäivän tuloksia seuran jäseniltä"
+CONTINUE_CHEER = "Hienoa suorittamista, tästä on hyvä jatkaa!"
+TOMORROW_CHEER = "Tsempit huomisen kierrokselle!"
+
+KIND_LABELS = {Kind.PDGA: "PDGA-kisa", Kind.PARIKISA: "Parikisa", Kind.VIIKKOKISA: "Viikkokisa", Kind.MUU: "Kisa"}
+
+
+@dataclass
+class DayCompetition:
+    """Yksi kisa, johon seuran jäseniä osallistuu tiettynä päivänä."""
+
+    name: str                                   # kisan nimi ilman kierrosta
+    round_ids: list[str]                        # päivän kierrosten id:t Metrixissä
+    round_name: str = ""                        # "Kierros 1", jos kisassa on kierroksia
+    start_at: datetime | None = None
+    players: dict[str, str] = field(default_factory=dict)   # metrix_id -> nimi
+    first_day: bool = True                      # kisan ensimmäinen päivä (aamun tsemppi)
+    continues: bool = False                     # kisassa on kierros vielä myöhempänä päivänä
+    # Täydennetään tietokannasta (cogs/competition_day.py):
+    kind: Kind = Kind.VIIKKOKISA
+    city: str = ""
+    parent_id: str = ""                         # koko kisan id (yhteistulos), jos tiedossa
+    forecast: str = ""                          # "+2 °C, pilvistä, tuulta 4 m/s"
+
+    @property
+    def kind_label(self) -> str:
+        return KIND_LABELS.get(self.kind, "Kisa")
+
+
+def _round_name(a: Activity) -> str:
+    _, sep, rest = a.event_name.partition("→")
+    return rest.strip() if sep else ""
+
+
+def competitions_on(activities: list[Activity], day: date) -> list[DayCompetition]:
+    """Päivän kisat jäsenineen, aikajärjestyksessä."""
+    out: dict[str, DayCompetition] = {}
+    for a in sorted(activities, key=lambda a: (a.start_at.timestamp() if a.start_at else 0, a.name)):
+        if not a.start_at or a.start_at.date() != day:
+            continue
+        comp = out.setdefault(a.competition, DayCompetition(a.competition, [], _round_name(a), a.start_at))
+        if a.competition_id not in comp.round_ids:
+            comp.round_ids.append(a.competition_id)
+        comp.players.setdefault(a.metrix_id, a.name)
+    for comp in out.values():
+        others = [a.start_at.date() for a in activities
+                  if a.competition == comp.name and a.start_at and a.start_at.date() != day
+                  and abs((a.start_at.date() - day).days) <= ROUND_GAP_DAYS]
+        comp.first_day = not any(d < day for d in others)
+        comp.continues = any(d > day for d in others)
+    return list(out.values())
+
+
+# --------------------------------------------------------------------------- #
+# Aamu: "Onnea kisaan!"
+# --------------------------------------------------------------------------- #
+def morning_competitions(comps: list[DayCompetition]) -> list[DayCompetition]:
+    """Kisat, joista tehdään aamun tsemppi: vain kisan ensimmäinen päivä."""
+    return [c for c in comps if c.first_day]
+
+
+def info_line(c: DayCompetition) -> str:
+    """Kisan tietorivi: "PDGA-kisa · Seinäjoki · +2 °C, pilvistä, tuulta 4 m/s"."""
+    return " · ".join(p for p in (c.kind_label, c.city, c.forecast) if p)
+
+
+def morning_caption(comps: list[DayCompetition], hashtag: str = "") -> str:
+    lines = [MORNING_TITLE, ""]
+    for c in comps:
+        when = f" klo {c.start_at:%H:%M}" if c.start_at and (c.start_at.hour or c.start_at.minute) else ""
+        lines.append(f"{c.name}{when}")
+        lines.append(info_line(c))
+        lines += list(c.players.values())
+        lines.append("")
+    lines.append(f"{MORNING_CHEER} 🥏")
+    if hashtag:
+        lines += ["", f"#frisbeegolf #discgolf {hashtag}"]
+    return "\n".join(lines)
+
+
+# --------------------------------------------------------------------------- #
+# Ilta: kierroksen tai koko kisan tulokset (PDGA)
+# --------------------------------------------------------------------------- #
+@dataclass
+class PlayerLine:
+    name: str
+    to_par: str
+    place: int | None = None
+    class_name: str = ""
+
+    @property
+    def label(self) -> str:
+        """Lopputuloksessa sijoitus ja luokka: "3. Harri Paavola (MA3)"."""
+        text = f"{self.place}. {self.name}" if self.place else self.name
+        return f"{text} ({self.class_name})" if self.class_name else text
+
+
+@dataclass
+class ResultBlock:
+    title: str
+    players: list[PlayerLine]
+    final: bool                       # True = kisan lopputulos, False = kierros (kisa jatkuu)
+    cheers: list[str] = field(default_factory=list)
+    congrats: list[str] = field(default_factory=list)
+
+
+def congrats_line(p: PlayerLine) -> str:
+    cls = f" ({p.class_name})" if p.class_name else ""
+    if p.place == 1:
+        return f"Onnittelut luokkavoitosta{cls} {p.name}!" if cls else f"Onnittelut voitosta {p.name}!"
+    return f"Onnittelut {p.place}. sijasta{cls} {p.name}!"
+
+
+def _par_value(to_par: str) -> int:
+    if to_par == "E":
+        return 0
+    try:
+        return int(to_par)
+    except ValueError:
+        return 999
+
+
+def result_block(comp: DayCompetition, round_results: CompetitionResults | None,
+                 total_results: CompetitionResults | None = None) -> ResultBlock | None:
+    """Kisan rivi illan tarinaan. None, jos jäsenillä ei ole vielä tuloksia.
+
+    Kisa jatkuu: kierroksen tulos (suhteessa pariin) ja tsempit huomiselle.
+    Viimeinen päivä: yhteistulos ja sijoitus luokassa (`total_results`, muuten kierroksen tulokset).
+    """
+    final = not comp.continues
+    source = (total_results or round_results) if final else round_results
+    if source is None:
+        return None
+    players = [
+        PlayerLine(r.name, r.to_par, r.place if final else None, r.class_name if final else "")
+        for r in source.rows if r.metrix_id in comp.players
+    ]
+    if not players:
+        return None
+    if final:
+        players.sort(key=lambda p: (p.place or 999, _par_value(p.to_par), p.name))
+        cheers = ["Hienoa tekemistä kaikilta!" if len(players) > 1 else f"Hienoa tekemistä, {players[0].name}!"]
+        congrats = [congrats_line(p) for p in players if p.place and p.place <= 3]
+    else:
+        players.sort(key=lambda p: (_par_value(p.to_par), p.name))
+        cheers, congrats = [CONTINUE_CHEER, TOMORROW_CHEER], []
+    title = comp.name if final or not comp.round_name else f"{comp.name} · {comp.round_name}"
+    return ResultBlock(title, players, final, cheers, congrats)
+
+
+def missing_results(comp: DayCompetition, round_results: CompetitionResults | None) -> list[str]:
+    """Jäsenet, joiden kierroksen tulos puuttuu vielä (kierros kesken)."""
+    done = {r.metrix_id for r in round_results.rows} if round_results else set()
+    return [name for pid, name in comp.players.items() if pid not in done]
+
+
+def evening_caption(blocks: list[ResultBlock], hashtag: str = "") -> str:
+    lines = [EVENING_TITLE, ""]
+    for b in blocks:
+        lines.append(b.title)
+        lines += [f"{p.label} {p.to_par}".rstrip() for p in b.players]
+        lines += b.cheers
+        lines += [f"{c} 🏆" for c in b.congrats]
+        lines.append("")
+    if hashtag:
+        lines += [f"#frisbeegolf #discgolf #pdga {hashtag}"]
+    return "\n".join(lines).rstrip()
+
+
+def day_range(day: date) -> tuple[date, date]:
+    """Päivät, joilta monipäiväisen kisan pääkisaa etsitään tietokannasta."""
+    return day - timedelta(days=ROUND_GAP_DAYS), day + timedelta(days=1)
