@@ -134,6 +134,7 @@ class Config:
     club_logo: str = ""                  # polku seuran logoon (PNG), tyhjä = ei logoa
     club_photos: str = ""                # taustakuvat radalta: kansio tai pilkuilla eroteltu lista (kesä)
     club_photos_winter: str = ""         # talvikuvat (marras–maaliskuu); tyhjä = CLUB_PHOTOS ympäri vuoden
+    course_logo: str = ""                # radan logo (PNG), seuran logon viereen tarinoissa
     story_photos: str = ""               # tarinatyypin oma kuva: "aktiivisuus=…,kisat=…,tulokset=…"
     photo_sun: str = ""                  # auringon paikka kuvissa valonsäteille: "kuva.jpg=0.76,0.38;..."
     story_template: str = ""             # oma tarinapohja (PNG 1080×1920, logo mukana)
@@ -205,6 +206,7 @@ class Config:
             club_photos_winter=os.environ.get("CLUB_PHOTOS_WINTER", "").strip(),
             photo_sun=os.environ.get("PHOTO_SUN", "").strip(),
             story_photos=os.environ.get("STORY_PHOTOS", "").strip(),
+            course_logo=os.environ.get("COURSE_LOGO", "").strip(),
             story_template=os.environ.get("STORY_TEMPLATE", "").strip(),
             club_video=os.environ.get("CLUB_VIDEO", "").strip(),
             source_logos=os.environ.get("SOURCE_LOGOS", "").strip(),

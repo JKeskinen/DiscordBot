@@ -116,18 +116,20 @@ class Brand:
     source_logos: tuple[tuple[str, str], ...] = ()
     # Tarinatyypin oma kuva (STORY_PHOTOS): ((tyyppi, tiedosto), ...), tyyppi aktiivisuus, kisat tai tulokset
     story_photos: tuple[tuple[str, str], ...] = ()
+    course_logo: str = ""            # radan logo (COURSE_LOGO), seuran logon viereen
 
     @classmethod
     def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "", template: str = "",
                     video: str = "", source_logos: str = "", photos_winter: str = "", photo_sun: str = "",
-                    story_photos: str = "") -> "Brand":
+                    story_photos: str = "", course_logo: str = "") -> "Brand":
         template = template if template and Path(template).is_file() else ""
         video = video if video and Path(video).is_file() else ""
         logos = tuple((k.strip().lower(), v.strip()) for k, _, v in (p.partition("=") for p in source_logos.split(","))
                       if v.strip() and Path(v.strip()).is_file())
         return cls(club_name, parse_color(color), logo_path, find_photos(photos), template, video,
                    source_logos=logos, photos_winter=find_photos(photos_winter), sun_points=parse_sun_points(photo_sun),
-                   story_photos=parse_story_photos(story_photos))
+                   story_photos=parse_story_photos(story_photos),
+                   course_logo=course_logo if course_logo and Path(course_logo).is_file() else "")
 
     def sun_for(self, photo: str) -> tuple[float, float] | None:
         """Auringon paikka annetussa kuvassa (PHOTO_SUN-asetuksesta), tai None."""
@@ -321,6 +323,41 @@ def _logo(path: str, max_width: int) -> Image.Image | None:
     return logo
 
 
+LOGO_PAIR_WIDTH = 880        # seuran ja radan logo vierekkäin: yhteisleveys enintään
+LOGO_PAIR_GAP = 90           # tyhjää logojen välissä, ettei ole ahdasta
+LOGO_PAIR_HEIGHT = 150       # logojen korkeus enintään
+
+
+@lru_cache(maxsize=8)
+def _trimmed(path: str) -> Image.Image | None:
+    """Logo ilman läpinäkyviä reunoja (itse logoa ei muuteta)."""
+    if not path or not Path(path).is_file():
+        return None
+    logo = Image.open(path).convert("RGBA")
+    box = logo.getchannel("A").getbbox()
+    return logo.crop(box) if box else logo
+
+
+@lru_cache(maxsize=8)
+def _header_logo_cached(club: str, course: str, max_width: int) -> Image.Image | None:
+    left, right = _trimmed(club), _trimmed(course)
+    if left is None or right is None:
+        return _logo(club, max_width) if left is not None else (_logo(course, max_width) if right else None)
+    ratio = left.width / left.height + right.width / right.height
+    h = int(min(LOGO_PAIR_HEIGHT, (max(max_width, LOGO_PAIR_WIDTH) - LOGO_PAIR_GAP) / ratio))
+    a = left.resize((round(left.width * h / left.height), h), Image.Resampling.LANCZOS)
+    b = right.resize((round(right.width * h / right.height), h), Image.Resampling.LANCZOS)
+    pair = Image.new("RGBA", (a.width + LOGO_PAIR_GAP + b.width, h), (0, 0, 0, 0))
+    pair.alpha_composite(a, (0, 0))
+    pair.alpha_composite(b, (a.width + LOGO_PAIR_GAP, 0))
+    return pair
+
+
+def _header_logo(brand: Brand, max_width: int) -> Image.Image | None:
+    """Tarinan ylälaidan logo: seuran logo, ja jos COURSE_LOGO on asetettu, radan logo sen vieressä."""
+    return _header_logo_cached(brand.logo_path, brand.course_logo, max_width)
+
+
 def _background(brand: Brand) -> Image.Image:
     """Oma pohjakuva, päivän taustakuva radalta tummennettuna, tai tumma liukuväri."""
     if brand.template:
@@ -341,7 +378,7 @@ def _decorate(img: Image.Image, brand: Brand) -> Image.Image:
     if brand.template:
         return img
     d = ImageDraw.Draw(img)
-    logo = _logo(brand.logo_path, 620)
+    logo = _header_logo(brand, 620)
     if logo is not None:
         img.paste(logo, ((WIDTH - logo.width) // 2, SAFE_TOP), logo)
     else:
@@ -367,7 +404,7 @@ def _zoom(img: Image.Image, factor: float) -> Image.Image:
 def _header_bottom(brand: Brand) -> int:
     if brand.template:
         return TEMPLATE_TEXT_TOP
-    logo = _logo(brand.logo_path, 620)
+    logo = _header_logo(brand, 620)
     return SAFE_TOP + (logo.height if logo is not None else 110) + 60
 
 
@@ -643,7 +680,7 @@ def _rows_story(brand: Brand, title: str, subtitle: str, count: int, make_lines,
     photo = None if brand.template or brand.video else own or _pick_photo(brand, today)
     if photo:
         # Sama video kuin kelitervehdyksessä (seuran kesä- tai talvikuva, valo, sumennus); vain tekstit vaihtuvat.
-        logo = _logo(brand.logo_path, PHOTO_LOGO_WIDTH)
+        logo = _header_logo(brand, PHOTO_LOGO_WIDTH)
         top = PHOTO_LOGO_Y + (logo.height if logo is not None else 80) + 50
         rows = _rows_layer(brand, title, subtitle, count, make_lines, top=top)
         frames = _photo_greeting_frames(brand, Greeting("", ""), photo, VIDEO_SECONDS, VIDEO_FPS, rows=rows)
@@ -1105,7 +1142,7 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
 
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     width = WIDTH - 2 * MARGIN
-    logo = _logo(brand.logo_path, PHOTO_LOGO_WIDTH)
+    logo = _header_logo(brand, PHOTO_LOGO_WIDTH)
     if logo is None:
         logo = _soft_text([(brand.club_name.upper(), _font(64, True), accent)])
     logo_layer = Image.new("RGBA", (logo.width + 6, logo.height + 6), (0, 0, 0, 0))

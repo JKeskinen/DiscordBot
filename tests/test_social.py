@@ -376,3 +376,23 @@ def test_julkaisu_command_tree():
     assert [c.value for c in TARGET_CHOICES] == ["esikatselu", "discord", "instagram", "molemmat"]
     names = {c.name for c in Social.__cog_app_commands__} | {c.name for c in CompetitionDay.__cog_app_commands__}
     assert "julkaisu" in names and not names & {"tarina", "testitulokset", "testiaktiivisuusjulkaisu"}
+
+
+def test_course_logo_next_to_club_logo(tmp_path):
+    """COURSE_LOGO: radan logo seuran logon viereen, läpinäkyvät reunat pois, väliä riittävästi."""
+    from PIL import Image as Img
+
+    club = Img.new("RGBA", (340, 100), (255, 205, 0, 255))
+    course = Img.new("RGBA", (1000, 1000), (0, 0, 0, 0))
+    course.paste(Img.new("RGBA", (360, 100), (255, 255, 255, 255)), (300, 450))
+    club.save(tmp_path / "seura.png")
+    course.save(tmp_path / "rata.png")
+    brand = stories.Brand.from_config("Lakeus", "#ffcd00", str(tmp_path / "seura.png"), course_logo=str(tmp_path / "rata.png"))
+    pair = stories._header_logo(brand, stories.PHOTO_LOGO_WIDTH)
+    h = pair.height
+    left = round(340 * h / 100)
+    assert 100 < h <= stories.LOGO_PAIR_HEIGHT and pair.width <= stories.LOGO_PAIR_WIDTH
+    assert pair.width == left + stories.LOGO_PAIR_GAP + round(360 * h / 100)       # rata-logon tyhjät reunat pois
+    assert pair.getpixel((left + stories.LOGO_PAIR_GAP // 2, h // 2))[3] == 0     # tyhjä väli logojen välissä
+    alone = stories.Brand.from_config("Lakeus", "#ffcd00", str(tmp_path / "seura.png"))
+    assert stories._header_logo(alone, 620).size == (340, 100)
