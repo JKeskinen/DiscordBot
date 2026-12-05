@@ -186,8 +186,12 @@ class Social(commands.Cog):
         story = await asyncio.to_thread(greeting_video, self.brand, g)
         return story, g.nice
 
-    async def build_club_week(self, now: datetime | None = None) -> Story | None:
-        """Tämän viikon (ma–nyt) tulokset seuran jäseniltä. None, jos tuloksia ei ole tai syöte ei aukea."""
+    async def build_club_week(self, now: datetime | None = None, latest: bool = False) -> Story | None:
+        """Tämän viikon (ma–nyt) tulokset seuran jäseniltä. None, jos tuloksia ei ole tai syöte ei aukea.
+
+        latest=True (testikomento): jos tällä viikolla ei ole tuloksia, käytetään viimeisintä
+        viikkoa, jolta syötteessä on pelattuja kierroksia.
+        """
         cfg = self.bot.config
         if not cfg.metrix_club_id or not self.bot.metrix:
             return None
@@ -195,7 +199,13 @@ class Social(commands.Cog):
         if text is None:
             return None
         now = now or self.bot.now()
-        week = played_between(parse_activity(text, cfg.timezone), week_start(now), now)
+        acts = parse_activity(text, cfg.timezone)
+        week = played_between(acts, week_start(now), now)
+        if not week and latest:
+            played = [a.start_at for a in acts if a.played and a.start_at and a.start_at <= now]
+            if played:
+                now = week_start(max(played)) + timedelta(days=7) - timedelta(seconds=1)
+                week = played_between(acts, week_start(now), now)
         if not week:
             return None
         results = {}
