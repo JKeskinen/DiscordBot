@@ -100,7 +100,13 @@ Käynnistä botti uudelleen.
 
 ## 6. Kokeilu
 
-Discordissa ylläpitäjänä:
+Tarkista ensin yhteys (ei julkaise mitään):
+
+```
+/julkaisu instagramtesti
+```
+
+Komento kertoo, vastaako tili ja onko tunnuksella julkaisuoikeus. Sen jälkeen ylläpitäjänä:
 
 ```
 /julkaisu tarina formaatti:Kisat kohde:Instagram

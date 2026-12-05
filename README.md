@@ -52,6 +52,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
 | `/julkaisu tarina formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, kisat, keli, tapahtuma. Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat |
+| `/julkaisu instagramtesti` | Tarkistaa Instagram-yhteyden, tilin ja julkaisuoikeuden (päivän kiintiö). Ei julkaise mitään |
 | `/infopaketti` | Lähettää kanavalle infopaketin botin toiminnoista ja säännöistä (säännöt tiedostosta `data/saannot.md`) |
 | `/rata kiinni` · `/rata auki` · `/rata automaattinen` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon) |
 

@@ -56,6 +56,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/seura lisaa · /seura poista", "hallitse seuran pelaajia (ylläpitäjä)"),
         ("/lentonumerot", "tallenna kiekon lentonumerot (ylläpitäjä)"),
         ("/julkaisu tarina", "tarinat (aktiivisuus, tulokset, viikko, viikkari, kisat, keli, tapahtuma): esikatselu, Discord ja/tai Instagram (ylläpitäjä)"),
+        ("/julkaisu instagramtesti", "tarkista Instagram-yhteys ja julkaisuoikeus, ei julkaise mitään (ylläpitäjä)"),
         ("/rata kiinni · auki · automaattinen", "kotiradan tila tervehdyksiin (ylläpitäjä)"),
     ]),
 ]

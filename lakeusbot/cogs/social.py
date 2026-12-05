@@ -325,6 +325,14 @@ class Social(commands.Cog):
             return
         await self._deliver(interaction, stories, target, feed=fmt_ == "viikkari")
 
+    @julkaisu.command(name="instagramtesti", description="Tarkista Instagram-yhteys ja julkaisuoikeus (ei julkaise mitään)")
+    async def julkaisu_instagramtesti(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        steps = await self.instagram.check()
+        lines = [("✅ " if ok else "❌ ") + text for ok, text in steps]
+        lines.append("Kaikki kunnossa." if all(ok for ok, _ in steps) else "Ohje: docs/INSTAGRAM.md")
+        await interaction.followup.send("\n".join(lines), ephemeral=True)
+
     async def build_format(self, fmt_: str, paivia: int = 14, kisa: str | None = None, otsikko: str = "", aika: str = "",
                            paikka: str | None = None, kuvaus: str = "") -> tuple[list[Story], str]:
         """Tarinat formaatin mukaan. Palauttaa (tarinat, virheteksti, jos tarinoita ei tullut)."""
