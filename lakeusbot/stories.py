@@ -28,6 +28,7 @@ import hashlib
 import io
 import logging
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -226,16 +227,17 @@ STORY_PHOTO_KINDS = {"tulevat-kisat": "aktiivisuus", "onnea-kisaan": "kisat"}   
 
 
 def parse_story_photos(spec: str) -> tuple[tuple[str, str], ...]:
-    """STORY_PHOTOS-asetus "aktiivisuus=data/kuvat/taivas.jpg,tulokset=data/kuvat/kori.jpg" -> ((tyyppi, tiedosto), ...).
+    """STORY_PHOTOS-asetus "aktiivisuus=data/kuvat/taivas,tulokset=data/kuvat/kori.jpg" -> ((tyyppi, tiedosto), ...).
 
     Tyypit: aktiivisuus (tulevat kisat), kisat (kisapäivän "Onnea kisaan!") ja tulokset (kaikki tulostarinat).
-    Puuttuvat tiedostot ohitetaan.
+    Arvo voi olla kuvatiedosto tai kansio. Saman tyypin voi antaa useaan kertaan; silloin kuva
+    arvotaan niistä joka julkaisuun. Puuttuvat tiedostot ohitetaan.
     """
     out = []
     for part in (spec or "").split(","):
         kind, _, path = part.partition("=")
-        if kind.strip() and path.strip() and Path(path.strip()).is_file():
-            out.append((kind.strip().lower(), path.strip()))
+        if kind.strip() and path.strip():
+            out += [(kind.strip().lower(), f) for f in find_photos(path.strip())]
     return tuple(out)
 
 
@@ -302,16 +304,19 @@ def _season_photos(brand: Brand, today: date | None = None) -> tuple[str, ...]:
 
 
 def _pick_photo(brand: Brand, today: date | None = None) -> str | None:
-    """Päivän kuva vuodenajan mukaan: talvella talvikuvat, muuten kesäkuvat.
+    """Kuva vuodenajan mukaan: talvella talvikuvat, muuten kesäkuvat.
 
-    Jos jommankumman vuodenajan kuvia ei ole, käytetään toisia. Sama kuva koko päivän,
-    seuraavana päivänä seuraava (jos kuvia on useita).
+    Jos jommankumman vuodenajan kuvia ei ole, käytetään toisia. Kuva arvotaan joka videoon,
+    joten peräkkäiset julkaisut ja esikatselut saavat eri kuvan (jos kuvia on useita).
     """
-    today = today or date.today()
     photos = _season_photos(brand, today)
-    if not photos:
-        return None
-    return photos[today.toordinal() % len(photos)]
+    return random.choice(photos) if photos else None
+
+
+def _story_photo(brand: Brand, kind: str, today: date | None = None) -> str | None:
+    """Tarinatyypin oma kuva (STORY_PHOTOS, arvotaan jos useita), muuten vuodenajan kuva."""
+    own = [path for k, path in brand.story_photos if k == kind]
+    return random.choice(own) if own else _pick_photo(brand, today)
 
 
 @lru_cache(maxsize=4)
@@ -668,8 +673,7 @@ def _rows_story(brand: Brand, title: str, subtitle: str, count: int, make_lines,
     if not animate:
         return Story(_render_rows(brand, title, subtitle, count, make_lines, today), f"{name}.png", caption)
     kind = STORY_PHOTO_KINDS.get(name, "tulokset")
-    own = dict(brand.story_photos).get(kind)
-    photo = None if brand.template or brand.video else own or _pick_photo(brand, today)
+    photo = None if brand.template or brand.video else _story_photo(brand, kind, today)
     if photo:
         # Sama video kuin kelitervehdyksessä (seuran kesä- tai talvikuva, valo, sumennus); vain tekstit vaihtuvat.
         logo, course = _header_logo(brand, PHOTO_LOGO_WIDTH), _course_logo(brand, PHOTO_LOGO_WIDTH)

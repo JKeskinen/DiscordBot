@@ -209,20 +209,27 @@ class Social(commands.Cog):
         return story, g.nice
 
     async def build_club_week(self, now: datetime | None = None, since: datetime | None = None) -> Story | None:
-        """Tämän viikon (ma–nyt) tulokset seuran jäseniltä. None, jos tuloksia ei ole tai syöte ei aukea.
+        """Tämän viikon (ma–nyt) tulokset seuran jäseniltä. None, jos tuloksia ei ole tai syöte ei aukea."""
+        story, _ = await self.club_week(now, since)
+        return story
+
+    async def club_week(self, now: datetime | None = None, since: datetime | None = None) -> tuple[Story | None, str]:
+        """Kuten build_club_week, mutta palauttaa myös syyn, jos tarinaa ei tullut.
 
         `since` korvaa viikon alun (/julkaisu tarina formaatti:tulokset: viimeiset 7 päivää).
         """
         cfg = self.bot.config
         if not cfg.metrix_club_id or not self.bot.metrix:
-            return None
+            return None, "Seuran aktiivisuussyöte vaatii .env-asetukset METRIX_CLUB_ID ja METRIX_EMAIL/METRIX_PASSWORD."
         text = await self.bot.metrix.fetch_page(ACTIVITY_URL.format(id=cfg.metrix_club_id))
         if text is None:
-            return None
+            return None, "Seuran aktiivisuussyöte ei auennut (Metrix-kirjautuminen epäonnistui tai sivu ei vastannut). Katso lokit."
         now = now or self.bot.now()
-        week = played_between(parse_activity(text, cfg.timezone), since or week_start(now), now)
+        start = since or week_start(now)
+        week = played_between(parse_activity(text, cfg.timezone), start, now)
         if not week:
-            return None
+            return None, (f"Syöte toimii, mutta seuran jäsenillä ei ole tuloksia {start:%d.%m.} jälkeen "
+                          "(viikko alkaa maanantaista).")
         results = {}
         for comp_id in {a.competition_id for a in week}:
             try:
@@ -230,7 +237,7 @@ class Social(commands.Cog):
             except (FetchError, ValueError) as exc:     # sijoitus jää pois, tulos tulee syötteestä
                 log.warning("Kisan %s tulosten haku epäonnistui: %s", comp_id, exc)
         blocks = build_week(week, results)
-        return await asyncio.to_thread(club_week_story, self.brand, blocks, winners(blocks), now.date())
+        return await asyncio.to_thread(club_week_story, self.brand, blocks, winners(blocks), now.date()), ""
 
     def is_home_weekly(self, row: "CompRow") -> bool:
         return row.kind in (Kind.VIIKKOKISA, Kind.PARIKISA) and course_matches(row.course, self.bot.config.home_course)
@@ -339,7 +346,6 @@ class Social(commands.Cog):
     async def build_format(self, fmt_: str, paivia: int = 14, kisa: str | None = None, otsikko: str = "", aika: str = "",
                            paikka: str | None = None, kuvaus: str = "") -> tuple[list[Story], str]:
         """Tarinat formaatin mukaan. Palauttaa (tarinat, virheteksti, jos tarinoita ei tullut)."""
-        no_feed = "Seuran aktiivisuussyöte ei aukea (tarvitaan METRIX_CLUB_ID ja Metrix-kirjautuminen)."
         if fmt_ == "kisat":
             comps = await self.home_competitions(paivia)
             return [await asyncio.to_thread(upcoming_story, self.brand, self.bot.config.home_course, comps)], ""
@@ -350,12 +356,12 @@ class Social(commands.Cog):
             story, _ = await self.build_greeting()
             return [story], ""
         if fmt_ == "viikko":
-            story = await self.build_club_week()
-            return ([story], "") if story else ([], "Tällä viikolla ei ole vielä jäsenten tuloksia. " + no_feed)
+            story, reason = await self.club_week()
+            return ([story], "") if story else ([], reason)
         if fmt_ == "tulokset":
             now = self.bot.now()
-            story = await self.build_club_week(now, since=now - timedelta(days=7))
-            return ([story], "") if story else ([], "Viimeisen 7 päivän ajalta ei löytynyt jäsenten tuloksia. " + no_feed)
+            story, reason = await self.club_week(now, since=now - timedelta(days=7))
+            return ([story], "") if story else ([], reason)
         if fmt_ == "viikkari":
             found = await self.latest_home_weekly(kisa.strip() if kisa else None)
             if found is None:
@@ -365,7 +371,7 @@ class Social(commands.Cog):
             comp_day = self.bot.get_cog("CompetitionDay")
             acts = await comp_day.activities() if comp_day else None
             if acts is None:
-                return [], no_feed
+                return [], "Seuran aktiivisuussyöte ei auennut (tarvitaan METRIX_CLUB_ID ja toimiva Metrix-kirjautuminen). Katso lokit."
             stories = await comp_day.build_upcoming(self.bot.now().date(), acts)
             return stories, "" if stories else "Seuran jäsenillä ei ole ilmoittautumisia seuraavalle 7 päivälle."
         return [], f"Tuntematon formaatti: {fmt_}"

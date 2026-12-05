@@ -256,3 +256,17 @@ def test_story_photos_per_kind(tmp_path, monkeypatch):
     stories.competition_upcoming_story(brand, comps, FRI)
     stories.competition_morning_story(brand, comps, FRI)
     assert used == [str(tmp_path / "taivas.jpg"), str(tmp_path / "talvi.jpg")]   # kisat: puuttuva kuva -> kauden kuva
+
+
+def test_story_photos_folder_and_random(tmp_path):
+    from PIL import Image
+    from lakeusbot import stories
+    (tmp_path / "taivas").mkdir()
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        Image.new("RGB", (10, 10)).save(tmp_path / "taivas" / name)
+    brand = stories.Brand.from_config("x", "", "", "", "", "", "", "", "",
+                                      story_photos=f"aktiivisuus={tmp_path / 'taivas'}")
+    assert len(brand.story_photos) == 3
+    picked = {stories._story_photo(brand, "aktiivisuus") for _ in range(60)}
+    assert len(picked) > 1                        # kuva vaihtuu julkaisusta toiseen
+    assert stories._story_photo(brand, "tulokset") is None    # ei omia eikä kauden kuvia
