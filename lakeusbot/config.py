@@ -73,6 +73,24 @@ def _list(name: str, default: tuple[str, ...] = ()) -> tuple[str, ...]:
     return tuple(p.strip() for p in raw.split(",") if p.strip())
 
 
+WEEKDAY_NAMES = ("ma", "ti", "ke", "to", "pe", "la", "su")
+
+
+def _weekdays(name: str, default: tuple[int, ...]) -> tuple[int, ...]:
+    """"ti,pe" -> (1, 4). Hyväksyy suomalaiset lyhenteet (ma–su) ja numerot 0–6 (0 = ma).
+
+    Tuntemattomat arvot ohitetaan; jos yhtään kelvollista ei jää, käytetään oletusta.
+    """
+    days = set()
+    for part in _list(name):
+        part = part.lower()[:2]
+        if part in WEEKDAY_NAMES:
+            days.add(WEEKDAY_NAMES.index(part))
+        elif part.isdigit() and 0 <= int(part) <= 6:
+            days.add(int(part))
+    return tuple(sorted(days)) or default
+
+
 def _bool(name: str, default: bool = False) -> bool:
     raw = os.environ.get(name, "").strip().lower()
     if not raw:
@@ -107,11 +125,15 @@ class Config:
     club_name: str                       # seura, jonka menestystä seurataan
     country: str
     timezone: ZoneInfo
-    # Aikataulut minuutteina
-    scrape_interval_min: int = 180
+    # Aikataulut
+    fetch_days: tuple[int, ...] = (1, 4)  # Metrixin kisahakujen viikonpäivät (0 = ma ... 6 = su): ti ja pe
+    fetch_hour: int = 9                   # hakujen kellonaika hakupäivinä ...
+    fetch_minute: int = 30
+    announce_hour: int = 10               # ... ja uusien kisojen julkaisu samana päivänä
+    announce_minute: int = 0
+    reg_soon_days: int = 7                # "ilmoittautuminen aukeaa pian" näin monta päivää ennen
     digest_hour: int = 7          # päivittäisen koosteen kellonaika (tunnit)
     digest_minute: int = 0
-    details_interval_min: int = 30
     results_interval_min: int = 60
     discs_interval_min: int = 24 * 60     # ei käytössä: PDGA-haut tehdään kerran päivässä (pdga_hour)
     pdga_hour: int = 4                    # PDGA:n päivittäinen haku tämän tunnin jälkeen
@@ -186,10 +208,14 @@ class Config:
             or "Tervetuloa, {nimi}! Olet seuran {seura} jäsen ja sait CLUB-roolin. 🥏",
             country=os.environ.get("COUNTRY", "FI").strip(),
             timezone=ZoneInfo(os.environ.get("TZ_NAME", "Europe/Helsinki")),
-            scrape_interval_min=_int("SCRAPE_INTERVAL_MIN", 180),
+            fetch_days=_weekdays("FETCH_DAYS", (1, 4)),
+            fetch_hour=_int("FETCH_HOUR", 9),
+            fetch_minute=_int("FETCH_MINUTE", 30),
+            announce_hour=_int("ANNOUNCE_HOUR", 10),
+            announce_minute=_int("ANNOUNCE_MINUTE", 0),
+            reg_soon_days=_int("REG_SOON_DAYS", 7),
             digest_hour=_int("DAILY_DIGEST_HOUR", 7),
             digest_minute=_int("DAILY_DIGEST_MINUTE", 0),
-            details_interval_min=_int("DETAILS_INTERVAL_MIN", 30),
             results_interval_min=_int("RESULTS_INTERVAL_MIN", 60),
             discs_interval_min=_int("DISCS_INTERVAL_MIN", 24 * 60),
             pdga_hour=_int("PDGA_HOUR", 4),

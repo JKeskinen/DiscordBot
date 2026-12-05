@@ -29,4 +29,4 @@ async def test_comp_line_and_embeds(db, now):
     line = fmt.comp_line(row, show_kind=True)
     assert "Testi (kisa)" in line and "https://discgolfmetrix.com/1" in line
     assert fmt.competition_embed(row).title
-    assert fmt.new_competitions_embeds([row])
+    assert fmt.new_competitions_text([row], now)
