@@ -87,11 +87,10 @@ Lisää botin `.env`-tiedostoon:
 INSTAGRAM_USER_ID=<Instagram-tilin id kohdasta 4.7>
 INSTAGRAM_ACCESS_TOKEN=<sivun tunnus kohdasta 4.6>
 INSTAGRAM_AUTO_PUBLISH=true
-INSTAGRAM_STORY_TAGS=ahonkyladiscgolf
 ```
 
-`INSTAGRAM_STORY_TAGS` merkitsee tarinaan muita tilejä (pilkuilla eroteltuna). Merkitty tili saa
-ilmoituksen ja voi jakaa tarinan omaansa. Rajapinta ei tee näkyvää @-tarraa, vain merkinnän.
+Tarinoihin ei merkitä muita tilejä: merkintä (user_tags) sai Metan rajapinnan palauttamaan virheen
+"An unknown error has occurred" (koodi 1).
 
 Käynnistä botti uudelleen.
 
