@@ -34,7 +34,7 @@ komennot ja niiden valinnat.
 | `/paikat` | Kisat, joissa paikkoja on vähän jäljellä |
 | `/tulokset` | Viikkareiden palkintosijat tältä viikolta tai yhden kisan tulokset |
 | `/seura tilasto` · `/seura jasenet` | Seuran pelaajien palkintosijat ja seuratut pelaajat |
-| `/seura pisteet` | Seuran pistekisa: viikko, kuukausi tai kausi |
+| `/seura pisteet` · `/pistetilanne` | Seuran pistekisa: viikko, kuukausi tai kausi |
 | `/rata tila` | Onko kotirata auki |
 | `/pdga profiili` · `/pdga linkita` · `/pdga poista` | PDGA-profiili ja oman numeron tallennus |
 | `/metrix profiili` · `/metrix linkita` · `/metrix poista` | Metrix-rating ja oman numeron tallennus |
@@ -51,6 +51,8 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
 | `/tarina kisat` · `/tarina tapahtuma` · `/tarina keli` · `/tarina viikko` · `/tarina viikkari` | Instagram-tarina (kuva tai video): esikatselu, `julkaise:True` julkaisee Instagramiin |
+| `/testikisajulkaisu` | Kisapäivän julkaisu valitulle päivälle: `aamu` (Onnea kisaan!) tai `ilta` (PDGA-tulokset); esikatselu, `julkaise:True` julkaisee |
+| `/testiaktiivisuusjulkaisu` | Mitä seuran Metrix-aktiivisuussyötteessä on, ja viikon tulokset -tarinan esikatselu |
 | `/rata kiinni` · `/rata auki` · `/rata automaattinen` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon) |
 
 ### Pistekisa
@@ -99,6 +101,8 @@ komennolla `/asetukset kanava` → *Somejulkaisut*.
 | Aamukooste: oman maakunnan viikkarit viikon loppuun | Viikko- ja parikisat | samoin |
 | Onnittelut seuran pelaajien palkintosijoista | Tulokset ja seuramenestys | tulosten haun jälkeen |
 | Kelitervehdys (video ja saateteksti) | Somejulkaisut | aamulla klo 8 hyvän kelin päivinä (`GREETING_HOUR`) |
+| "Onnea kisaan!": tänään alkavat kisat, joihin seuran jäseniä on ilmoittautunut, ja sää (myös Instagram) | Tulokset ja seuramenestys | kisapäivän aamuna klo 9 (`COMP_MORNING_HOUR`) |
+| PDGA-kisojen päivän tulokset: kierros ja tsempit huomiseen, tai lopputulos ja sijoitus (myös Instagram) | Tulokset ja seuramenestys | illalla klo 21–23, kun kierros on pelattu (`COMP_EVENING_HOUR`) |
 
 Ensimmäisellä käynnistyksellä botti tallentaa kaikki löydetyt kisat ja kiekot
 hiljaa, ettei kanavalle tule satoja ilmoituksia kerralla.

@@ -1,0 +1,120 @@
+"""Kisapäivän julkaisut: aamun tsemppi ja illan PDGA-tulokset."""
+from datetime import date
+from zoneinfo import ZoneInfo
+
+from lakeusbot.cogs.competition_day import discord_text, parse_day
+from lakeusbot.models import CompetitionResults, Kind, ResultRow
+from lakeusbot.services.competition_day import (
+    CONTINUE_CHEER,
+    TOMORROW_CHEER,
+    competitions_on,
+    missing_results,
+    morning_caption,
+    morning_competitions,
+    result_block,
+)
+from lakeusbot.services.metrix_activity import parse_activity
+from lakeusbot.stories import Brand, competition_evening_story, competition_morning_story
+
+from .test_club_week import row
+
+TZ = ZoneInfo("Europe/Helsinki")
+FRI, SAT = date(2026, 12, 11), date(2026, 12, 12)
+
+PAGE = "<table>" + "".join([
+    # Kaksipäiväinen PDGA-kisa: kierros 1 perjantaina, kierros 2 lauantaina
+    row(1, "Harri Paavola", "Lakeus Open &rarr; Kierros 1", 701, "pelaa:", "11.12.2026 10:00"),
+    row(2, "Janne Sinisalmi", "Lakeus Open &rarr; Kierros 1", 701, "pelaa:", "11.12.2026 10:00"),
+    row(1, "Harri Paavola", "Lakeus Open &rarr; Kierros 2", 702, "pelaa:", "12.12.2026 10:00"),
+    row(2, "Janne Sinisalmi", "Lakeus Open &rarr; Kierros 2", 702, "pelaa:", "12.12.2026 10:00"),
+    # Viikkari perjantaina
+    row(3, "Touko Sinisalmi", "FGK viikkarit &rarr; vko 50", 703, "pelaa:", "11.12.2026 18:00"),
+]) + "</table>"
+
+
+def results(comp_id, *rows):
+    return CompetitionResults(comp_id, "Lakeus Open", [ResultRow(*r) for r in rows])
+
+
+def test_competitions_on_first_day_and_continues():
+    acts = parse_activity(PAGE, TZ)
+    fri = {c.name: c for c in competitions_on(acts, FRI)}
+    assert set(fri) == {"Lakeus Open", "FGK viikkarit"}
+    open_ = fri["Lakeus Open"]
+    assert open_.round_ids == ["701"] and open_.round_name == "Kierros 1"
+    assert open_.first_day and open_.continues
+    assert list(open_.players.values()) == ["Harri Paavola", "Janne Sinisalmi"]
+
+    sat = competitions_on(acts, SAT)
+    assert [c.name for c in sat] == ["Lakeus Open"]
+    assert not sat[0].first_day and not sat[0].continues
+    assert morning_competitions(sat) == []          # lauantain tsempit tulivat perjantai-iltana
+
+
+def test_morning_caption_lists_players_and_forecast():
+    comps = competitions_on(parse_activity(PAGE, TZ), FRI)
+    comps[0].kind, comps[0].city, comps[0].forecast = Kind.PDGA, "Seinäjoki", "-3 °C, pilvistä"
+    text = morning_caption(comps)
+    assert text.startswith("Onnea kisaan!")
+    assert "Lakeus Open klo 10:00" in text
+    assert "PDGA-kisa · Seinäjoki · -3 °C, pilvistä" in text
+    assert "Touko Sinisalmi" in text
+
+
+def test_round_result_when_competition_continues():
+    comp = competitions_on(parse_activity(PAGE, TZ), FRI)[0]
+    res = results("701", (2, "Janne Sinisalmi", "MA3", "58", "+4", "2"), (5, "Harri Paavola", "MA3", "56", "+2", "1"),
+                  (1, "Muu Pelaaja", "MA3", "50", "-4", "99"))
+    block = result_block(comp, res)
+    assert not block.final
+    assert block.title == "Lakeus Open · Kierros 1"
+    assert [(p.label, p.to_par) for p in block.players] == [("Harri Paavola", "+2"), ("Janne Sinisalmi", "+4")]
+    assert block.cheers == [CONTINUE_CHEER, TOMORROW_CHEER]
+    assert block.congrats == []
+
+
+def test_final_result_uses_total_and_congratulates_podium():
+    comp = competitions_on(parse_activity(PAGE, TZ), SAT)[0]
+    total = results("700", (1, "Harri Paavola", "MA3", "110", "+2", "1"), (7, "Janne Sinisalmi", "MA3", "118", "+10", "2"))
+    block = result_block(comp, results("702"), total)
+    assert block.final
+    assert [p.label for p in block.players] == ["1. Harri Paavola (MA3)", "7. Janne Sinisalmi (MA3)"]
+    assert block.cheers == ["Hienoa tekemistä kaikilta!"]
+    assert block.congrats == ["Onnittelut luokkavoitosta (MA3) Harri Paavola!"]
+
+
+def test_final_single_player_and_second_place():
+    comp = competitions_on(parse_activity(PAGE, TZ), SAT)[0]
+    comp.players.pop("2")
+    block = result_block(comp, results("702", (2, "Harri Paavola", "MA3", "56", "+2", "1")))
+    assert block.cheers == ["Hienoa tekemistä, Harri Paavola!"]
+    assert block.congrats == ["Onnittelut 2. sijasta (MA3) Harri Paavola!"]
+
+
+def test_missing_results_and_no_results():
+    comp = competitions_on(parse_activity(PAGE, TZ), FRI)[0]
+    assert missing_results(comp, None) == ["Harri Paavola", "Janne Sinisalmi"]
+    assert missing_results(comp, results("701", (1, "Harri Paavola", "MA3", "56", "+2", "1"))) == ["Janne Sinisalmi"]
+    assert result_block(comp, None) is None
+
+
+def test_stories_render():
+    brand = Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", "", "", "", "", "", "")
+    comps = competitions_on(parse_activity(PAGE, TZ), FRI)
+    morning = competition_morning_story(brand, comps, FRI)
+    assert morning.data[:4] == b"\x89PNG" and morning.filename == "onnea-kisaan.png"
+    block = result_block(comps[0], results("701", (2, "Harri Paavola", "MA3", "56", "+2", "1")))
+    evening = competition_evening_story(brand, [block], FRI)
+    assert evening.data[:4] == b"\x89PNG"
+    assert "Tsempit huomisen kierrokselle!" in evening.caption
+
+
+def test_parse_day_and_discord_text():
+    today = date(2026, 12, 5)
+    assert parse_day(None, today) == today
+    assert parse_day("eilen", today) == date(2026, 12, 4)
+    assert parse_day("11.12.", today) == FRI
+    assert parse_day("12.12.2026", today) == SAT
+    assert parse_day("2026-12-11", today) == FRI
+    assert parse_day("huomenna", today) is None
+    assert discord_text("Rivi\n\n#frisbeegolf #discgolf") == "Rivi"
