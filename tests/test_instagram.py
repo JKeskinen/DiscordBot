@@ -48,12 +48,12 @@ async def test_publish_story_video(monkeypatch):
     assert session.calls[-1][1].endswith("/123/media_publish") and session.calls[-1][2]["data"]["creation_id"] == "c1"
 
 
-async def test_story_tags(monkeypatch):
-    import json
+async def test_no_story_tags(monkeypatch):
+    """Tarinoihin ei merkitä tilejä (user_tags aiheutti Metan virheen, koodi 1)."""
     monkeypatch.setattr(instagram, "POLL_SECONDS", 0)
     session = FakeSession([(200, {"id": "c1"}), (200, {}), (200, {"status_code": "FINISHED"}), (200, {"id": "m1"})])
-    await InstagramClient(session, "123", "t", ("ahonkyladiscgolf",)).publish_story_video(b"v")
-    assert json.loads(session.calls[0][2]["data"]["user_tags"]) == [{"username": "ahonkyladiscgolf"}]
+    await InstagramClient(session, "123", "t").publish_story_video(b"v")
+    assert "user_tags" not in session.calls[0][2]["data"]
 
 
 async def test_errors():
@@ -86,14 +86,14 @@ async def test_feed_video(monkeypatch):
 
 
 async def test_container_retry_on_unknown_error(monkeypatch):
-    """Metan "An unknown error" (koodi 1) säiliön luonnissa: uusi yritys, viimeinen ilman merkintöjä."""
+    """Metan "An unknown error" (koodi 1) säiliön luonnissa: uusi yritys."""
     monkeypatch.setattr(instagram, "POLL_SECONDS", 0)
     monkeypatch.setattr(instagram, "RETRY_SECONDS", 0)
     unknown = (500, {"error": {"message": "An unknown error has occurred.", "code": 1}})
     session = FakeSession([unknown, unknown, (200, {"id": "c1"}), (200, {}), (200, {"status_code": "FINISHED"}),
                            (200, {"id": "m1"})])
-    assert await InstagramClient(session, "123", "t", ("ahonkyladiscgolf",)).publish_story_video(b"v") == "m1"
-    assert "user_tags" in session.calls[0][2]["data"] and "user_tags" not in session.calls[2][2]["data"]
+    assert await InstagramClient(session, "123", "t").publish_story_video(b"v") == "m1"
+    assert len(session.calls) == 6
 
 
 async def test_container_no_retry_on_token_error():

@@ -27,7 +27,6 @@ enintään 100 Mt, H.264, 23–60 fps. Botin tarinat ovat näiden sisällä.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from dataclasses import dataclass
 
@@ -58,7 +57,6 @@ class InstagramClient:
     session: aiohttp.ClientSession
     user_id: str              # Instagram-ammattilaistilin id (INSTAGRAM_USER_ID)
     token: str                # sivun pääsytunnus (INSTAGRAM_ACCESS_TOKEN)
-    tags: tuple[str, ...] = ()  # tarinaan merkittävät tilit (INSTAGRAM_STORY_TAGS)
 
     @property
     def configured(self) -> bool:
@@ -88,8 +86,6 @@ class InstagramClient:
     async def publish_story_video(self, video: bytes) -> str:
         """Julkaisee MP4-videon tarinana ja palauttaa julkaisun id:n."""
         fields = {"media_type": "STORIES"}
-        if self.tags:   # merkityt tilit saavat ilmoituksen ja voivat jakaa tarinan omaansa
-            fields["user_tags"] = json.dumps([{"username": t} for t in self.tags])
         return await self._publish_video(video, fields)
 
     async def publish_feed_video(self, video: bytes, caption: str) -> str:
@@ -118,12 +114,9 @@ class InstagramClient:
         return published.get("id", "")
 
     async def _create_container(self, fields: dict[str, str]) -> str:
-        """Säiliön luonti. Metan tilapäinen virhe (koodi 1/2) yritetään uudelleen; viimeisellä
-        yrityksellä ilman tilien merkintää (user_tags), jos se on syynä."""
+        """Säiliön luonti. Metan tilapäinen virhe (koodi 1/2) yritetään uudelleen."""
         for attempt in range(1, CONTAINER_TRIES + 1):
             data = {**fields, "upload_type": "resumable", "access_token": self.token}
-            if attempt == CONTAINER_TRIES and attempt > 1:
-                data.pop("user_tags", None)
             try:
                 container = await self._json("POST", f"{GRAPH}/{self.user_id}/media", "säiliön luonti", data=data)
                 return container["id"]
