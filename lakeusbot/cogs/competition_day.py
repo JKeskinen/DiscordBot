@@ -38,10 +38,13 @@ from ..models import CompetitionResults
 from ..scoring import period_start, standings
 from ..services.competition_day import (
     UPCOMING_DAYS,
+    ROUND_GAP_DAYS,
     DayCompetition,
+    FinishedEvent,
     ResultBlock,
     competitions_on,
     day_range,
+    finished_events,
     missing_results,
     morning_competitions,
     result_block,
@@ -67,6 +70,8 @@ log = logging.getLogger(__name__)
 MORNING_KEY = "compday.morning"        # päivä, jolta aamun julkaisu on tehty
 EVENING_KEY = "compday.evening"        # päivä, jolta illan julkaisu on tehty
 MORNING_WINDOW_HOURS = 3               # aamun julkaisu vain tämän ajan sisällä (ei myöhään iltapäivällä)
+POINTS_KEY = "compday.points"          # milloin seurapisteet on viimeksi päivitetty syötteestä (Unix-aika)
+POINTS_INTERVAL = 3600                 # syötteen pistepäivitys enintään kerran tunnissa
 LAST_EVENING_HOUR = 23                 # viimeinen tarkistus: julkaistaan, vaikka joku kierros olisi kesken
 DISCORD_LIMIT = 1900
 
@@ -83,9 +88,11 @@ class CompetitionDay(commands.Cog):
         cfg = bot.config
         if any(h is not None and 0 <= h <= 23 for h in (cfg.comp_morning_hour, cfg.comp_evening_hour)):
             self.tick.start()
+        self.points_tick.start()
 
     async def cog_unload(self) -> None:
         self.tick.cancel()
+        self.points_tick.cancel()
 
     # -------------------------------------------------------------- #
     # Tiedot
@@ -216,6 +223,48 @@ class CompetitionDay(commands.Cog):
         for row, results in finals:
             await jobs._record_club_results(row, results, members)
 
+    async def sync_points(self, acts: list[Activity] | None = None, force: bool = False) -> int:
+        """Kirjaa seurapisteet syötteen päättyneistä kisoista (myös kun botti oli kisapäivänä kiinni).
+
+        Monipäiväinen kisa kirjataan pääkisan id:llä ja yhteistuloksella, kuten jobs.py tekee, joten
+        sama kisa ei tule kahdesti. Jo kirjattuja kisoja ei haeta uudelleen. Palauttaa uusien tulosten määrän.
+        """
+        now = self.bot.now()
+        last = await self.db.get_setting(POINTS_KEY)
+        if not force and last and now.timestamp() - float(last) < POINTS_INTERVAL:
+            return 0
+        jobs = self.bot.get_cog("Jobs")
+        if acts is None:
+            acts = await self.activities()
+        if acts is None or jobs is None:
+            return 0
+        await self.db.set_setting(POINTS_KEY, str(int(now.timestamp())))
+        done = await self.db.club_result_ids()
+        members = await self.db.club_member_ids()
+        tz = self.bot.config.timezone
+        added = 0
+        for ev in finished_events(acts, now.date()):
+            first = ev.start_at.date()
+            parent = await self.db.find_by_name(ev.name, datetime.combine(first - timedelta(days=ROUND_GAP_DAYS), time(), tz),
+                                                datetime.combine(first + timedelta(days=1), time(), tz))
+            if parent and parent.id not in ev.round_ids and parent.start_at and parent.start_at.date() <= first:
+                row = parent
+            else:
+                row = await self.db.get_competition(ev.round_ids[-1]) or _feed_row(ev)
+            if row.id in done:
+                continue
+            results = await self._results(row.id)
+            if results is None:
+                continue
+            before = await self.db.count_club_results()
+            await jobs._record_club_results(row, results, members | set(ev.players))
+            added += await self.db.count_club_results() - before
+            done.add(row.id)
+            await asyncio.sleep(1)             # ei kuormiteta Metrixiä
+        if added:
+            log.info("Seurapisteet: %d uutta tulosta syötteestä", added)
+        return added
+
     async def publish(self, story: Story, instagram: bool | None = None) -> bool:
         """Discordin tuloskanavalle ja, jos `instagram`, myös Instagramiin tarinana.
 
@@ -274,6 +323,17 @@ class CompetitionDay(commands.Cog):
         except Exception:
             log.exception("Kisapäivän julkaisu epäonnistui")
 
+    @tasks.loop(hours=1)
+    async def points_tick(self) -> None:
+        try:
+            await self.sync_points()
+        except Exception:
+            log.exception("Seurapisteiden päivitys syötteestä epäonnistui")
+
+    @points_tick.before_loop
+    async def _points_wait(self) -> None:
+        await self.bot.wait_until_ready()
+
     @tick.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
@@ -324,6 +384,11 @@ class CompetitionDay(commands.Cog):
     @app_commands.describe(jakso="Viikko, kuukausi tai koko kausi (oletus: kausi)")
     @app_commands.choices(jakso=PERIOD_CHOICES)
     async def pistetilanne(self, interaction: discord.Interaction, jakso: app_commands.Choice[str] | None = None) -> None:
+        await interaction.response.defer(thinking=True)
+        try:
+            await self.sync_points()
+        except Exception:
+            log.exception("Seurapisteiden päivitys syötteestä epäonnistui")
         since, label = period_start(jakso.value if jakso else "kausi", self.bot.now())
         table = standings(await self.db.club_results_between(since, None))
         pages = fmt.paginate(
@@ -336,6 +401,15 @@ class CompetitionDay(commands.Cog):
         for page in pages:
             page.set_footer(text="Osallistuminen 1 p · voitto +5 · 2. +3 · 3. +2 · PDGA-kisat ×2")
         await send_pages(interaction, pages)
+
+
+def _feed_row(ev: FinishedEvent) -> "CompRow":
+    """Tietokantarivi kisalle, jota ei ole kisalistoilla (esim. viikkari muualla kuin seuratuilla alueilla)."""
+    from ..db import CompRow
+
+    rid = ev.round_ids[-1]
+    return CompRow(rid, ev.name, f"https://discgolfmetrix.com/{rid}", "", classify("", ev.event_name, ""), "",
+                   ev.start_at, None, "", "", "", "", None, "", None, None, None, None, "")
 
 
 async def setup(bot: "LakeusBot") -> None:

@@ -241,3 +241,46 @@ def evening_caption(blocks: list[ResultBlock], hashtag: str = "", group: str = "
 def day_range(day: date) -> tuple[date, date]:
     """Päivät, joilta monipäiväisen kisan pääkisaa etsitään tietokannasta."""
     return day - timedelta(days=ROUND_GAP_DAYS), day + timedelta(days=1)
+
+
+# --------------------------------------------------------------------------- #
+# Seurapisteet syötteestä: päättyneet kisat, joissa jäseniä pelasi
+# --------------------------------------------------------------------------- #
+POINTS_DAYS = 60                         # näin vanhoista kisoista pisteet kirjataan jälkikäteen
+
+
+@dataclass
+class FinishedEvent:
+    """Päättynyt kisa (kaikki kierrokset), jossa seuran jäseniä pelasi."""
+
+    name: str
+    round_ids: list[str]                       # kierrokset aikajärjestyksessä
+    start_at: datetime
+    last_day: date
+    players: dict[str, str] = field(default_factory=dict)   # metrix_id -> nimi
+    event_name: str = ""                       # syötteen koko nimi (tyypin päättelyyn)
+
+
+def finished_events(activities: list[Activity], today: date, days: int = POINTS_DAYS) -> list[FinishedEvent]:
+    """Pelatut kisat, jotka ovat päättyneet ennen tätä päivää (tulokset valmiit).
+
+    Saman nimiset kierrokset, jotka ovat enintään ROUND_GAP_DAYS päivän päässä toisistaan, ovat
+    samaa kisaa. Kisa ei ole päättynyt, jos sillä on vielä kierros tänään tai myöhemmin.
+    """
+    first_day = today - timedelta(days=days)
+    rows = sorted((a for a in activities if a.start_at), key=lambda a: (a.start_at.timestamp(), a.name))
+    events: list[FinishedEvent] = []
+    open_: dict[str, FinishedEvent] = {}
+    for a in rows:
+        d = a.start_at.date()
+        ev = open_.get(a.competition)
+        if ev is None or (d - ev.last_day).days > ROUND_GAP_DAYS:
+            ev = FinishedEvent(a.competition, [], a.start_at, d, event_name=a.event_name)
+            open_[a.competition] = ev
+            events.append(ev)
+        ev.last_day = max(ev.last_day, d)
+        if a.competition_id not in ev.round_ids:
+            ev.round_ids.append(a.competition_id)
+        if a.played:
+            ev.players.setdefault(a.metrix_id, a.name)
+    return [e for e in events if e.players and first_day <= e.last_day < today]

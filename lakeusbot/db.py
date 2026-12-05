@@ -657,6 +657,14 @@ class Database:
         await self.db.commit()
         return cur.rowcount > 0
 
+    async def club_result_ids(self) -> set[str]:
+        """Kisat, joista seurapisteet on jo kirjattu."""
+        async with self.db.execute("SELECT DISTINCT competition_id FROM club_results") as cur:
+            return {r[0] for r in await cur.fetchall()}
+
+    async def count_club_results(self) -> int:
+        return await self._scalar("SELECT COUNT(*) FROM club_results")
+
     async def club_results_between(self, since: datetime | None, until: datetime | None) -> list[ClubResult]:
         conds, params = [], []
         if since:

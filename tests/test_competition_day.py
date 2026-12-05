@@ -159,3 +159,54 @@ def test_split_by_kind():
     comps[0].kind = Kind.PDGA
     assert [(name, [c.name for c in group]) for name, group in split_by_kind(comps)] == [
         ("PDGA-kisat", ["Lakeus Open"]), ("Viikkokisat", ["FGK viikkarit"])]
+
+
+def test_finished_events_for_points():
+    from lakeusbot.services.competition_day import finished_events
+
+    page = "<table>" + "".join([
+        row(1, "Harri Paavola", "Lakeus Open &rarr; Kierros 1", 701, "pelasi kierroksen: +2", "11.12.2026 10:00"),
+        row(1, "Harri Paavola", "Lakeus Open &rarr; Kierros 2", 702, "pelasi kierroksen: +1", "12.12.2026 10:00"),
+        row(3, "Touko Sinisalmi", "FGK viikkarit &rarr; vko 50", 703, "pelasi kierroksen: E", "11.12.2026 18:00"),
+        row(3, "Touko Sinisalmi", "FGK viikkarit &rarr; vko 51", 704, "pelasi kierroksen: -1", "18.12.2026 18:00"),
+        row(2, "Janne Sinisalmi", "FGK viikkarit &rarr; vko 52", 705, "pelaa:", "25.12.2026 18:00"),
+    ]) + "</table>"
+    acts = parse_activity(page, TZ)
+    # Lauantaina kisa on vielä kesken: mitään ei kirjata
+    assert [e.round_ids for e in finished_events(acts, SAT)] == [["703"]]   # Lakeus Open vielä kesken
+    evs = finished_events(acts, date(2026, 12, 20))
+    assert [(e.name, e.round_ids) for e in evs] == [("Lakeus Open", ["701", "702"]), ("FGK viikkarit", ["703"]),
+                                                    ("FGK viikkarit", ["704"])]
+    assert evs[0].players == {"1": "Harri Paavola"}
+    # Pelkkä ilmoittautuminen ei tuo pisteitä
+    assert all(e.round_ids != ["705"] for e in finished_events(acts, date(2026, 12, 30)))
+
+
+async def test_sync_points_records_feed_results(db, now):
+    """Pisteet kirjataan syötteestä, vaikka kisa ei ole kisalistoilla, eikä toista kertaa."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from lakeusbot.cogs import competition_day as cd
+    from lakeusbot.jobs import Jobs
+
+    page = "<table>" + row(3, "Touko Sinisalmi", "Muu viikkari &rarr; vko 48", 900, "pelasi kierroksen: -2",
+                           "28.11.2026 18:00") + "</table>"
+    acts = parse_activity(page, TZ)
+    bot = SimpleNamespace(db=db, config=SimpleNamespace(timezone=TZ, club_name="Lakeus", comp_morning_hour=None,
+                                                         comp_evening_hour=None),
+                          now=lambda: now, metrix=SimpleNamespace(configured=False))
+    jobs = Jobs.__new__(Jobs)
+    jobs.bot, jobs.db, jobs._club_checked = bot, db, set()
+    bot.get_cog = lambda name: jobs if name == "Jobs" else None
+    cog = cd.CompetitionDay.__new__(cd.CompetitionDay)
+    cog.bot, cog.db = bot, db
+
+    async def fake_results(self, comp_id):
+        return CompetitionResults(comp_id, "Muu viikkari", [ResultRow(1, "Touko Sinisalmi", "MA3", "50", "-2", "3")])
+
+    with patch.object(cd.CompetitionDay, "_results", fake_results):
+        assert await cog.sync_points(acts, force=True) == 1
+        assert await cog.sync_points(acts, force=True) == 0
+    [res] = await db.club_results_between(None, None)
+    assert (res.name, res.place, res.competition_id) == ("Touko Sinisalmi", 1, "900")
