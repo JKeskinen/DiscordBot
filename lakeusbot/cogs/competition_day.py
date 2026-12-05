@@ -17,6 +17,7 @@ Komennot (ylläpitäjä, esikatselu näkyy vain komennon antajalle):
     /testikisajulkaisu vaihe [paiva] [julkaise]    aamun tai illan julkaisu valitulle päivälle
                                                   (julkaise: discord = vain tuloskanavalle, instagram = myös IG)
     /testiaktiivisuusjulkaisu [julkaise]           mitä seuran aktiivisuussyötteessä on + viikon tulokset
+                                                  (tämä viikko, tai viimeisin viikko, jolla on tuloksia)
     /pistetilanne [jakso]                          seuran pistekisan tilanne (kaikille)
 """
 from __future__ import annotations
@@ -369,9 +370,9 @@ class CompetitionDay(commands.Cog):
             lines.append("**Tulevat kisat:**")
             lines += [f"{when} {name}: {', '.join(names)}" for (when, name), names in list(by_comp.items())[:15]]
         social = self.bot.get_cog("Social")
-        story = await social.build_club_week(now) if social else None
+        story = await social.build_club_week(now, latest=True) if social else None
         if story is None:
-            await interaction.followup.send("\n".join(lines + ["", "Viikon tulokset -tarinaa ei tehty: tällä viikolla ei ole vielä tuloksia."])[:DISCORD_LIMIT],
+            await interaction.followup.send("\n".join(lines + ["", "Viikon tulokset -tarinaa ei tehty: syötteessä ei ole pelattuja kierroksia."])[:DISCORD_LIMIT],
                                             ephemeral=True)
             return
         await self._preview(interaction, story, lines, julkaise.value if julkaise else None)
