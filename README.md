@@ -51,8 +51,8 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
 | `/tarina kisat` · `/tarina tapahtuma` · `/tarina keli` · `/tarina viikko` · `/tarina viikkari` | Instagram-tarina (kuva tai video): esikatselu, `julkaise:True` julkaisee Instagramiin |
-| `/testikisajulkaisu` | Kisapäivän julkaisu valitulle päivälle: `aamu` (Onnea kisaan!) tai `ilta` (PDGA-tulokset); esikatselu, `julkaise:discord` vain tuloskanavalle, `julkaise:instagram` myös Instagramiin |
-| `/testiaktiivisuusjulkaisu` | Mitä seuran Metrix-aktiivisuussyötteessä on, ja viikon tulokset -tarinan esikatselu (julkaisu kuten yllä) |
+| `/testiaktiivisuusjulkaisu` | Video tuloskanavalle: tulevat kisat (7 pv), joihin seuran jäseniä on ilmoittautunut; `instagram:True` myös Instagramiin |
+| `/testitulokset` | Video tuloskanavalle: jäsenten tulokset viimeisen 7 päivän ajalta; `instagram:True` myös Instagramiin |
 | `/rata kiinni` · `/rata auki` · `/rata automaattinen` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon) |
 
 ### Pistekisa
@@ -102,7 +102,7 @@ komennolla `/asetukset kanava` → *Somejulkaisut*.
 | Onnittelut seuran pelaajien palkintosijoista | Tulokset ja seuramenestys | tulosten haun jälkeen |
 | Kelitervehdys (video ja saateteksti) | Somejulkaisut | aamulla klo 8 hyvän kelin päivinä (`GREETING_HOUR`) |
 | "Onnea kisaan!": tänään alkavat kisat, joihin seuran jäseniä on ilmoittautunut, ja sää (Instagramiin, kun `COMP_INSTAGRAM=true`) | Tulokset ja seuramenestys | kisapäivän aamuna klo 9 (`COMP_MORNING_HOUR`) |
-| PDGA-kisojen päivän tulokset: kierros ja tsempit huomiseen, tai lopputulos ja sijoitus (Instagramiin, kun `COMP_INSTAGRAM=true`) | Tulokset ja seuramenestys | illalla klo 21–23, kun kierros on pelattu (`COMP_EVENING_HOUR`) |
+| Päivän tulokset (PDGA ja viikkarit): kierros ja tsempit huomiseen, tai lopputulos ja sijoitus (Instagramiin, kun `COMP_INSTAGRAM=true`) | Tulokset ja seuramenestys | illalla klo 21–23, kun kierros on pelattu (`COMP_EVENING_HOUR`) |
 
 Ensimmäisellä käynnistyksellä botti tallentaa kaikki löydetyt kisat ja kiekot
 hiljaa, ettei kanavalle tule satoja ilmoituksia kerralla.

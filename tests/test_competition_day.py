@@ -2,7 +2,7 @@
 from datetime import date
 from zoneinfo import ZoneInfo
 
-from lakeusbot.cogs.competition_day import discord_text, parse_day
+from lakeusbot.cogs.competition_day import discord_text
 from lakeusbot.models import CompetitionResults, Kind, ResultRow
 from lakeusbot.services.competition_day import (
     CONTINUE_CHEER,
@@ -109,15 +109,28 @@ def test_stories_render():
     assert "Tsempit huomisen kierrokselle!" in evening.caption
 
 
-def test_parse_day_and_discord_text():
-    today = date(2026, 12, 5)
-    assert parse_day(None, today) == today
-    assert parse_day("eilen", today) == date(2026, 12, 4)
-    assert parse_day("11.12.", today) == FRI
-    assert parse_day("12.12.2026", today) == SAT
-    assert parse_day("2026-12-11", today) == FRI
-    assert parse_day("huomenna", today) is None
+def test_discord_text():
     assert discord_text("Rivi\n\n#frisbeegolf #discgolf") == "Rivi"
+
+
+def test_upcoming_competitions_and_story():
+    from lakeusbot.services.competition_day import morning_caption, upcoming_competitions, UPCOMING_TITLE, UPCOMING_CHEER
+
+    acts = parse_activity(PAGE, TZ)
+    comps = upcoming_competitions(acts, date(2026, 12, 10))
+    assert [(c.name, c.start_at.day) for c in comps] == [("Lakeus Open", 11), ("FGK viikkarit", 11), ("Lakeus Open", 12)]
+    text = morning_caption(comps, "", UPCOMING_TITLE, UPCOMING_CHEER, with_date=True)
+    assert "Lakeus Open pe 11.12. klo 10:00" in text and text.endswith("Tsemppiä kaikille! 🥏")
+    from lakeusbot.stories import competition_upcoming_story
+    brand = Brand.from_config("Lakeus Disc Golf", "#ffcd00", "")
+    assert competition_upcoming_story(brand, comps, date(2026, 12, 10), animate=False).data[:4] == b"\x89PNG"
+
+
+def test_series_event_name():
+    page = "<table>" + row(2, "Janne Sinisalmi", "Karvalakki tour 2026-2027 &rarr; Korsholm open 2026 &rarr; Round 2",
+                           800, "pelasi kierroksen: +10", "22.11.2026 08:54") + "</table>"
+    comp = competitions_on(parse_activity(page, TZ), date(2026, 11, 22))[0]
+    assert comp.name == "Korsholm open 2026" and comp.round_name == "Round 2"
 
 
 def test_rows_animation(tmp_path):
@@ -137,3 +150,12 @@ def test_rows_animation(tmp_path):
     first, last = frames[0].convert("RGB"), frames[-1].convert("RGB")
     assert first.getpixel((540, 1000))[2] > 150           # alussa kuva kirkkaana
     assert last.getpixel((540, 1000))[2] < first.getpixel((540, 1000))[2]   # lopussa tummennettu
+
+
+def test_split_by_kind():
+    from lakeusbot.services.competition_day import split_by_kind
+
+    comps = competitions_on(parse_activity(PAGE, TZ), FRI)
+    comps[0].kind = Kind.PDGA
+    assert [(name, [c.name for c in group]) for name, group in split_by_kind(comps)] == [
+        ("PDGA-kisat", ["Lakeus Open"]), ("Viikkokisat", ["FGK viikkarit"])]

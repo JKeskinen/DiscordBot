@@ -41,9 +41,12 @@ from .services.competition_day import (
     EVENING_TITLE,
     MORNING_CHEER,
     MORNING_TITLE,
+    UPCOMING_CHEER,
+    UPCOMING_TITLE,
     evening_caption,
     info_line,
     morning_caption,
+    when_text,
 )
 
 if TYPE_CHECKING:
@@ -682,24 +685,39 @@ def weekly_results_story(brand: Brand, results: "CompetitionResults", when: date
 # ------------------------------------------------------------------ #
 # Kisapäivä: aamun "Onnea kisaan!" ja illan tulokset (services/competition_day.py)
 # ------------------------------------------------------------------ #
-def _morning_lines(comps: list["DayCompetition"]) -> list[tuple[str, str, str]]:
+def _morning_lines(comps: list["DayCompetition"], cheer: str = MORNING_CHEER,
+                   with_date: bool = False) -> list[tuple[str, str, str]]:
     lines: list[tuple[str, str, str]] = []
     for c in comps:
-        when = f"klo {c.start_at:%H:%M}" if c.start_at and (c.start_at.hour or c.start_at.minute) else ""
-        lines.append(("comp", c.name, when))
+        lines.append(("comp", c.name, when_text(c, with_date)))
         if info := info_line(c):
             lines.append(("info", info, ""))
         lines += [("player", name, "") for name in c.players.values()]
         lines.append(("gap", "", ""))
-    lines.append(("cheer", MORNING_CHEER, ""))
+    lines.append(("cheer", cheer, ""))
     return lines
 
 
-def competition_morning_story(brand: Brand, comps: list["DayCompetition"], day: date, animate: bool = True) -> Story:
+def _subtitle(group: str, day: date | None) -> str:
+    """Alaotsikko: ryhmä (PDGA-kisat / Viikkokisat) ja päivä, esim. "PDGA-kisat · pe 11.12."."""
+    when = f"{WEEKDAYS[day.weekday()]} {day.day}.{day.month}." if day else ""
+    return " · ".join(p for p in (group, when) if p)
+
+
+def competition_morning_story(brand: Brand, comps: list["DayCompetition"], day: date, animate: bool = True,
+                              group: str = "") -> Story:
     """Kisapäivän aamu: kisat, joihin seuran jäseniä on ilmoittautunut, ja sääennuste."""
-    subtitle = f"{WEEKDAYS[day.weekday()]} {day.day}.{day.month}."
-    return _rows_story(brand, MORNING_TITLE, subtitle, len(comps), lambda n: _morning_lines(comps[:n]), day,
-                       "onnea-kisaan", morning_caption(comps, brand.hashtag), animate)
+    return _rows_story(brand, MORNING_TITLE, _subtitle(group, day), len(comps), lambda n: _morning_lines(comps[:n]), day,
+                       "onnea-kisaan", morning_caption(comps, brand.hashtag, group=group), animate)
+
+
+def competition_upcoming_story(brand: Brand, comps: list["DayCompetition"], today: date, animate: bool = True,
+                               group: str = "") -> Story:
+    """Tulevat kisat, joihin seuran jäseniä on ilmoittautunut (seuraava viikko), päivät ja sää."""
+    caption = morning_caption(comps, brand.hashtag, UPCOMING_TITLE, UPCOMING_CHEER, with_date=True, group=group)
+    return _rows_story(brand, UPCOMING_TITLE, group, len(comps),
+                       lambda n: _morning_lines(comps[:n], UPCOMING_CHEER, with_date=True), today,
+                       "tulevat-kisat", caption, animate)
 
 
 def _evening_lines(blocks: list["ResultBlock"]) -> list[tuple[str, str, str]]:
@@ -713,11 +731,11 @@ def _evening_lines(blocks: list["ResultBlock"]) -> list[tuple[str, str, str]]:
     return lines[:-1] if lines else lines
 
 
-def competition_evening_story(brand: Brand, blocks: list["ResultBlock"], day: date, animate: bool = True) -> Story:
+def competition_evening_story(brand: Brand, blocks: list["ResultBlock"], day: date, animate: bool = True,
+                              group: str = "") -> Story:
     """Kisapäivän ilta: kierroksen tulokset (kisa jatkuu) tai kisan lopputulos sijoituksineen."""
-    subtitle = f"{WEEKDAYS[day.weekday()]} {day.day}.{day.month}."
-    return _rows_story(brand, EVENING_TITLE, subtitle, len(blocks), lambda n: _evening_lines(blocks[:n]), day,
-                       "kisapaivan-tulokset", evening_caption(blocks, brand.hashtag), animate)
+    return _rows_story(brand, EVENING_TITLE, _subtitle(group, day), len(blocks), lambda n: _evening_lines(blocks[:n]), day,
+                       "kisapaivan-tulokset", evening_caption(blocks, brand.hashtag, group), animate)
 
 
 # ------------------------------------------------------------------ #

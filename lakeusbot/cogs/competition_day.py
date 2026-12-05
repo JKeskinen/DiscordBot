@@ -1,4 +1,4 @@
-"""Kisapäivän julkaisut: aamun "Onnea kisaan!" ja PDGA-kisojen illan tulokset.
+"""Kisapäivän julkaisut: aamun "Onnea kisaan!" ja illan tulokset.
 
 Automaattisesti Discordin tuloskanavalle (/asetukset kanava → Tulokset ja seuramenestys) ja
 Instagramiin tarinana vasta, kun COMP_INSTAGRAM=true (aluksi vain Discord, jotta ulkoasu
@@ -6,26 +6,25 @@ ehditään tarkistaa):
 
     klo COMP_MORNING_HOUR (9)     "Onnea kisaan!": tänään alkavat kisat, joihin seuran jäseniä on
                                   ilmoittautunut (PDGA, viikkarit, parikisat), paikkakunta ja sää
-    klo COMP_EVENING_HOUR (21)    PDGA-kisojen päivän tulokset. Jos kierros on vielä kesken,
-                                  odotetaan (tarkistus 15 min välein) klo 23 asti.
+    klo COMP_EVENING_HOUR (21)    päivän tulokset kaikista kisoista, joissa jäseniä pelasi. Jos kierros
+                                  on vielä kesken, odotetaan (tarkistus 15 min välein) klo 23 asti.
+
+PDGA-kisat ja viikkarit (myös parikisat) tulevat aina omina videoinaan.
 
 Säännöt ja tekstit: services/competition_day.py. Seurapisteet kirjataan lopputuloksesta
 (jobs.py:n pistekisa), mutta ne näkyvät vain Discordissa.
 
-Komennot (ylläpitäjä, esikatselu näkyy vain komennon antajalle):
+Komennot (ylläpitäjä). Video julkaistaan Discordin tuloskanavalle, instagram:True myös Instagramiin:
 
-    /testikisajulkaisu vaihe [paiva] [julkaise]    aamun tai illan julkaisu valitulle päivälle
-                                                  (julkaise: discord = vain tuloskanavalle, instagram = myös IG)
-    /testiaktiivisuusjulkaisu [julkaise]           mitä seuran aktiivisuussyötteessä on + viikon tulokset
-                                                  (tämä viikko, tai viimeisin viikko, jolla on tuloksia)
-    /pistetilanne [jakso]                          seuran pistekisan tilanne (kaikille)
+    /testiaktiivisuusjulkaisu [instagram]   tulevat kisat (7 pv), joihin jäseniä on ilmoittautunut
+    /testitulokset [instagram]              jäsenten tulokset viimeisen 7 päivän ajalta
+    /pistetilanne [jakso]                   seuran pistekisan tilanne (kaikille)
 """
 from __future__ import annotations
 
 import asyncio
 import io
 import logging
-import re
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
@@ -35,9 +34,10 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import formatting as fmt
-from ..models import CompetitionResults, Kind
+from ..models import CompetitionResults
 from ..scoring import period_start, standings
 from ..services.competition_day import (
+    UPCOMING_DAYS,
     DayCompetition,
     ResultBlock,
     competitions_on,
@@ -45,6 +45,8 @@ from ..services.competition_day import (
     missing_results,
     morning_competitions,
     result_block,
+    split_by_kind,
+    upcoming_competitions,
 )
 from ..services.http import FetchError
 from ..services.instagram import InstagramError
@@ -52,7 +54,7 @@ from ..services.metrix_activity import ACTIVITY_URL, Activity, parse_activity
 from ..services.metrix_lists import classify
 from ..services.metrix_results import fetch_results
 from ..services.weather import fetch_forecast
-from ..stories import Story, competition_evening_story, competition_morning_story
+from ..stories import Story, competition_evening_story, competition_morning_story, competition_upcoming_story
 from .results import PERIOD_CHOICES
 from .ui import send_pages
 
@@ -67,38 +69,6 @@ EVENING_KEY = "compday.evening"        # päivä, jolta illan julkaisu on tehty
 MORNING_WINDOW_HOURS = 3               # aamun julkaisu vain tämän ajan sisällä (ei myöhään iltapäivällä)
 LAST_EVENING_HOUR = 23                 # viimeinen tarkistus: julkaistaan, vaikka joku kierros olisi kesken
 DISCORD_LIMIT = 1900
-
-JULKAISE_CHOICES = [
-    app_commands.Choice(name="discord: vain Discordin tuloskanavalle", value="discord"),
-    app_commands.Choice(name="instagram: Discordiin ja Instagramiin", value="instagram"),
-]
-JULKAISE_OHJE = "Oletus: esikatselu vain sinulle. discord = tuloskanavalle, instagram = myös Instagramiin"
-
-VAIHE_CHOICES = [
-    app_commands.Choice(name="aamu: Onnea kisaan!", value="aamu"),
-    app_commands.Choice(name="ilta: PDGA-kisojen tulokset", value="ilta"),
-]
-
-
-def parse_day(text: str | None, today: date) -> date | None:
-    """Päivä komennosta: tyhjä = tänään, "eilen", "5.12.", "5.12.2026" tai "2026-12-05"."""
-    text = (text or "").strip().lower()
-    if not text or text == "tänään":
-        return today
-    if text == "eilen":
-        return today - timedelta(days=1)
-    if m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", text):
-        y, mo, d = map(int, m.groups())
-    elif m := re.fullmatch(r"(\d{1,2})\.(\d{1,2})\.?(\d{4})?", text):
-        d, mo = int(m.group(1)), int(m.group(2))
-        y = int(m.group(3)) if m.group(3) else today.year
-    else:
-        return None
-    try:
-        return date(y, mo, d)
-    except ValueError:
-        return None
-
 
 def discord_text(caption: str) -> str:
     """Saateteksti Discordiin ilman hashtageja."""
@@ -180,44 +150,62 @@ class CompetitionDay(commands.Cog):
     # -------------------------------------------------------------- #
     # Aamu ja ilta
     # -------------------------------------------------------------- #
-    async def build_morning(self, day: date, acts: list[Activity]) -> tuple[Story | None, list[DayCompetition]]:
+    async def build_morning(self, day: date, acts: list[Activity]) -> list[Story]:
+        """Aamun "Onnea kisaan!": PDGA-kisat ja viikkarit omina videoinaan."""
         comps = morning_competitions(competitions_on(acts, day))
         if not comps or self.brand is None:
-            return None, comps
+            return []
         await self._enrich(comps, day)
         for c in comps:
             c.forecast = await self._forecast(c, day)
-        story = await asyncio.to_thread(competition_morning_story, self.brand, comps, day)
-        return story, comps
+        return [await asyncio.to_thread(competition_morning_story, self.brand, group, day, True, name)
+                for name, group in split_by_kind(comps)]
+
+    async def build_upcoming(self, today: date, acts: list[Activity]) -> list[Story]:
+        """Tulevat kisat, joihin jäseniä on ilmoittautunut: PDGA-kisat ja viikkarit omina videoinaan."""
+        comps = upcoming_competitions(acts, today)
+        if not comps or self.brand is None:
+            return []
+        for day in sorted({c.start_at.date() for c in comps if c.start_at}):
+            await self._enrich([c for c in comps if c.start_at and c.start_at.date() == day], day)
+        for c in comps:
+            if c.start_at:
+                c.forecast = await self._forecast(c, c.start_at.date())
+        return [await asyncio.to_thread(competition_upcoming_story, self.brand, group, today, True, name)
+                for name, group in split_by_kind(comps)]
 
     async def build_evening(self, day: date, acts: list[Activity]
-                            ) -> tuple[Story | None, list[ResultBlock], list[str], list[tuple["CompRow", CompetitionResults]]]:
-        """Illan tarina PDGA-kisoista. Palauttaa (tarina, lohkot, kesken olevat pelaajat, lopputulokset pisteitä varten)."""
+                            ) -> tuple[list[Story], list[str], list[tuple["CompRow", CompetitionResults]]]:
+        """Illan tulokset: PDGA-kisat ja viikkarit omina videoinaan.
+
+        Palauttaa (videot, kesken olevat pelaajat, lopputulokset pisteitä varten).
+        """
         comps = competitions_on(acts, day)
         rows = await self._enrich(comps, day)
-        blocks: list[ResultBlock] = []
         missing: list[str] = []
         finals: list[tuple["CompRow", CompetitionResults]] = []
-        for c in (c for c in comps if c.kind is Kind.PDGA):
-            round_res = await self._results(c.round_ids[0])
-            for rid in c.round_ids[1:]:                 # harvinainen: kaksi kierrosta samana päivänä
-                if (more := await self._results(rid)) and round_res is None:
-                    round_res = more
-                elif more and round_res:
-                    seen = {x.metrix_id for x in round_res.rows}
-                    round_res.rows += [r for r in more.rows if r.metrix_id not in seen]
-            missing += missing_results(c, round_res)
-            total = await self._results(c.parent_id) if not c.continues and c.parent_id else None
-            block = result_block(c, round_res, total)
-            if block is None:
-                continue
-            blocks.append(block)
-            if block.final and c.name in rows and (total or round_res):
-                finals.append((rows[c.name], total or round_res))
-        if not blocks or self.brand is None:
-            return None, blocks, missing, finals
-        story = await asyncio.to_thread(competition_evening_story, self.brand, blocks, day)
-        return story, blocks, missing, finals
+        stories: list[Story] = []
+        for name, group in split_by_kind(comps):
+            blocks: list[ResultBlock] = []
+            for c in group:
+                round_res = await self._results(c.round_ids[0])
+                for rid in c.round_ids[1:]:             # harvinainen: kaksi kierrosta samana päivänä
+                    if (more := await self._results(rid)) and round_res is None:
+                        round_res = more
+                    elif more and round_res:
+                        seen = {x.metrix_id for x in round_res.rows}
+                        round_res.rows += [r for r in more.rows if r.metrix_id not in seen]
+                missing += missing_results(c, round_res)
+                total = await self._results(c.parent_id) if not c.continues and c.parent_id else None
+                block = result_block(c, round_res, total)
+                if block is None:
+                    continue
+                blocks.append(block)
+                if block.final and c.name in rows and (total or round_res):
+                    finals.append((rows[c.name], total or round_res))
+            if blocks and self.brand is not None:
+                stories.append(await asyncio.to_thread(competition_evening_story, self.brand, blocks, day, True, name))
+        return stories, missing, finals
 
     async def record_points(self, finals: list[tuple["CompRow", CompetitionResults]]) -> None:
         """Lopputulokset seuran pistekisaan (sama kirjaus kuin jobs.py:n tuloshaussa; ei tuplaa)."""
@@ -253,23 +241,23 @@ class CompetitionDay(commands.Cog):
         acts = await self.activities()
         if acts is None:
             return False
-        story, _ = await self.build_morning(now.date(), acts)
+        stories = await self.build_morning(now.date(), acts)
         await self.db.set_setting(MORNING_KEY, now.date().isoformat())   # ei kisoja = ei julkaisua tänään
-        return await self.publish(story) if story else False
+        return any([await self.publish(story) for story in stories])
 
     async def post_evening(self, now: datetime) -> bool:
         acts = await self.activities()
         if acts is None:
             return False
-        story, _, missing, finals = await self.build_evening(now.date(), acts)
+        stories, missing, finals = await self.build_evening(now.date(), acts)
         if missing and now.hour < LAST_EVENING_HOUR:
             log.info("Kisapäivän tulokset odottavat: kierros kesken (%s)", ", ".join(missing))
             return False
         await self.db.set_setting(EVENING_KEY, now.date().isoformat())
-        if story is None:
+        if not stories:
             return False
         await self.record_points(finals)
-        return await self.publish(story)
+        return any([await self.publish(story) for story in stories])
 
     @tasks.loop(minutes=15)
     async def tick(self) -> None:
@@ -293,89 +281,44 @@ class CompetitionDay(commands.Cog):
     # -------------------------------------------------------------- #
     # Komennot
     # -------------------------------------------------------------- #
-    async def _preview(self, interaction: discord.Interaction, story: Story, notes: list[str], publish: str | None) -> None:
-        content = "\n".join(notes + ["", "Saateteksti:", f"```\n{discord_text(story.caption)}\n```"])
-        if publish:
-            where = "Discordin tuloskanavalle ja Instagramiin" if publish == "instagram" else "Discordin tuloskanavalle"
-            content += f"\n✅ Julkaistu: {where}." if await self.publish(story, publish == "instagram") else \
-                "\n⚠️ Julkaisu ei onnistunut (tuloskanava tai Instagram-tunnukset puuttuvat, katso lokit)."
-        file = discord.File(io.BytesIO(story.data), filename=story.filename)
-        await interaction.followup.send(content=content[:DISCORD_LIMIT], file=file, ephemeral=True)
+    async def _post(self, interaction: discord.Interaction, stories: list[Story], instagram: bool) -> None:
+        where = "Discordin tuloskanavalle ja Instagramiin" if instagram else "Discordin tuloskanavalle"
+        ok = all([await self.publish(story, instagram) for story in stories])
+        await interaction.followup.send(
+            f"✅ {len(stories)} video{'ta' if len(stories) > 1 else ''} julkaistu: {where}." if ok else
+            "⚠️ Julkaisu ei onnistunut: aseta tuloskanava (/asetukset kanava → Tulokset ja seuramenestys).",
+            ephemeral=True)
 
-    @app_commands.command(name="testikisajulkaisu", description="Kisapäivän julkaisu: aamun tsemppi tai illan PDGA-tulokset")
-    @app_commands.describe(vaihe="aamu = Onnea kisaan!, ilta = PDGA-kisojen tulokset",
-                           paiva="Päivä, esim. 5.12.2026, 2026-12-05 tai eilen (oletus tänään)",
-                           julkaise=JULKAISE_OHJE)
-    @app_commands.choices(vaihe=VAIHE_CHOICES, julkaise=JULKAISE_CHOICES)
+    @app_commands.command(name="testiaktiivisuusjulkaisu", description="Video: tulevat kisat, joihin seuran jäseniä on ilmoittautunut")
+    @app_commands.describe(instagram="True = julkaise myös Instagramiin. Oletus: vain Discordin tuloskanavalle")
     @app_commands.default_permissions(manage_guild=True)
-    async def testikisajulkaisu(self, interaction: discord.Interaction, vaihe: app_commands.Choice[str],
-                                paiva: str | None = None,
-                                julkaise: app_commands.Choice[str] | None = None) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        day = parse_day(paiva, self.bot.now().date())
-        if day is None:
-            await interaction.followup.send("Päivää ei tunnistettu. Esimerkki: 5.12.2026", ephemeral=True)
-            return
-        acts = await self.activities()
-        if acts is None:
-            await interaction.followup.send("Seuran aktiivisuussyöte ei aukea (tarvitaan METRIX_CLUB_ID ja Metrix-kirjautuminen).",
-                                            ephemeral=True)
-            return
-        all_comps = competitions_on(acts, day)
-        found = ", ".join(f"{c.name} ({len(c.players)})" for c in all_comps) or "ei yhtään"
-        notes = [f"{day:%d.%m.%Y}: syötteessä kisat {found}."]
-        if vaihe.value == "aamu":
-            story, comps = await self.build_morning(day, acts)
-            skipped = [c.name for c in all_comps if not c.first_day]
-            if skipped:
-                notes.append(f"Ei aamun tsemppiä (kisa alkoi jo aiemmin): {', '.join(skipped)}.")
-            if story is None:
-                await interaction.followup.send("\n".join(notes + ["Tälle päivälle ei ole aamun tsemppiä."]), ephemeral=True)
-                return
-        else:
-            story, blocks, missing, finals = await self.build_evening(day, acts)
-            if missing:
-                notes.append(f"Kierroksen tulos puuttuu vielä: {', '.join(missing)}.")
-            for b in blocks:
-                notes.append(f"{b.title}: {'lopputulos' if b.final else 'kisa jatkuu, kierroksen tulos'}.")
-            if story is None:
-                await interaction.followup.send("\n".join(notes + ["Tälle päivälle ei ole PDGA-kisojen tuloksia jäseniltä."]),
-                                                ephemeral=True)
-                return
-            if julkaise:
-                await self.record_points(finals)
-        await self._preview(interaction, story, notes, julkaise.value if julkaise else None)
-
-    @app_commands.command(name="testiaktiivisuusjulkaisu", description="Seuran aktiivisuussyötteen sisältö ja viikon tulokset -tarina")
-    @app_commands.describe(julkaise=JULKAISE_OHJE)
-    @app_commands.choices(julkaise=JULKAISE_CHOICES)
-    @app_commands.default_permissions(manage_guild=True)
-    async def testiaktiivisuusjulkaisu(self, interaction: discord.Interaction,
-                                       julkaise: app_commands.Choice[str] | None = None) -> None:
+    async def testiaktiivisuusjulkaisu(self, interaction: discord.Interaction, instagram: bool = False) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         acts = await self.activities()
         if acts is None:
             await interaction.followup.send("Seuran aktiivisuussyöte ei aukea (tarvitaan METRIX_CLUB_ID ja Metrix-kirjautuminen).",
                                             ephemeral=True)
             return
-        now = self.bot.now()
-        played = [a for a in acts if a.played]
-        coming = sorted((a for a in acts if not a.played and a.start_at and a.start_at >= now - timedelta(hours=12)),
-                        key=lambda a: a.start_at)
-        lines = [f"Syötteessä {len(acts)} riviä: {len(played)} pelattua kierrosta, {len(coming)} tulevaa ilmoittautumista."]
-        by_comp: dict[tuple[str, str], list[str]] = {}
-        for a in coming:
-            by_comp.setdefault((f"{a.start_at:%d.%m.}", a.competition), []).append(a.name)
-        if by_comp:
-            lines.append("**Tulevat kisat:**")
-            lines += [f"{when} {name}: {', '.join(names)}" for (when, name), names in list(by_comp.items())[:15]]
+        stories = await self.build_upcoming(self.bot.now().date(), acts)
+        if not stories:
+            await interaction.followup.send(f"Seuran jäsenillä ei ole ilmoittautumisia seuraavalle {UPCOMING_DAYS} päivälle.",
+                                            ephemeral=True)
+            return
+        await self._post(interaction, stories, instagram)
+
+    @app_commands.command(name="testitulokset", description="Video: seuran jäsenten tulokset viimeisen 7 päivän ajalta")
+    @app_commands.describe(instagram="True = julkaise myös Instagramiin. Oletus: vain Discordin tuloskanavalle")
+    @app_commands.default_permissions(manage_guild=True)
+    async def testitulokset(self, interaction: discord.Interaction, instagram: bool = False) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
         social = self.bot.get_cog("Social")
-        story = await social.build_club_week(now, latest=True) if social else None
+        now = self.bot.now()
+        story = await social.build_club_week(now, since=now - timedelta(days=7)) if social else None
         if story is None:
-            await interaction.followup.send("\n".join(lines + ["", "Viikon tulokset -tarinaa ei tehty: syötteessä ei ole pelattuja kierroksia."])[:DISCORD_LIMIT],
+            await interaction.followup.send("Viimeisen 7 päivän ajalta ei löytynyt jäsenten tuloksia (tai syöte ei aukea).",
                                             ephemeral=True)
             return
-        await self._preview(interaction, story, lines, julkaise.value if julkaise else None)
+        await self._post(interaction, [story], instagram)
 
     @app_commands.command(name="pistetilanne", description="Seuran sisäisen pistekisan tilanne")
     @app_commands.describe(jakso="Viikko, kuukausi tai koko kausi (oletus: kausi)")

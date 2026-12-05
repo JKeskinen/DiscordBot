@@ -42,8 +42,14 @@ class Activity:
 
     @property
     def competition(self) -> str:
-        """Kisan nimi ilman kierrosta ("FGK viikkarit 2026 → vko 1" → "FGK viikkarit 2026")."""
-        return self.event_name.split("→")[0].strip() or self.event_name
+        """Kisan nimi ilman kierrosta.
+
+        "FGK viikkarit 2026 → vko 1" → "FGK viikkarit 2026"
+        "Karvalakki tour → Korsholm open 2026 → Round 2" → "Korsholm open 2026" (sarjan osakilpailu)
+        """
+        parts = [p.strip() for p in self.event_name.split("→")]
+        name = parts[-2] if len(parts) >= 3 else parts[0]
+        return name or self.event_name
 
 
 def _date(text: str, tz: ZoneInfo | None) -> datetime | None:
