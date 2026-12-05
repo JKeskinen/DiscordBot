@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from .models import CompetitionResults, ResultRow
     from .services.competition_day import DayCompetition, ResultBlock
     from .services.metrix_activity import CompetitionBlock
-    from .services.weather import Forecast
+    from .services.weather import Forecast, WeatherLimits
 
 RGB = tuple[int, int, int]
 
@@ -790,38 +790,64 @@ class Greeting:
     hours: tuple = ()           # tuntiennuste (services.weather.Hour): 5 seuraavaa aikaa 2 h välein
     sources: tuple[tuple[str, str], ...] = ()   # ((avain, teksti), ...) alareunaan; logo korvaa tekstin
     temperature: float | None = None            # iso lämpötila sääkuvakkeen vieressä
+    daylight: str = ""                          # "Aurinko laskee 15.02, joten aloita heitot 13.02"
 
 
-def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", min_temp: float,
+# Kelitervehdyksen tekstit kelin tason mukaan (services/weather.py: Forecast.level).
+# Rata auki: (otsikko, alarivi). Pakkasella "loistava" saa oman alarivin.
+OPEN_TEXTS = {
+    "taydellinen": ("Täydellinen frisbeegolfkeli!", "Aurinko paistaa ja tuuli on tyyntä. Nyt radalle!"),
+    "loistava": ("Loistava keli kiekoille!", "Poutaa ja tyyntä, tervetuloa heittämään!"),
+    "hyva": ("Hyvä keli heittää!", "Tuulee vähän, ota vakaampaa kiekkoa bägiin"),
+    "sade": ("Loistava keli silti!", "Sateen vaara, joten ota sontsa mukaan"),
+    "lumi": ("Lumista heittelyä!", "Kirkkaanvärinen kiekko mukaan, niin se löytyy hangesta"),
+}
+FROST_SUB = "Pakkasta, mutta tyyntä. Lämmintä päälle ja radalle!"
+# Rata kiinni: alarivi otsikon "<rata> on tänään kiinni" alle, sitten lähiradat.
+CLOSED_SUBS = {
+    "taydellinen": "mutta keli on täydellinen!",
+    "loistava": "mutta keli on loistava kiekoille!",
+    "hyva": "mutta keli on hyvä heittää!",
+    "sade": "mutta keli on silti loistava, ota sontsa mukaan!",
+    "lumi": "mutta lähiradoilla pääsee lumiseen heittelyyn!",
+}
+
+
+def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limits: "WeatherLimits | None",
                    nearby: list[str], next_comp: str = "", reason: str = "", footer: str = "",
-                   now: datetime | None = None) -> Greeting:
-    """Tervehdyksen sisältö radan tilan ja sään mukaan.
+                   now: datetime | None = None, daylight: str = "") -> Greeting:
+    """Tervehdyksen sisältö radan tilan ja kelin tason mukaan (OPEN_TEXTS, CLOSED_SUBS).
 
-    Rata auki, hyvä keli:   "Nyt on oikein hyvä keli tulla heittämään!" + seuraava kisa
-    Rata kiinni:            "<rata> on tänään kiinni, mutta sää on komia!" + lähiradat
+    `nice` = tervehdys julkaistaan (keli ei ole liian kylmä, ukkosta tai kova tuuli).
+    `daylight` = "Aurinko laskee 15.02, joten aloita heitot 13.02" (services/sun.py).
     """
     from .weather_fx import sky_for_symbol
 
-    nice = forecast is not None and forecast.is_nice(min_temp)
+    level = forecast.level(limits) if forecast is not None else None
+    nice = level is not None
     course = course or "Kotirata"
     weather = forecast.summary if forecast is not None else ""
     sky = sky_for_symbol(forecast.symbol) if forecast is not None else ""
     hours = tuple(forecast.next_hours(now)) if forecast is not None else ()
     temp = forecast.temperature if forecast is not None else None
     if is_open:
-        title = "Nyt on oikein hyvä keli tulla heittämään!" if nice else f"{course} on auki"
-        sub = course if nice else "Tervetuloa heittämään!"
+        if level:
+            title, sub = OPEN_TEXTS[level]
+            if level == "loistava" and temp is not None and temp < 0:
+                sub = FROST_SUB
+        else:
+            title, sub = f"{course} on auki", "Tervetuloa heittämään!"
         items = (next_comp,) if next_comp else ()
         return Greeting(title, sub, weather, "Seuraava kisa:" if items else "", items, nice, sky, footer, hours,
-                        temperature=temp)
+                        temperature=temp, daylight=daylight if nice else "")
     if reason == "talvikausi":
         title = f"{_genitive(course)} rata on talvikaudella suljettu"
     else:
         title = f"{course} on tänään kiinni" + (f" ({reason})" if reason else "")
-    sub = "mutta sää on komia!" if nice else "Lähiradoilla pääsee heittämään."
+    sub = CLOSED_SUBS[level] if level else "Lähiradoilla pääsee heittämään."
     items = tuple(nearby[:6])
     return Greeting(title, sub, weather, "Suuntaa lähiradoille heittämään:" if items else "", items, nice, sky, footer,
-                    hours, temperature=temp)
+                    hours, temperature=temp, daylight=daylight if nice else "")
 
 
 def _genitive(name: str) -> str:
@@ -867,6 +893,9 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, list[tuple
     sub_lines = [(t, _font(58, True), brand.accent) for t in _wrap(probe, g.sub, _font(58, True), width, 2)]
     layers.append((layer(sub_lines), y, 0.8))
     y += layers[-1][0].height + 10
+    if g.daylight:
+        layers.append((layer([(_fit(probe, g.daylight, _font(34), width), _font(34), TEXT)]), y, 1.1))
+        y += layers[-1][0].height + 10
     if g.weather:
         layers.append((layer([(g.weather, _font(36), MUTED)]), y, 1.3))
         y += layers[-1][0].height + 40
@@ -1108,6 +1137,10 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
     sub = [(t, _font(50, True), accent) for t in _wrap(probe, g.sub, _font(50, True), width, 2)]
     layers.append((_soft_text(sub), y, PHOTO_TEXT_AT[2]))
     y += layers[-1][0].height + 14
+    if g.daylight:
+        layers.append((_soft_text([(_fit(probe, g.daylight, _font(34), width), _font(34), WHITE)]), y,
+                       PHOTO_TEXT_AT[2] + 0.25))
+        y += layers[-1][0].height + 10
     if g.items:
         lines = [(g.list_title, _font(34, True), WHITE)] + [(_fit(probe, n, _font(34), width), _font(34), WHITE) for n in g.items]
         layers.append((_soft_text(lines, gap=12), y, PHOTO_TEXT_AT[3]))
@@ -1409,12 +1442,13 @@ def encode_video(frames, fps: int = VIDEO_FPS, crf: int = 20) -> tuple[bytes, st
 
 def greeting_caption(brand: Brand, g: Greeting) -> str:
     if g.sub.startswith("mutta"):
-        first = f"{g.title}, {g.sub}"
-    elif g.title.endswith("!"):
-        first = f"{g.title} 📍 {g.sub}"
+        lines = [f"{g.title}, {g.sub}"]
     else:
-        first = f"{g.title}. {g.sub}"
-    lines = [first + (" ☀️" if g.nice else "")]
+        lines = [g.title if g.title.endswith("!") else f"{g.title}.", g.sub]
+    if g.sky == "aurinko":
+        lines[0] += " ☀️"
+    if g.daylight:
+        lines.append(f"🌅 {g.daylight}.")
     if g.weather:
         lines.append(f"Sää tänään: {g.weather}")
     if g.items:

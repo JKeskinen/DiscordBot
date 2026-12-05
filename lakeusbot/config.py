@@ -17,6 +17,8 @@ from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
+from .services.weather import WeatherLimits
+
 # Lyhenteet, joita /viikkarit- ja /tulokset-komennot ymmärtävät.
 # Arvo on lista Metrixin maakuntanimiä. Tyhjä lista tarkoittaa koko Suomea.
 REGIONS: dict[str, list[str]] = {
@@ -44,6 +46,23 @@ REGION_LABELS: dict[str, str] = {
 def _int(name: str, default: int | None = None) -> int | None:
     raw = os.environ.get(name, "").strip()
     return int(raw) if raw else default
+
+
+def _float(name: str, default: float) -> float:
+    raw = os.environ.get(name, "").strip().replace(",", ".")
+    try:
+        return float(raw) if raw else default
+    except ValueError:
+        return default
+
+
+def _latlon(name: str, default: tuple[float, float]) -> tuple[float, float]:
+    """"62.79,22.84" -> (62.79, 22.84). Virheellinen tai puuttuva -> oletus."""
+    try:
+        lat, lng = (float(v) for v in os.environ.get(name, "").split(","))
+        return lat, lng
+    except ValueError:
+        return default
 
 
 def _list(name: str, default: tuple[str, ...] = ()) -> tuple[str, ...]:
@@ -122,10 +141,11 @@ class Config:
     source_logos: str = ""               # lähteiden logot (pilkuilla eroteltu lista kuvatiedostoja)
     home_course: str = "Ahonkylä Disc Golf"  # kotirata, kuten Metrixissä (osa nimestä riittää)
     weather_place: str = "Seinäjoki"     # paikkakunta sääennusteelle (Ilmatieteen laitos)
+    home_latlon: tuple[float, float] = (62.79, 22.84)   # auringonlaskun paikka, jos radan sijaintia ei ole (Seinäjoki)
     home_course_slug: str = "ahonkyla-discgolf"   # kotirata frisbeegolfradat.fi:ssä (radan tila)
     nearby_cities: tuple[str, ...] = ("ilmajoki", "seinajoki")  # kunnat, joiden radat ovat lähiratoja
     nearby_courses: tuple[str, ...] = () # lähiradat käsin (ohittaa haun frisbeegolfradat.fi:stä)
-    nice_weather_min_temp: float = 5.0   # "komia sää": poutaa ja vähintään tämä lämpötila
+    weather_limits: "WeatherLimits" = field(default_factory=lambda: WeatherLimits())   # kelitervehdyksen rajat
     instagram_user_id: str = ""          # Instagram-ammattilaistilin id (docs/INSTAGRAM.md)
     instagram_token: str = ""            # sivun pääsytunnus (salaisuus, vain .env-tiedostoon)
     instagram_auto: bool = True          # aamun kelitervehdys julkaistaan Instagramiin automaattisesti
@@ -190,10 +210,14 @@ class Config:
             source_logos=os.environ.get("SOURCE_LOGOS", "").strip(),
             home_course=os.environ.get("HOME_COURSE", "Ahonkylä Disc Golf").strip(),
             weather_place=os.environ.get("WEATHER_PLACE", "Seinäjoki").strip(),
+            home_latlon=_latlon("HOME_LATLON", (62.79, 22.84)),
             home_course_slug=os.environ.get("HOME_COURSE_SLUG", "ahonkyla-discgolf").strip(),
             nearby_cities=_list("NEARBY_CITIES", ("ilmajoki", "seinajoki")),
             nearby_courses=_list("NEARBY_COURSES"),
-            nice_weather_min_temp=float(os.environ.get("NICE_WEATHER_MIN_TEMP", "5") or 5),
+            weather_limits=WeatherLimits(
+                min_temp=_float("WEATHER_MIN_TEMP", -15), max_wind=_float("WEATHER_MAX_WIND", 10),
+                calm_wind=_float("WEATHER_CALM_WIND", 5), perfect_wind=_float("WEATHER_PERFECT_WIND", 4),
+                perfect_temp=_float("WEATHER_PERFECT_TEMP", 20)),
             instagram_user_id=os.environ.get("INSTAGRAM_USER_ID", "").strip(),
             instagram_token=os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip(),
             instagram_auto=_bool("INSTAGRAM_AUTO_PUBLISH", True),
