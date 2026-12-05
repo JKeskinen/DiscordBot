@@ -83,6 +83,32 @@ class InstagramClient:
         data = await self._json("GET", f"{GRAPH}/{self.user_id}", params={"fields": "username", "access_token": self.token})
         return data.get("username", "")
 
+    async def check(self) -> list[tuple[bool, str]]:
+        """Yhteystesti julkaisematta mitään: [(onnistuiko, selitys)] vaihe kerrallaan.
+
+        1. tunnukset asetettu, 2. tili vastaa (käyttäjänimi), 3. julkaisuoikeus ja päivän kiintiö
+        (content_publishing_limit vaatii instagram_content_publish-oikeuden).
+        """
+        if not self.configured:
+            return [(False, "INSTAGRAM_USER_ID tai INSTAGRAM_ACCESS_TOKEN puuttuu .env-tiedostosta")]
+        out = [(True, "Tunnukset asetettu")]
+        try:
+            name = await self.account_name()
+            out.append((True, f"Yhteys toimii: tili @{name}" if name else "Yhteys toimii"))
+        except (InstagramError, aiohttp.ClientError) as exc:
+            out.append((False, f"Tili ei vastaa: {exc}"))
+            return out
+        try:
+            data = await self._json("GET", f"{GRAPH}/{self.user_id}/content_publishing_limit", "julkaisuoikeus",
+                                    params={"fields": "quota_usage,config", "access_token": self.token})
+            row = (data.get("data") or [{}])[0]
+            used, total = row.get("quota_usage"), (row.get("config") or {}).get("quota_total")
+            out.append((True, f"Julkaisuoikeus kunnossa: {used}/{total} julkaisua käytetty 24 tunnin aikana"
+                        if used is not None and total else "Julkaisuoikeus kunnossa"))
+        except (InstagramError, aiohttp.ClientError) as exc:
+            out.append((False, f"Julkaisuoikeus puuttuu tai tunnus on vanhentunut: {exc}"))
+        return out
+
     async def publish_story_video(self, video: bytes) -> str:
         """Julkaisee MP4-videon tarinana ja palauttaa julkaisun id:n."""
         fields = {"media_type": "STORIES"}

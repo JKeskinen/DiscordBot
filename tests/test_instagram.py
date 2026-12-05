@@ -101,3 +101,16 @@ async def test_container_no_retry_on_token_error():
     with pytest.raises(InstagramError):
         await InstagramClient(session, "1", "t").publish_story_video(b"x")
     assert len(session.calls) == 1
+
+
+async def test_check_connection():
+    session = FakeSession([(200, {"username": "lakeusdiscgolf"}),
+                           (200, {"data": [{"quota_usage": 2, "config": {"quota_total": 100}}]})])
+    steps = await InstagramClient(session, "123", "t").check()
+    assert all(ok for ok, _ in steps) and "@lakeusdiscgolf" in steps[1][1] and "2/100" in steps[2][1]
+    assert session.calls[1][1].endswith("/123/content_publishing_limit")
+
+    steps = await InstagramClient(FakeSession([(400, {"error": {"message": "Invalid OAuth access token", "code": 190}})]),
+                                  "1", "t").check()
+    assert steps[-1][0] is False and "190" in steps[-1][1]
+    assert (await InstagramClient(FakeSession([]), "", "").check())[0][0] is False
