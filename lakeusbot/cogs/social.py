@@ -268,7 +268,7 @@ class Social(commands.Cog):
         if not to_instagram and not await self.bot.channel_id("results"):
             return False
         story = await asyncio.to_thread(self.weekly_story, row, results)
-        content, file = self._message(story)
+        content, file = self._public_message(story)
         done = await self.bot.send_to("results", content=content, files=[file])
         if to_instagram:
             try:
@@ -283,7 +283,13 @@ class Social(commands.Cog):
     # Lähetys
     # -------------------------------------------------------------- #
     @staticmethod
+    def _public_message(story: Story) -> tuple[str, discord.File]:
+        """Julkinen Discord-viesti: video ja siisti teksti ilman emojeja ja hashtageja."""
+        return discord_text(story.caption), discord.File(io.BytesIO(story.data), filename=story.filename)
+
+    @staticmethod
     def _message(story: Story) -> tuple[str, discord.File]:
+        """Esikatselu ylläpitäjälle: video ja Instagramin saateteksti sellaisenaan."""
         caption = story.caption if len(story.caption) <= CAPTION_LIMIT else story.caption[:CAPTION_LIMIT] + "…"
         content = f"Saateteksti Instagramiin:\n```\n{caption}\n```"
         return content, discord.File(io.BytesIO(story.data), filename=story.filename)
@@ -485,7 +491,7 @@ class Social(commands.Cog):
                 done = True
             except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
                 log.warning("Kelitervehdyksen Instagram-julkaisu epäonnistui: %s", exc)
-        content, file = self._message(story)
+        content, file = self._public_message(story)
         if await self.bot.send_to("social", content=content, files=[file]):
             done = True
         if done:
@@ -520,7 +526,7 @@ class Social(commands.Cog):
                 done = True
             except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
                 log.warning("Viikon tulosten Instagram-julkaisu epäonnistui: %s", exc)
-        content, file = self._message(story)
+        content, file = self._public_message(story)
         if await self.bot.send_to("results", content=content, files=[file]):
             done = True
         if done:

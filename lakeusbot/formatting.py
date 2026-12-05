@@ -176,7 +176,7 @@ def congrats_embed(podiums: list[ClubResult], club_name: str) -> discord.Embed:
         f" ({p.to_par}) · {escape(p.competition_name)} · +{p.points} p"
         for p in sorted(podiums, key=lambda p: (p.place or 9, p.name))
     ]
-    e = discord.Embed(title=f"🎉 Onnittelut, {club_name}!", description="\n".join(lines)[:DESC_LIMIT], color=RESULTS)
+    e = discord.Embed(title=f"Onnittelut, {club_name}!", description="\n".join(lines)[:DESC_LIMIT], color=RESULTS)
     e.set_footer(text="Pisteet seuran pistekisaan · /seura pisteet")
     return e
 

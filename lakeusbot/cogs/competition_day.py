@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import re
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
@@ -73,9 +74,14 @@ POINTS_HOUR = 3                        # pisteet päivitetään kerran päiväss
 LAST_EVENING_HOUR = 23                 # viimeinen tarkistus: julkaistaan, vaikka joku kierros olisi kesken
 DISCORD_LIMIT = 1900
 
+# Emojit ja niiden yhdistelymerkit (Instagramin saatetekstissä on emojeja, Discordissa ei haluta).
+EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u2300-\u23FF\uFE0F\u200D\u20E3]")
+
+
 def discord_text(caption: str) -> str:
-    """Saateteksti Discordiin ilman hashtageja."""
-    text = "\n".join(line for line in caption.splitlines() if not line.startswith("#")).strip()
+    """Instagramin saateteksti Discordiin: ilman hashtageja ja emojeja."""
+    lines = (EMOJI_RE.sub("", line).strip() for line in caption.splitlines() if not line.lstrip().startswith("#"))
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
     return text if len(text) <= DISCORD_LIMIT else text[:DISCORD_LIMIT] + "…"
 
 

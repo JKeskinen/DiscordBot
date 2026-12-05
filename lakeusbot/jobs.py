@@ -166,8 +166,8 @@ class Jobs(commands.Cog):
         now = self.bot.now()
         soon, opened = await self.db.due_registration_notices(now, REG_SOON_WINDOW_S)
         for rows, text, column in (
-            (soon, "⏰ Ilmoittautuminen alkaa {when}", "reg_soon_notified"),
-            (opened, "✅ Ilmoittautuminen on auki!", "reg_open_notified"),
+            (soon, "Ilmoittautuminen alkaa {when}", "reg_soon_notified"),
+            (opened, "Ilmoittautuminen on auki!", "reg_open_notified"),
         ):
             for row in rows:
                 if not self._is_followed(row):
