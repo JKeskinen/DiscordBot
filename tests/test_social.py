@@ -376,3 +376,23 @@ def test_julkaisu_command_tree():
     assert [c.value for c in TARGET_CHOICES] == ["esikatselu", "discord", "instagram", "molemmat"]
     names = {c.name for c in Social.__cog_app_commands__} | {c.name for c in CompetitionDay.__cog_app_commands__}
     assert "julkaisu" in names and not names & {"tarina", "testitulokset", "testiaktiivisuusjulkaisu"}
+
+
+def test_course_logo_crossfade(tmp_path, monkeypatch):
+    """COURSE_LOGO: videon alussa seuran logo, puolivälin jälkeen radan logo (pehmeä vaihto)."""
+    from PIL import Image as Img
+
+    monkeypatch.setenv("VIDEO_CACHE_DIR", str(tmp_path / "taustat"))
+    Img.new("RGBA", (340, 100), (255, 0, 0, 255)).save(tmp_path / "seura.png")
+    course = Img.new("RGBA", (1000, 1000), (0, 0, 0, 0))
+    course.paste(Img.new("RGBA", (360, 100), (0, 255, 0, 255)), (300, 450))
+    course.save(tmp_path / "rata.png")
+    Img.new("RGB", (600, 1000), (40, 40, 40)).save(tmp_path / "kuva.jpg")
+    brand = stories.Brand.from_config("Lakeus", "#ffcd00", str(tmp_path / "seura.png"), str(tmp_path / "kuva.jpg"),
+                                      course_logo=str(tmp_path / "rata.png"))
+    assert stories._course_logo(brand, stories.PHOTO_LOGO_WIDTH).size[1] < 200      # tyhjät reunat rajattu pois
+    frames = list(stories._photo_greeting_frames(brand, stories.Greeting("", ""), str(tmp_path / "kuva.jpg"), 9, 2))
+    y = stories.PHOTO_LOGO_Y + 70
+    early, late = frames[8].getpixel((540, y)), frames[-1].getpixel((540, y))     # 4 s ja 8,5 s
+    assert early[0] > 150 and early[1] < 100                                       # seuran logo (punainen)
+    assert late[1] > 150 and late[0] < 100                                         # radan logo (vihreä)
