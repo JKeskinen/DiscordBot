@@ -497,20 +497,25 @@ def _week_height(lines: list[tuple[str, str, str]]) -> int:
     return sum(WEEK_ROW_HEIGHTS[kind] * rows(kind, left) for kind, left, _ in lines)
 
 
-def _rows_layer(brand: Brand, title: str, subtitle: str, count: int, make_lines
+def _rows_layer(brand: Brand, title: str, subtitle: str, count: int, make_lines, top: int | None = None
                 ) -> tuple[Image.Image, list[tuple[int, int]]]:
     """Tulostarinan tekstit läpinäkyvälle kerrokselle: logo, otsikko ja rivit.
 
     `make_lines(n)` antaa rivit n ensimmäisestä ryhmästä. Paljon rivejä → teksti pienenee;
     viimeisenä keinona viimeisiä ryhmiä jätetään pois. Palauttaa (kerros, kaistat), jossa
     kaistat ovat jokaisen tekstirivin pystyalueet (y0, y1) videon porrastettua esiin tuloa varten.
+    `top` annettuna: logoa ei piirretä (video piirtää sen itse) ja tekstit alkavat tästä.
     """
-    img = _decorate(Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0)), brand)
-    d = ImageDraw.Draw(img)
+    img = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     bands: list[tuple[int, int]] = []
+    if top is None:
+        img = _decorate(img, brand)
+        y = _header_bottom(brand)
+        bands.append((0, y))                               # logo
+    else:
+        y = top
+    d = ImageDraw.Draw(img)
     width = WIDTH - 2 * MARGIN
-    y = _header_bottom(brand)
-    bands.append((0, y))                                   # logo
     top = y
     for line in _wrap(d, title, _font(58, True), width, 3):
         _center(d, y, line, _font(58, True), TEXT)
@@ -598,8 +603,17 @@ def _rows_story(brand: Brand, title: str, subtitle: str, count: int, make_lines,
     """Tulostarina animoituna videona (MP4, ilman ffmpegiä GIF) tai kuvana (animate=False)."""
     if not animate:
         return Story(_render_rows(brand, title, subtitle, count, make_lines, today), f"{name}.png", caption)
-    layer, bands = _rows_layer(brand, title, subtitle, count, make_lines)
-    data, ext = encode_video(_rows_frames(brand, layer, bands, today), fps=ROWS_FPS, crf=VIDEO_CRF)
+    photo = None if brand.template or brand.video else _pick_photo(brand, today)
+    if photo:
+        # Sama video kuin kelitervehdyksessä (seuran kesä- tai talvikuva, valo, sumennus); vain tekstit vaihtuvat.
+        logo = _logo(brand.logo_path, PHOTO_LOGO_WIDTH)
+        top = PHOTO_LOGO_Y + (logo.height if logo is not None else 80) + 50
+        rows = _rows_layer(brand, title, subtitle, count, make_lines, top=top)
+        frames = _photo_greeting_frames(brand, Greeting("", ""), photo, VIDEO_SECONDS, VIDEO_FPS, rows=rows)
+        data, ext = encode_video(frames, crf=VIDEO_CRF)
+    else:
+        layer, bands = _rows_layer(brand, title, subtitle, count, make_lines)
+        data, ext = encode_video(_rows_frames(brand, layer, bands, today), fps=ROWS_FPS, crf=VIDEO_CRF)
     return Story(data, f"{name}.{ext}", caption)
 
 
@@ -996,8 +1010,13 @@ def _forecast_panel(hours) -> tuple[Image.Image, list[tuple[Image.Image, float, 
     return panel, cells
 
 
-def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float, fps: int):
-    """Kelitervehdys seuran kuvalla: sääefektit kuvan päällä, iso sääkuvake, tekstit ja tuntiennuste."""
+def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float, fps: int,
+                           rows: tuple[Image.Image, list[tuple[int, int]]] | None = None):
+    """Kelitervehdys seuran kuvalla: sääefektit kuvan päällä, iso sääkuvake, tekstit ja tuntiennuste.
+
+    `rows` = (tekstikerros, kaistat) tulostarinoille (_rows_layer): tervehdyksen tekstien ja ennusteen
+    tilalle tulevat tarinan rivit, jotka liukuvat esiin yksi kerrallaan. Kuva ja animaatio ovat samat.
+    """
     from PIL import ImageChops, ImageEnhance
 
     from .weather_fx import Particles, SkyClouds, grade, icon, paste_f, sun_light
@@ -1055,6 +1074,11 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
     fc_y = y + 24
     hours = tuple(g.hours) if fc_y + PANEL_H <= FOOTER_Y - 20 else ()   # ei mahdu lähteiden yläpuolelle: pois
     panel, cells = _forecast_panel(hours) if hours else (None, [])
+    if rows is not None:                       # tulostarina: omat rivit tervehdyksen tekstien tilalle
+        layer, bands = rows
+        layers = [(layer.crop((0, y0, WIDTH, y1)), y0 + 3, PHOTO_TEXT_AT[1] + i * ROWS_STAGGER)
+                  for i, (y0, y1) in enumerate(bands)]
+        panel, cells = None, []
 
     foot = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))     # lähteet alareunaan (logot sellaisenaan)
     if g.sources:
