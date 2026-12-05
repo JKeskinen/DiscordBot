@@ -120,7 +120,7 @@ def test_upcoming_competitions_and_story():
     comps = upcoming_competitions(acts, date(2026, 12, 10))
     assert [(c.name, c.start_at.day) for c in comps] == [("Lakeus Open", 11), ("FGK viikkarit", 11), ("Lakeus Open", 12)]
     text = morning_caption(comps, "", UPCOMING_TITLE, UPCOMING_CHEER, with_date=True)
-    assert "Lakeus Open pe 11.12. klo 10:00" in text and text.endswith("Tsemppiä kaikille! 🥏")
+    assert "Lakeus Open pe 11.12. klo 10:00" in text and text.endswith("Tsempit kisaajille! 🥏")
     from lakeusbot.stories import competition_upcoming_story
     brand = Brand.from_config("Lakeus Disc Golf", "#ffcd00", "")
     assert competition_upcoming_story(brand, comps, date(2026, 12, 10), animate=False).data[:4] == b"\x89PNG"
