@@ -128,7 +128,7 @@ class LakeusBot(commands.Bot):
         stored = await self.db.get_setting(f"channel.{key}")
         if stored:
             return int(stored)
-        return getattr(self.config.channels, key)
+        return getattr(self.config.channels, key, None)   # esim. "admin" asetetaan vain Discordissa
 
     async def send_to(
         self, key: str, *, embeds: list[discord.Embed] | None = None, content: str | None = None,
