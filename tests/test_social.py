@@ -378,21 +378,21 @@ def test_julkaisu_command_tree():
     assert "julkaisu" in names and not names & {"tarina", "testitulokset", "testiaktiivisuusjulkaisu"}
 
 
-def test_course_logo_next_to_club_logo(tmp_path):
-    """COURSE_LOGO: radan logo seuran logon viereen, läpinäkyvät reunat pois, väliä riittävästi."""
+def test_course_logo_crossfade(tmp_path, monkeypatch):
+    """COURSE_LOGO: videon alussa seuran logo, puolivälin jälkeen radan logo (pehmeä vaihto)."""
     from PIL import Image as Img
 
-    club = Img.new("RGBA", (340, 100), (255, 205, 0, 255))
+    monkeypatch.setenv("VIDEO_CACHE_DIR", str(tmp_path / "taustat"))
+    Img.new("RGBA", (340, 100), (255, 0, 0, 255)).save(tmp_path / "seura.png")
     course = Img.new("RGBA", (1000, 1000), (0, 0, 0, 0))
-    course.paste(Img.new("RGBA", (360, 100), (255, 255, 255, 255)), (300, 450))
-    club.save(tmp_path / "seura.png")
+    course.paste(Img.new("RGBA", (360, 100), (0, 255, 0, 255)), (300, 450))
     course.save(tmp_path / "rata.png")
-    brand = stories.Brand.from_config("Lakeus", "#ffcd00", str(tmp_path / "seura.png"), course_logo=str(tmp_path / "rata.png"))
-    pair = stories._header_logo(brand, stories.PHOTO_LOGO_WIDTH)
-    h = pair.height
-    left = round(340 * h / 100)
-    assert 100 < h <= stories.LOGO_PAIR_HEIGHT and pair.width <= stories.LOGO_PAIR_WIDTH
-    assert pair.width == left + stories.LOGO_PAIR_GAP + round(360 * h / 100)       # rata-logon tyhjät reunat pois
-    assert pair.getpixel((left + stories.LOGO_PAIR_GAP // 2, h // 2))[3] == 0     # tyhjä väli logojen välissä
-    alone = stories.Brand.from_config("Lakeus", "#ffcd00", str(tmp_path / "seura.png"))
-    assert stories._header_logo(alone, 620).size == (340, 100)
+    Img.new("RGB", (600, 1000), (40, 40, 40)).save(tmp_path / "kuva.jpg")
+    brand = stories.Brand.from_config("Lakeus", "#ffcd00", str(tmp_path / "seura.png"), str(tmp_path / "kuva.jpg"),
+                                      course_logo=str(tmp_path / "rata.png"))
+    assert stories._course_logo(brand, stories.PHOTO_LOGO_WIDTH).size[1] < 200      # tyhjät reunat rajattu pois
+    frames = list(stories._photo_greeting_frames(brand, stories.Greeting("", ""), str(tmp_path / "kuva.jpg"), 9, 2))
+    y = stories.PHOTO_LOGO_Y + 70
+    early, late = frames[8].getpixel((540, y)), frames[-1].getpixel((540, y))     # 4 s ja 8,5 s
+    assert early[0] > 150 and early[1] < 100                                       # seuran logo (punainen)
+    assert late[1] > 150 and late[0] < 100                                         # radan logo (vihreä)

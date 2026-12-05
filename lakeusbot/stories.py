@@ -116,7 +116,7 @@ class Brand:
     source_logos: tuple[tuple[str, str], ...] = ()
     # Tarinatyypin oma kuva (STORY_PHOTOS): ((tyyppi, tiedosto), ...), tyyppi aktiivisuus, kisat tai tulokset
     story_photos: tuple[tuple[str, str], ...] = ()
-    course_logo: str = ""            # radan logo (COURSE_LOGO), seuran logon viereen
+    course_logo: str = ""            # radan logo (COURSE_LOGO): videossa seuran logo vaihtuu siihen puolivälissä
 
     @classmethod
     def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "", template: str = "",
@@ -323,39 +323,29 @@ def _logo(path: str, max_width: int) -> Image.Image | None:
     return logo
 
 
-LOGO_PAIR_WIDTH = 880        # seuran ja radan logo vierekkäin: yhteisleveys enintään
-LOGO_PAIR_GAP = 90           # tyhjää logojen välissä, ettei ole ahdasta
-LOGO_PAIR_HEIGHT = 150       # logojen korkeus enintään
+LOGO_SWAP_AT, LOGO_SWAP_FOR = 4.8, 1.4     # videon puolivälissä seuran logo haihtuu radan logoksi (COURSE_LOGO)
 
 
 @lru_cache(maxsize=8)
-def _trimmed(path: str) -> Image.Image | None:
-    """Logo ilman läpinäkyviä reunoja (itse logoa ei muuteta)."""
+def _trimmed(path: str, max_width: int) -> Image.Image | None:
+    """Logo ilman läpinäkyviä reunoja, pienennettynä (itse logoa ei muuteta)."""
     if not path or not Path(path).is_file():
         return None
     logo = Image.open(path).convert("RGBA")
     box = logo.getchannel("A").getbbox()
-    return logo.crop(box) if box else logo
-
-
-@lru_cache(maxsize=8)
-def _header_logo_cached(club: str, course: str, max_width: int) -> Image.Image | None:
-    left, right = _trimmed(club), _trimmed(course)
-    if left is None or right is None:
-        return _logo(club, max_width) if left is not None else (_logo(course, max_width) if right else None)
-    ratio = left.width / left.height + right.width / right.height
-    h = int(min(LOGO_PAIR_HEIGHT, (max(max_width, LOGO_PAIR_WIDTH) - LOGO_PAIR_GAP) / ratio))
-    a = left.resize((round(left.width * h / left.height), h), Image.Resampling.LANCZOS)
-    b = right.resize((round(right.width * h / right.height), h), Image.Resampling.LANCZOS)
-    pair = Image.new("RGBA", (a.width + LOGO_PAIR_GAP + b.width, h), (0, 0, 0, 0))
-    pair.alpha_composite(a, (0, 0))
-    pair.alpha_composite(b, (a.width + LOGO_PAIR_GAP, 0))
-    return pair
+    logo = logo.crop(box) if box else logo
+    logo.thumbnail((max_width, max_width), Image.Resampling.LANCZOS)
+    return logo
 
 
 def _header_logo(brand: Brand, max_width: int) -> Image.Image | None:
-    """Tarinan ylälaidan logo: seuran logo, ja jos COURSE_LOGO on asetettu, radan logo sen vieressä."""
-    return _header_logo_cached(brand.logo_path, brand.course_logo, max_width)
+    """Tarinan ylälaidan logo: seuran logo (CLUB_LOGO)."""
+    return _logo(brand.logo_path, max_width)
+
+
+def _course_logo(brand: Brand, max_width: int) -> Image.Image | None:
+    """Radan logo (COURSE_LOGO), johon videon logo vaihtuu puolivälissä. None, jos ei asetettu."""
+    return _trimmed(brand.course_logo, max_width) if brand.course_logo else None
 
 
 def _background(brand: Brand) -> Image.Image:
@@ -680,8 +670,8 @@ def _rows_story(brand: Brand, title: str, subtitle: str, count: int, make_lines,
     photo = None if brand.template or brand.video else own or _pick_photo(brand, today)
     if photo:
         # Sama video kuin kelitervehdyksessä (seuran kesä- tai talvikuva, valo, sumennus); vain tekstit vaihtuvat.
-        logo = _header_logo(brand, PHOTO_LOGO_WIDTH)
-        top = PHOTO_LOGO_Y + (logo.height if logo is not None else 80) + 50
+        logo, course = _header_logo(brand, PHOTO_LOGO_WIDTH), _course_logo(brand, PHOTO_LOGO_WIDTH)
+        top = PHOTO_LOGO_Y + max(logo.height if logo is not None else 80, course.height if course is not None else 0) + 50
         rows = _rows_layer(brand, title, subtitle, count, make_lines, top=top)
         frames = _photo_greeting_frames(brand, Greeting("", ""), photo, VIDEO_SECONDS, VIDEO_FPS, rows=rows)
         data, ext = encode_video(frames, crf=VIDEO_CRF)
@@ -1147,7 +1137,13 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
         logo = _soft_text([(brand.club_name.upper(), _font(64, True), accent)])
     logo_layer = Image.new("RGBA", (logo.width + 6, logo.height + 6), (0, 0, 0, 0))
     logo_layer.alpha_composite(logo, (3, 3))
-    icon_y = PHOTO_LOGO_Y + logo.height + 34
+    course_logo = _course_logo(brand, PHOTO_LOGO_WIDTH)
+    course_layer = None
+    if course_logo is not None:
+        course_layer = Image.new("RGBA", (course_logo.width + 6, course_logo.height + 6), (0, 0, 0, 0))
+        course_layer.alpha_composite(course_logo, (3, 3))
+    logo_h = max(logo.height, course_logo.height if course_logo is not None else 0)
+    icon_y = PHOTO_LOGO_Y + logo_h + 34
 
     temp_txt = _temp_text(g.temperature)
     tf = _font(124, True)
@@ -1205,7 +1201,15 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
         frame = bg.convert("RGBA")
         k = _ease((t - PHOTO_LOGO_AT) / 1.0)
         if k > 0:
-            paste_f(frame, _fade(logo_layer, k), (WIDTH - logo_layer.width) / 2, PHOTO_LOGO_Y - 3 + 20 * (1 - k))
+            # Seuran logo, joka haihtuu videon puolivälissä radan logoksi (pehmeä ristiinhäivytys)
+            swap = _ease((t - LOGO_SWAP_AT) / LOGO_SWAP_FOR) if course_layer is not None else 0.0
+            dy = 20 * (1 - k)
+            if swap < 1:
+                paste_f(frame, _fade(logo_layer, k * (1 - swap)), (WIDTH - logo_layer.width) / 2,
+                        PHOTO_LOGO_Y - 3 + (logo_h - logo.height) / 2 + dy)
+            if swap > 0:
+                paste_f(frame, _fade(course_layer, k * swap), (WIDTH - course_layer.width) / 2,
+                        PHOTO_LOGO_Y - 3 + (logo_h - course_logo.height) / 2 + dy)
             if foot is not None:
                 frame.alpha_composite(_fade(foot, k), (0, foot_y))
         k = _ease((t - PHOTO_ICON_AT) / 0.9)

@@ -134,7 +134,7 @@ class Config:
     club_logo: str = ""                  # polku seuran logoon (PNG), tyhjä = ei logoa
     club_photos: str = ""                # taustakuvat radalta: kansio tai pilkuilla eroteltu lista (kesä)
     club_photos_winter: str = ""         # talvikuvat (marras–maaliskuu); tyhjä = CLUB_PHOTOS ympäri vuoden
-    course_logo: str = ""                # radan logo (PNG), seuran logon viereen tarinoissa
+    course_logo: str = ""                # radan logo (PNG): videon puolivälissä seuran logo vaihtuu siihen
     story_photos: str = ""               # tarinatyypin oma kuva: "aktiivisuus=…,kisat=…,tulokset=…"
     photo_sun: str = ""                  # auringon paikka kuvissa valonsäteille: "kuva.jpg=0.76,0.38;..."
     story_template: str = ""             # oma tarinapohja (PNG 1080×1920, logo mukana)
