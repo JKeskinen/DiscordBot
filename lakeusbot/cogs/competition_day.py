@@ -57,7 +57,7 @@ from ..services.metrix_activity import ACTIVITY_URL, Activity, parse_activity
 from ..services.metrix_lists import classify
 from ..services.metrix_results import fetch_results
 from ..services.weather import fetch_forecast
-from ..stories import Story, competition_evening_story, competition_morning_story, competition_upcoming_story
+from ..stories import Story, warm_backgrounds, competition_evening_story, competition_morning_story, competition_upcoming_story
 from .results import PERIOD_CHOICES
 from .ui import send_pages
 
@@ -71,6 +71,7 @@ MORNING_KEY = "compday.morning"        # päivä, jolta aamun julkaisu on tehty
 EVENING_KEY = "compday.evening"        # päivä, jolta illan julkaisu on tehty
 MORNING_WINDOW_HOURS = 3               # aamun julkaisu vain tämän ajan sisällä (ei myöhään iltapäivällä)
 POINTS_KEY = "compday.points"          # päivä, jolta seurapisteet on päivitetty syötteestä
+WARM_KEY = "compday.backgrounds"       # päivä, jolta taustavideot on laskettu valmiiksi
 POINTS_HOUR = 3                        # pisteet päivitetään kerran päivässä yöllä tästä tunnista alkaen
 LAST_EVENING_HOUR = 23                 # viimeinen tarkistus: julkaistaan, vaikka joku kierros olisi kesken
 DISCORD_LIMIT = 1900
@@ -328,6 +329,21 @@ class CompetitionDay(commands.Cog):
             await self.sync_points()
         except Exception:
             log.exception("Seurapisteiden päivitys syötteestä epäonnistui")
+        try:
+            await self.warm_backgrounds()
+        except Exception:
+            log.exception("Taustavideoiden esilaskenta epäonnistui")
+
+    async def warm_backgrounds(self) -> int:
+        """Kerran yössä: kauden kuvien taustavideot valmiiksi, jotta päivän julkaisut valmistuvat nopeasti."""
+        now = self.bot.now()
+        if now.hour < POINTS_HOUR or self.brand is None or await self.db.get_setting(WARM_KEY) == now.date().isoformat():
+            return 0
+        await self.db.set_setting(WARM_KEY, now.date().isoformat())
+        made = await asyncio.to_thread(warm_backgrounds, self.brand, now.date())
+        if made:
+            log.info("Taustavideoita laskettu valmiiksi: %d", made)
+        return made
 
     @points_tick.before_loop
     async def _points_wait(self) -> None:
