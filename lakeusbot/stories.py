@@ -323,7 +323,9 @@ def _logo(path: str, max_width: int) -> Image.Image | None:
     return logo
 
 
-LOGO_SWAP_AT, LOGO_SWAP_FOR = 4.8, 1.4     # videon puolivälissä seuran logo haihtuu radan logoksi (COURSE_LOGO)
+# Videon puolivälissä seuran logo vaihtuu radan logoksi (COURSE_LOGO): ensin vanha häivytetään
+# nopeasti kokonaan pois, vasta sitten uusi tuodaan esiin, jotta logot eivät ole päällekkäin.
+LOGO_SWAP_AT, LOGO_OUT_FOR, LOGO_IN_FOR = 4.8, 0.5, 0.8
 
 
 @lru_cache(maxsize=8)
@@ -1201,14 +1203,15 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
         frame = bg.convert("RGBA")
         k = _ease((t - PHOTO_LOGO_AT) / 1.0)
         if k > 0:
-            # Seuran logo, joka haihtuu videon puolivälissä radan logoksi (pehmeä ristiinhäivytys)
-            swap = _ease((t - LOGO_SWAP_AT) / LOGO_SWAP_FOR) if course_layer is not None else 0.0
+            # Seuran logo häipyy videon puolivälissä kokonaan, sen jälkeen radan logo tulee esiin
+            out = _ease((t - LOGO_SWAP_AT) / LOGO_OUT_FOR) if course_layer is not None else 0.0
+            into = _ease((t - LOGO_SWAP_AT - LOGO_OUT_FOR) / LOGO_IN_FOR) if course_layer is not None else 0.0
             dy = 20 * (1 - k)
-            if swap < 1:
-                paste_f(frame, _fade(logo_layer, k * (1 - swap)), (WIDTH - logo_layer.width) / 2,
+            if out < 1:
+                paste_f(frame, _fade(logo_layer, k * (1 - out)), (WIDTH - logo_layer.width) / 2,
                         PHOTO_LOGO_Y - 3 + (logo_h - logo.height) / 2 + dy)
-            if swap > 0:
-                paste_f(frame, _fade(course_layer, k * swap), (WIDTH - course_layer.width) / 2,
+            if into > 0:
+                paste_f(frame, _fade(course_layer, k * into), (WIDTH - course_layer.width) / 2,
                         PHOTO_LOGO_Y - 3 + (logo_h - course_logo.height) / 2 + dy)
             if foot is not None:
                 frame.alpha_composite(_fade(foot, k), (0, foot_y))
