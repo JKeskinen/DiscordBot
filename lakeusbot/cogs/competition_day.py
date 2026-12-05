@@ -1,7 +1,8 @@
 """Kisapäivän julkaisut: aamun "Onnea kisaan!" ja PDGA-kisojen illan tulokset.
 
-Automaattisesti (Instagramiin tarinana, jos INSTAGRAM_AUTO_PUBLISH=true, ja Discordin
-tuloskanavalle, /asetukset kanava → Tulokset ja seuramenestys):
+Automaattisesti Discordin tuloskanavalle (/asetukset kanava → Tulokset ja seuramenestys) ja
+Instagramiin tarinana vasta, kun COMP_INSTAGRAM=true (aluksi vain Discord, jotta ulkoasu
+ehditään tarkistaa):
 
     klo COMP_MORNING_HOUR (9)     "Onnea kisaan!": tänään alkavat kisat, joihin seuran jäseniä on
                                   ilmoittautunut (PDGA, viikkarit, parikisat), paikkakunta ja sää
@@ -14,6 +15,7 @@ Säännöt ja tekstit: services/competition_day.py. Seurapisteet kirjataan loppu
 Komennot (ylläpitäjä, esikatselu näkyy vain komennon antajalle):
 
     /testikisajulkaisu vaihe [paiva] [julkaise]    aamun tai illan julkaisu valitulle päivälle
+                                                  (julkaise: discord = vain tuloskanavalle, instagram = myös IG)
     /testiaktiivisuusjulkaisu [julkaise]           mitä seuran aktiivisuussyötteessä on + viikon tulokset
     /pistetilanne [jakso]                          seuran pistekisan tilanne (kaikille)
 """
@@ -64,6 +66,12 @@ EVENING_KEY = "compday.evening"        # päivä, jolta illan julkaisu on tehty
 MORNING_WINDOW_HOURS = 3               # aamun julkaisu vain tämän ajan sisällä (ei myöhään iltapäivällä)
 LAST_EVENING_HOUR = 23                 # viimeinen tarkistus: julkaistaan, vaikka joku kierros olisi kesken
 DISCORD_LIMIT = 1900
+
+JULKAISE_CHOICES = [
+    app_commands.Choice(name="discord: vain Discordin tuloskanavalle", value="discord"),
+    app_commands.Choice(name="instagram: Discordiin ja Instagramiin", value="instagram"),
+]
+JULKAISE_OHJE = "Oletus: esikatselu vain sinulle. discord = tuloskanavalle, instagram = myös Instagramiin"
 
 VAIHE_CHOICES = [
     app_commands.Choice(name="aamu: Onnea kisaan!", value="aamu"),
@@ -219,11 +227,17 @@ class CompetitionDay(commands.Cog):
         for row, results in finals:
             await jobs._record_club_results(row, results, members)
 
-    async def publish(self, story: Story) -> bool:
-        """Instagramiin tarinana (INSTAGRAM_AUTO_PUBLISH) ja Discordin tuloskanavalle."""
+    async def publish(self, story: Story, instagram: bool | None = None) -> bool:
+        """Discordin tuloskanavalle ja, jos `instagram`, myös Instagramiin tarinana.
+
+        Automaattisissa julkaisuissa `instagram` = COMP_INSTAGRAM (oletus false: aluksi vain Discordiin).
+        """
+        cfg = self.bot.config
+        if instagram is None:
+            instagram = cfg.comp_instagram and cfg.instagram_auto
         done = False
         social = self.bot.get_cog("Social")
-        if social is not None and self.bot.config.instagram_auto and social.instagram.configured:
+        if instagram and social is not None and social.instagram.configured:
             try:
                 await social.publish_instagram(story)
                 done = True
@@ -278,22 +292,24 @@ class CompetitionDay(commands.Cog):
     # -------------------------------------------------------------- #
     # Komennot
     # -------------------------------------------------------------- #
-    async def _preview(self, interaction: discord.Interaction, story: Story, notes: list[str], publish: bool) -> None:
+    async def _preview(self, interaction: discord.Interaction, story: Story, notes: list[str], publish: str | None) -> None:
         content = "\n".join(notes + ["", "Saateteksti:", f"```\n{discord_text(story.caption)}\n```"])
         if publish:
-            content += "\n✅ Julkaistu." if await self.publish(story) else \
-                "\n⚠️ Julkaisu ei onnistunut (Instagram-tunnukset tai tuloskanava puuttuu, katso lokit)."
+            where = "Discordin tuloskanavalle ja Instagramiin" if publish == "instagram" else "Discordin tuloskanavalle"
+            content += f"\n✅ Julkaistu: {where}." if await self.publish(story, publish == "instagram") else \
+                "\n⚠️ Julkaisu ei onnistunut (tuloskanava tai Instagram-tunnukset puuttuvat, katso lokit)."
         file = discord.File(io.BytesIO(story.data), filename=story.filename)
         await interaction.followup.send(content=content[:DISCORD_LIMIT], file=file, ephemeral=True)
 
     @app_commands.command(name="testikisajulkaisu", description="Kisapäivän julkaisu: aamun tsemppi tai illan PDGA-tulokset")
     @app_commands.describe(vaihe="aamu = Onnea kisaan!, ilta = PDGA-kisojen tulokset",
                            paiva="Päivä, esim. 5.12.2026, 2026-12-05 tai eilen (oletus tänään)",
-                           julkaise="True = julkaise Instagramiin ja Discordin tuloskanavalle. Oletus: esikatselu")
-    @app_commands.choices(vaihe=VAIHE_CHOICES)
+                           julkaise=JULKAISE_OHJE)
+    @app_commands.choices(vaihe=VAIHE_CHOICES, julkaise=JULKAISE_CHOICES)
     @app_commands.default_permissions(manage_guild=True)
     async def testikisajulkaisu(self, interaction: discord.Interaction, vaihe: app_commands.Choice[str],
-                                paiva: str | None = None, julkaise: bool = False) -> None:
+                                paiva: str | None = None,
+                                julkaise: app_commands.Choice[str] | None = None) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         day = parse_day(paiva, self.bot.now().date())
         if day is None:
@@ -327,12 +343,14 @@ class CompetitionDay(commands.Cog):
                 return
             if julkaise:
                 await self.record_points(finals)
-        await self._preview(interaction, story, notes, julkaise)
+        await self._preview(interaction, story, notes, julkaise.value if julkaise else None)
 
     @app_commands.command(name="testiaktiivisuusjulkaisu", description="Seuran aktiivisuussyötteen sisältö ja viikon tulokset -tarina")
-    @app_commands.describe(julkaise="True = julkaise viikon tulokset Instagramiin. Oletus: esikatselu")
+    @app_commands.describe(julkaise=JULKAISE_OHJE)
+    @app_commands.choices(julkaise=JULKAISE_CHOICES)
     @app_commands.default_permissions(manage_guild=True)
-    async def testiaktiivisuusjulkaisu(self, interaction: discord.Interaction, julkaise: bool = False) -> None:
+    async def testiaktiivisuusjulkaisu(self, interaction: discord.Interaction,
+                                       julkaise: app_commands.Choice[str] | None = None) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         acts = await self.activities()
         if acts is None:
@@ -356,8 +374,7 @@ class CompetitionDay(commands.Cog):
             await interaction.followup.send("\n".join(lines + ["", "Viikon tulokset -tarinaa ei tehty: tällä viikolla ei ole vielä tuloksia."])[:DISCORD_LIMIT],
                                             ephemeral=True)
             return
-        await interaction.followup.send("\n".join(lines)[:DISCORD_LIMIT], ephemeral=True)
-        await social._reply(interaction, story, julkaise)
+        await self._preview(interaction, story, lines, julkaise.value if julkaise else None)
 
     @app_commands.command(name="pistetilanne", description="Seuran sisäisen pistekisan tilanne")
     @app_commands.describe(jakso="Viikko, kuukausi tai koko kausi (oletus: kausi)")
