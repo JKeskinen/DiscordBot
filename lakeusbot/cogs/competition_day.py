@@ -70,8 +70,8 @@ log = logging.getLogger(__name__)
 MORNING_KEY = "compday.morning"        # päivä, jolta aamun julkaisu on tehty
 EVENING_KEY = "compday.evening"        # päivä, jolta illan julkaisu on tehty
 MORNING_WINDOW_HOURS = 3               # aamun julkaisu vain tämän ajan sisällä (ei myöhään iltapäivällä)
-POINTS_KEY = "compday.points"          # milloin seurapisteet on viimeksi päivitetty syötteestä (Unix-aika)
-POINTS_INTERVAL = 3600                 # syötteen pistepäivitys enintään kerran tunnissa
+POINTS_KEY = "compday.points"          # päivä, jolta seurapisteet on päivitetty syötteestä
+POINTS_HOUR = 3                        # pisteet päivitetään kerran päivässä yöllä tästä tunnista alkaen
 LAST_EVENING_HOUR = 23                 # viimeinen tarkistus: julkaistaan, vaikka joku kierros olisi kesken
 DISCORD_LIMIT = 1900
 
@@ -230,15 +230,14 @@ class CompetitionDay(commands.Cog):
         sama kisa ei tule kahdesti. Jo kirjattuja kisoja ei haeta uudelleen. Palauttaa uusien tulosten määrän.
         """
         now = self.bot.now()
-        last = await self.db.get_setting(POINTS_KEY)
-        if not force and last and now.timestamp() - float(last) < POINTS_INTERVAL:
+        if not force and (now.hour < POINTS_HOUR or await self.db.get_setting(POINTS_KEY) == now.date().isoformat()):
             return 0
         jobs = self.bot.get_cog("Jobs")
         if acts is None:
             acts = await self.activities()
         if acts is None or jobs is None:
             return 0
-        await self.db.set_setting(POINTS_KEY, str(int(now.timestamp())))
+        await self.db.set_setting(POINTS_KEY, now.date().isoformat())
         done = await self.db.club_result_ids()
         members = await self.db.club_member_ids()
         tz = self.bot.config.timezone
@@ -384,11 +383,6 @@ class CompetitionDay(commands.Cog):
     @app_commands.describe(jakso="Viikko, kuukausi tai koko kausi (oletus: kausi)")
     @app_commands.choices(jakso=PERIOD_CHOICES)
     async def pistetilanne(self, interaction: discord.Interaction, jakso: app_commands.Choice[str] | None = None) -> None:
-        await interaction.response.defer(thinking=True)
-        try:
-            await self.sync_points()
-        except Exception:
-            log.exception("Seurapisteiden päivitys syötteestä epäonnistui")
         since, label = period_start(jakso.value if jakso else "kausi", self.bot.now())
         table = standings(await self.db.club_results_between(since, None))
         pages = fmt.paginate(
