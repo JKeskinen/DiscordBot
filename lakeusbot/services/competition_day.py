@@ -34,7 +34,7 @@ ROUND_GAP_DAYS = 4                       # monipäiväisen kisan kierrokset ovat
 
 MORNING_TITLE = "Onnea kisaan!"
 UPCOMING_TITLE = "Seuran jäsenet tulevissa kisoissa"
-UPCOMING_CHEER = "Tsemppiä kaikille!"
+UPCOMING_CHEER = "Tsempit kisaajille!"
 UPCOMING_DAYS = 7
 MORNING_CHEER = "Tsemppiä ja hyviä heittoja!"
 EVENING_TITLE = "Kisapäivän tuloksia seuran jäseniltä"

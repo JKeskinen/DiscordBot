@@ -480,8 +480,8 @@ def _week_lines(blocks: list["CompetitionBlock"], won: list[str]) -> list[tuple[
     """Tarinan rivit: (tyyppi, vasen teksti, oikea teksti). Tyypit: comp, player, gap, cheer, win."""
     lines: list[tuple[str, str, str]] = []
     for b in blocks:
-        lines.append(("comp", b.name, ""))
-        lines += [("player", p.name, p.to_par) for p in b.players]
+        lines.append(("comp", b.name, b.date_text))
+        lines += [("player", p.label, p.to_par) for p in b.players]
         lines.append(("gap", "", ""))
     lines.append(("cheer", WEEK_CHEER, ""))
     lines += [("win", text, "") for text in won]
@@ -636,8 +636,8 @@ def _week_background(brand: Brand, today: date | None) -> Image.Image:
 def club_week_caption(brand: Brand, blocks: list["CompetitionBlock"], won: list[str]) -> str:
     lines = [WEEK_TITLE, ""]
     for b in blocks:
-        lines.append(b.name)
-        lines += [f"{p.name} {p.to_par}".rstrip() for p in b.players]
+        lines.append(f"{b.name} {b.date_text}".rstrip())
+        lines += [f"{p.label} {p.to_par}".rstrip() for p in b.players]
         lines.append("")
     lines.append(WEEK_CHEER)
     lines += [f"{text} 🏆" for text in won]
