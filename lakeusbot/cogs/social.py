@@ -1,18 +1,22 @@
 """Somejulkaisut: Instagram-tarinat ja kotiradan tila.
 
-    /tarina kisat [paivia]         tulevat kisat kotiradalla (kuva)
-    /tarina tapahtuma ...          seuran oma tapahtuma, esim. talkoot (kuva)
-    /tarina keli                   animoitu kelitervehdys (video)
-    /tarina viikko                 tämän viikon tuloksia seuran jäseniltä (Metrixin seuran aktiivisuus)
-    /tarina viikkari [kisa]        kotiradan viikkarin tulokset (luokittain top 3), oletus viimeisin
+    /julkaisu tarina formaatti:<…> [kohde]   kaikki tarinat yhdellä komennolla (ylläpitäjä):
+        aktiivisuus   tulevat kisat (7 pv), joihin jäseniä on ilmoittautunut (video)
+        tulokset      jäsenten tulokset viimeisen 7 päivän ajalta (video)
+        viikko        tämän viikon tuloksia seuran jäseniltä (Metrixin seuran aktiivisuus)
+        viikkari      kotiradan viikkarin tulokset (luokittain top 3), [kisa], oletus viimeisin
+        kisat         tulevat kisat kotiradalla, [paivia]
+        keli          animoitu kelitervehdys (video)
+        tapahtuma     seuran oma tapahtuma, esim. talkoot: otsikko, aika, [paikka], [kuvaus]
+      kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat
     /rata tila                     onko kotirata auki, ja mistä tieto tulee
     /rata kiinni [syy]             ylläpitäjä merkitsee radan kiinni (ohittaa automaattisen tiedon)
     /rata auki                     ylläpitäjä merkitsee radan auki
     /rata automaattinen            palataan frisbeegolfradat.fi:n tietoon
 
 Seuran sisäistä pistekisaa ei näytetä tarinoissa (vain Discordissa: /seura pisteet).
-Komennot näyttävät esikatselun vain komennon antajalle. Valinnalla julkaise:True
-tarina julkaistaan Instagramiin Metan rajapinnalla (services/instagram.py,
+Oletuksena komento näyttää esikatselun vain komennon antajalle. Instagramiin
+tarina julkaistaan Metan rajapinnalla (services/instagram.py,
 ohje docs/INSTAGRAM.md). Salasanaa ei käytetä.
 
 Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR, jos sää on komia:
@@ -44,6 +48,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from .competition_day import discord_text
 from ..services.fgr import ATTRIBUTION, CourseStatus, FgrClient
 from ..services.http import FetchError
 from ..services.instagram import InstagramClient, InstagramError
@@ -74,7 +79,21 @@ OVERRIDE_KEY = "course.override"        # "" = automaattinen, "open", "closed:<s
 LAST_GREETING_KEY = "greeting.last_date"
 LAST_CLUB_WEEK_KEY = "club_week.last_date"
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
-JULKAISE_OHJE = "True = julkaise heti Instagramiin tarinana. Oletus: vain esikatselu sinulle."
+FORMAT_CHOICES = [
+    app_commands.Choice(name="Aktiivisuus: tulevat kisat, joihin jäseniä on ilmoittautunut", value="aktiivisuus"),
+    app_commands.Choice(name="Tulokset: jäsenten tulokset viimeisen 7 päivän ajalta", value="tulokset"),
+    app_commands.Choice(name="Viikko: tämän viikon tuloksia seuran jäseniltä", value="viikko"),
+    app_commands.Choice(name="Viikkari: kotiradan viikkarin tulokset (luokittain top 3)", value="viikkari"),
+    app_commands.Choice(name="Kisat: tulevat kisat kotiradalla", value="kisat"),
+    app_commands.Choice(name="Keli: animoitu kelitervehdys", value="keli"),
+    app_commands.Choice(name="Tapahtuma: seuran oma tapahtuma (talkoot, kisailta)", value="tapahtuma"),
+]
+TARGET_CHOICES = [
+    app_commands.Choice(name="Esikatselu vain minulle", value="esikatselu"),
+    app_commands.Choice(name="Discordin tuloskanava", value="discord"),
+    app_commands.Choice(name="Instagram", value="instagram"),
+    app_commands.Choice(name="Discord ja Instagram", value="molemmat"),
+]
 
 
 def course_matches(course: str, home: str) -> bool:
@@ -189,7 +208,7 @@ class Social(commands.Cog):
     async def build_club_week(self, now: datetime | None = None, since: datetime | None = None) -> Story | None:
         """Tämän viikon (ma–nyt) tulokset seuran jäseniltä. None, jos tuloksia ei ole tai syöte ei aukea.
 
-        `since` korvaa viikon alun (testikomento /testitulokset: viimeiset 7 päivää).
+        `since` korvaa viikon alun (/julkaisu tarina formaatti:tulokset: viimeiset 7 päivää).
         """
         cfg = self.bot.config
         if not cfg.metrix_club_id or not self.bot.metrix:
@@ -266,91 +285,110 @@ class Social(commands.Cog):
             video = await asyncio.to_thread(still_video, story.data)
         return await self.instagram.publish_feed_video(video, story.caption)
 
-    async def _reply(self, interaction: discord.Interaction, story: Story, publish: bool = False,
-                     feed: bool = False) -> None:
-        """Esikatselu ylläpitäjälle (vain hänelle) ja pyydettäessä julkaisu Instagramiin."""
-        content, file = self._message(story)
-        if publish:
-            if not self.instagram.configured:
-                content += "\nInstagram-tunnuksia ei ole asetettu, joten tarinaa ei julkaistu (docs/INSTAGRAM.md)."
-            else:
-                try:
-                    await self.publish_instagram(story)
-                    content += "\n✅ Julkaistu Instagramiin tarinana."
-                    if feed:
-                        await self.publish_instagram_feed(story)
-                        content += "\n✅ Julkaistu myös tavallisena julkaisuna."
-                except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
-                    log.warning("Instagram-julkaisu epäonnistui: %s", exc)
-                    content += f"\n⚠️ Instagram-julkaisu epäonnistui: {exc}"
-        await interaction.followup.send(content=content, file=file, ephemeral=True)
-
     # -------------------------------------------------------------- #
-    # /tarina
+    # /julkaisu tarina <formaatti> [kohde]
     # -------------------------------------------------------------- #
-    tarina = app_commands.Group(
-        name="tarina",
-        description="Instagram-tarinat seuran somea varten",
+    julkaisu = app_commands.Group(
+        name="julkaisu",
+        description="Somejulkaisut: tarinat Instagramiin ja Discordin tuloskanavalle",
         default_permissions=discord.Permissions(manage_guild=True),
     )
 
-    @tarina.command(name="kisat", description="Kuva tulevista kisoista kotiradalla")
-    @app_commands.describe(paivia="Montako päivää eteenpäin (oletus 14)", julkaise=JULKAISE_OHJE)
-    async def tarina_kisat(self, interaction: discord.Interaction, paivia: app_commands.Range[int, 1, 60] = 14,
-                           julkaise: bool = False) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        comps = await self.home_competitions(paivia)
-        story = await asyncio.to_thread(upcoming_story, self.brand, self.bot.config.home_course, comps)
-        await self._reply(interaction, story, julkaise)
-
-    @tarina.command(name="tapahtuma", description="Kuva seuran omasta tapahtumasta (talkoot, kisailta tms.)")
+    @julkaisu.command(name="tarina", description="Tee tarina (kuva tai video): esikatselu, Discord ja/tai Instagram")
     @app_commands.describe(
-        otsikko="Esim. Ahonkylän talkoot",
-        aika="Esim. la 12.12. klo 10",
-        paikka="Oletus: kotirata",
-        kuvaus="Lyhyt kuvaus, esim. Tervetuloa raivaamaan väylää 7! Kahvia tarjolla.",
-        julkaise=JULKAISE_OHJE,
+        formaatti="Mikä tarina tehdään",
+        kohde="Minne: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat",
+        paivia="kisat: montako päivää eteenpäin (oletus 14)",
+        kisa="viikkari: kisan numero Metrixissä (oletus viimeisin kotiradan viikkari)",
+        otsikko="tapahtuma: esim. Ahonkylän talkoot",
+        aika="tapahtuma: esim. la 12.12. klo 10",
+        paikka="tapahtuma: oletus kotirata",
+        kuvaus="tapahtuma: lyhyt kuvaus, esim. Tervetuloa raivaamaan väylää 7! Kahvia tarjolla.",
     )
-    async def tarina_tapahtuma(
-        self, interaction: discord.Interaction, otsikko: str, aika: str, paikka: str | None = None, kuvaus: str = "",
-        julkaise: bool = False,
+    @app_commands.choices(formaatti=FORMAT_CHOICES, kohde=TARGET_CHOICES)
+    async def julkaisu_tarina(
+        self, interaction: discord.Interaction, formaatti: app_commands.Choice[str],
+        kohde: app_commands.Choice[str] | None = None, paivia: app_commands.Range[int, 1, 60] = 14,
+        kisa: str | None = None, otsikko: str | None = None, aika: str | None = None, paikka: str | None = None,
+        kuvaus: str = "",
     ) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
-        place = paikka if paikka is not None else self.bot.config.home_course
-        story = await asyncio.to_thread(event_story, self.brand, otsikko[:80], aika[:60], place[:60], kuvaus[:400])
-        await self._reply(interaction, story, julkaise)
-
-    @tarina.command(name="keli", description="Animoitu kelitervehdys (rata auki tai kiinni)")
-    @app_commands.describe(julkaise=JULKAISE_OHJE)
-    async def tarina_keli(self, interaction: discord.Interaction, julkaise: bool = False) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        story, _ = await self.build_greeting()
-        await self._reply(interaction, story, julkaise)
-
-    @tarina.command(name="viikko", description="Tämän viikon tuloksia seuran jäseniltä (Metrix)")
-    @app_commands.describe(julkaise=JULKAISE_OHJE)
-    async def tarina_viikko(self, interaction: discord.Interaction, julkaise: bool = False) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        story = await self.build_club_week()
-        if story is None:
-            await interaction.followup.send(
-                "Tällä viikolla ei ole vielä seuran jäsenten tuloksia, tai seuran aktiivisuussyöte ei aukea "
-                "(tarvitaan METRIX_CLUB_ID ja Metrix-kirjautuminen).", ephemeral=True)
+        target = kohde.value if kohde else "esikatselu"
+        fmt_ = formaatti.value
+        if fmt_ == "tapahtuma" and not (otsikko and aika):
+            await interaction.followup.send("Tapahtumaan tarvitaan otsikko ja aika.", ephemeral=True)
             return
-        await self._reply(interaction, story, julkaise)
-
-    @tarina.command(name="viikkari", description="Kotiradan viikkarin tulokset (luokittain top 3)")
-    @app_commands.describe(kisa="Kisan numero Metrixissä. Oletus: viimeisin kotiradan viikkari",
-                           julkaise="True = julkaise tarinana ja tavallisena julkaisuna. Oletus: esikatselu")
-    async def tarina_viikkari(self, interaction: discord.Interaction, kisa: str | None = None,
-                              julkaise: bool = False) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        found = await self.latest_home_weekly(kisa.strip() if kisa else None)
-        if found is None:
-            await interaction.followup.send("Kotiradan viikkarin tuloksia ei löytynyt (30 päivän ajalta).", ephemeral=True)
+        stories, error = await self.build_format(fmt_, paivia=paivia, kisa=kisa, otsikko=otsikko or "", aika=aika or "",
+                                                 paikka=paikka, kuvaus=kuvaus)
+        if not stories:
+            await interaction.followup.send(error, ephemeral=True)
             return
-        story = await asyncio.to_thread(self.weekly_story, *found)
-        await self._reply(interaction, story, julkaise, feed=True)
+        await self._deliver(interaction, stories, target, feed=fmt_ == "viikkari")
+
+    async def build_format(self, fmt_: str, paivia: int = 14, kisa: str | None = None, otsikko: str = "", aika: str = "",
+                           paikka: str | None = None, kuvaus: str = "") -> tuple[list[Story], str]:
+        """Tarinat formaatin mukaan. Palauttaa (tarinat, virheteksti, jos tarinoita ei tullut)."""
+        no_feed = "Seuran aktiivisuussyöte ei aukea (tarvitaan METRIX_CLUB_ID ja Metrix-kirjautuminen)."
+        if fmt_ == "kisat":
+            comps = await self.home_competitions(paivia)
+            return [await asyncio.to_thread(upcoming_story, self.brand, self.bot.config.home_course, comps)], ""
+        if fmt_ == "tapahtuma":
+            place = paikka if paikka is not None else self.bot.config.home_course
+            return [await asyncio.to_thread(event_story, self.brand, otsikko[:80], aika[:60], place[:60], kuvaus[:400])], ""
+        if fmt_ == "keli":
+            story, _ = await self.build_greeting()
+            return [story], ""
+        if fmt_ == "viikko":
+            story = await self.build_club_week()
+            return ([story], "") if story else ([], "Tällä viikolla ei ole vielä jäsenten tuloksia. " + no_feed)
+        if fmt_ == "tulokset":
+            now = self.bot.now()
+            story = await self.build_club_week(now, since=now - timedelta(days=7))
+            return ([story], "") if story else ([], "Viimeisen 7 päivän ajalta ei löytynyt jäsenten tuloksia. " + no_feed)
+        if fmt_ == "viikkari":
+            found = await self.latest_home_weekly(kisa.strip() if kisa else None)
+            if found is None:
+                return [], "Kotiradan viikkarin tuloksia ei löytynyt (30 päivän ajalta)."
+            return [await asyncio.to_thread(self.weekly_story, *found)], ""
+        if fmt_ == "aktiivisuus":
+            comp_day = self.bot.get_cog("CompetitionDay")
+            acts = await comp_day.activities() if comp_day else None
+            if acts is None:
+                return [], no_feed
+            stories = await comp_day.build_upcoming(self.bot.now().date(), acts)
+            return stories, "" if stories else "Seuran jäsenillä ei ole ilmoittautumisia seuraavalle 7 päivälle."
+        return [], f"Tuntematon formaatti: {fmt_}"
+
+    async def _deliver(self, interaction: discord.Interaction, stories: list[Story], target: str, feed: bool = False) -> None:
+        """Esikatselu vain komennon antajalle, tai julkaisu Discordin tuloskanavalle ja/tai Instagramiin.
+
+        `feed` = Instagramiin myös tavallisena julkaisuna (Reel), kuten kotiradan viikkarin tulokset.
+        """
+        if target == "esikatselu":
+            for story in stories:
+                content, file = self._message(story)
+                await interaction.followup.send(content=content, file=file, ephemeral=True)
+            return
+        notes = []
+        if target in ("discord", "molemmat"):
+            sent = [await self.bot.send_to("results", content=discord_text(s.caption),
+                                           files=[discord.File(io.BytesIO(s.data), filename=s.filename)]) for s in stories]
+            notes.append("✅ Julkaistu Discordin tuloskanavalle." if all(sent) else
+                         "⚠️ Discord-julkaisu ei onnistunut: aseta tuloskanava (/asetukset kanava → Tulokset ja seuramenestys).")
+        if target in ("instagram", "molemmat"):
+            if not self.instagram.configured:
+                notes.append("Instagram-tunnuksia ei ole asetettu, joten Instagramiin ei julkaistu (docs/INSTAGRAM.md).")
+            else:
+                try:
+                    for story in stories:
+                        await self.publish_instagram(story)
+                        if feed:
+                            await self.publish_instagram_feed(story)
+                    notes.append("✅ Julkaistu Instagramiin" + (" tarinana ja tavallisena julkaisuna." if feed else " tarinana."))
+                except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
+                    log.warning("Instagram-julkaisu epäonnistui: %s", exc)
+                    notes.append(f"⚠️ Instagram-julkaisu epäonnistui: {exc}")
+        await interaction.followup.send("\n".join(notes), ephemeral=True)
 
     # -------------------------------------------------------------- #
     # /rata

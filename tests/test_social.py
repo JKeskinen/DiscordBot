@@ -322,3 +322,14 @@ def test_weather_effect_starts_with_blur(tmp_path):
               for sky in ("aurinko", "lumi")}
     assert frames["aurinko"][0].tobytes() == frames["lumi"][0].tobytes()       # alussa sama kuva säästä riippumatta
     assert frames["aurinko"][-1].tobytes() != frames["lumi"][-1].tobytes()     # lopussa sää näkyy
+
+
+def test_julkaisu_command_tree():
+    """Kaikki tarinat yhdellä komennolla: /julkaisu tarina formaatti:<…> [kohde]."""
+    from lakeusbot.cogs.competition_day import CompetitionDay
+    from lakeusbot.cogs.social import FORMAT_CHOICES, TARGET_CHOICES, Social
+
+    assert {c.value for c in FORMAT_CHOICES} == {"aktiivisuus", "tulokset", "viikko", "viikkari", "kisat", "keli", "tapahtuma"}
+    assert [c.value for c in TARGET_CHOICES] == ["esikatselu", "discord", "instagram", "molemmat"]
+    names = {c.name for c in Social.__cog_app_commands__} | {c.name for c in CompetitionDay.__cog_app_commands__}
+    assert "julkaisu" in names and not names & {"tarina", "testitulokset", "testiaktiivisuusjulkaisu"}

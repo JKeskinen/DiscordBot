@@ -14,10 +14,8 @@ PDGA-kisat ja viikkarit (myös parikisat) tulevat aina omina videoinaan.
 Säännöt ja tekstit: services/competition_day.py. Seurapisteet kirjataan lopputuloksesta
 (jobs.py:n pistekisa), mutta ne näkyvät vain Discordissa.
 
-Komennot (ylläpitäjä). Video julkaistaan Discordin tuloskanavalle, instagram:True myös Instagramiin:
+Käsin julkaisu: /julkaisu tarina formaatti:aktiivisuus tai formaatti:tulokset (cogs/social.py).
 
-    /testiaktiivisuusjulkaisu [instagram]   tulevat kisat (7 pv), joihin jäseniä on ilmoittautunut
-    /testitulokset [instagram]              jäsenten tulokset viimeisen 7 päivän ajalta
     /pistetilanne [jakso]                   seuran pistekisan tilanne (kaikille)
 """
 from __future__ import annotations
@@ -37,7 +35,6 @@ from .. import formatting as fmt
 from ..models import CompetitionResults
 from ..scoring import period_start, standings
 from ..services.competition_day import (
-    UPCOMING_DAYS,
     ROUND_GAP_DAYS,
     DayCompetition,
     FinishedEvent,
@@ -356,45 +353,6 @@ class CompetitionDay(commands.Cog):
     # -------------------------------------------------------------- #
     # Komennot
     # -------------------------------------------------------------- #
-    async def _post(self, interaction: discord.Interaction, stories: list[Story], instagram: bool) -> None:
-        where = "Discordin tuloskanavalle ja Instagramiin" if instagram else "Discordin tuloskanavalle"
-        ok = all([await self.publish(story, instagram) for story in stories])
-        await interaction.followup.send(
-            f"✅ {len(stories)} video{'ta' if len(stories) > 1 else ''} julkaistu: {where}." if ok else
-            "⚠️ Julkaisu ei onnistunut: aseta tuloskanava (/asetukset kanava → Tulokset ja seuramenestys).",
-            ephemeral=True)
-
-    @app_commands.command(name="testiaktiivisuusjulkaisu", description="Video: tulevat kisat, joihin seuran jäseniä on ilmoittautunut")
-    @app_commands.describe(instagram="True = julkaise myös Instagramiin. Oletus: vain Discordin tuloskanavalle")
-    @app_commands.default_permissions(manage_guild=True)
-    async def testiaktiivisuusjulkaisu(self, interaction: discord.Interaction, instagram: bool = False) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        acts = await self.activities()
-        if acts is None:
-            await interaction.followup.send("Seuran aktiivisuussyöte ei aukea (tarvitaan METRIX_CLUB_ID ja Metrix-kirjautuminen).",
-                                            ephemeral=True)
-            return
-        stories = await self.build_upcoming(self.bot.now().date(), acts)
-        if not stories:
-            await interaction.followup.send(f"Seuran jäsenillä ei ole ilmoittautumisia seuraavalle {UPCOMING_DAYS} päivälle.",
-                                            ephemeral=True)
-            return
-        await self._post(interaction, stories, instagram)
-
-    @app_commands.command(name="testitulokset", description="Video: seuran jäsenten tulokset viimeisen 7 päivän ajalta")
-    @app_commands.describe(instagram="True = julkaise myös Instagramiin. Oletus: vain Discordin tuloskanavalle")
-    @app_commands.default_permissions(manage_guild=True)
-    async def testitulokset(self, interaction: discord.Interaction, instagram: bool = False) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        social = self.bot.get_cog("Social")
-        now = self.bot.now()
-        story = await social.build_club_week(now, since=now - timedelta(days=7)) if social else None
-        if story is None:
-            await interaction.followup.send("Viimeisen 7 päivän ajalta ei löytynyt jäsenten tuloksia (tai syöte ei aukea).",
-                                            ephemeral=True)
-            return
-        await self._post(interaction, [story], instagram)
-
     @app_commands.command(name="pistetilanne", description="Seuran sisäisen pistekisan tilanne")
     @app_commands.describe(jakso="Viikko, kuukausi tai koko kausi (oletus: kausi)")
     @app_commands.choices(jakso=PERIOD_CHOICES)

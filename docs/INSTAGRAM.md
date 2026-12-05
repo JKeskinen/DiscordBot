@@ -104,26 +104,26 @@ Käynnistä botti uudelleen.
 Discordissa ylläpitäjänä:
 
 ```
-/tarina kisat julkaise:True
+/julkaisu tarina formaatti:Kisat kohde:Instagram
 ```
 
 Botti näyttää tarinan esikatselun vain sinulle ja julkaisee sen Instagramiin. Kuvatarinat
 muutetaan lyhyeksi videoksi, koska rajapinta ottaa koneelta suoraan vain videoita.
 
-Ilman `julkaise:True`-valintaa komennot tekevät pelkän esikatselun.
+Ilman `kohde`-valintaa komento tekee pelkän esikatselun. `kohde:Discordin tuloskanava` julkaisee vain Discordiin, `kohde:Discord ja Instagram` molempiin.
 
 ## Miten botti julkaisee
 
 - **Aamun kelitervehdys** (klo 8 hyvän kelin päivinä) julkaistaan automaattisesti, kun
   `INSTAGRAM_AUTO_PUBLISH=true`. Arvolla `false` tervehdys tehdään vain käsin:
-  `/tarina keli julkaise:True`.
+  `/julkaisu tarina formaatti:Keli kohde:Instagram`.
 - **Viikon tulokset seuran jäseniltä** (sunnuntaisin klo 20, `CLUB_WEEK_HOUR`) julkaistaan samoin
   automaattisesti, jos viikolla on tuloksia. Tiedot tulevat Metrixin seuran aktiivisuussyötteestä
-  (`METRIX_CLUB_ID`, botin Metrix-tili). Käsin: `/tarina viikko julkaise:True`.
+  (`METRIX_CLUB_ID`, botin Metrix-tili). Käsin: `/julkaisu tarina formaatti:Viikko kohde:Instagram`.
 - **Kotiradan viikkarin tulokset** (luokittain top 3) julkaistaan automaattisesti heti, kun tulokset
   löytyvät: tarinana ja tavallisena julkaisuna (lyhyt Reel-video, koska kuvan julkaisu syötteeseen
-  vaatisi julkisen verkko-osoitteen). Käsin: `/tarina viikkari julkaise:True`.
-- **Muut tarinat** julkaistaan käsin `/tarina`-komennoilla.
+  vaatisi julkisen verkko-osoitteen). Käsin: `/julkaisu tarina formaatti:Viikkari kohde:Instagram`.
+- **Muut tarinat** julkaistaan käsin `/julkaisu tarina` -komennolla.
 - Jos Discordiin on asetettu somekanava (`/asetukset kanava social`), sinne lähetetään
   lisäksi kopio. Ilman kanavaa Discordiin ei lähetetä mitään.
 - Instagram sallii 100 rajapinnalla julkaistua julkaisua vuorokaudessa. Botti tekee

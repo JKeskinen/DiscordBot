@@ -51,10 +51,8 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti |
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
-| `/tarina kisat` · `/tarina tapahtuma` · `/tarina keli` · `/tarina viikko` · `/tarina viikkari` | Instagram-tarina (kuva tai video): esikatselu, `julkaise:True` julkaisee Instagramiin |
+| `/julkaisu tarina formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, kisat, keli, tapahtuma. Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat |
 | `/infopaketti` | Lähettää kanavalle infopaketin botin toiminnoista ja säännöistä (säännöt tiedostosta `data/saannot.md`) |
-| `/testiaktiivisuusjulkaisu` | Video tuloskanavalle: tulevat kisat (7 pv), joihin seuran jäseniä on ilmoittautunut; `instagram:True` myös Instagramiin |
-| `/testitulokset` | Video tuloskanavalle: jäsenten tulokset viimeisen 7 päivän ajalta; `instagram:True` myös Instagramiin |
 | `/rata kiinni` · `/rata auki` · `/rata automaattinen` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon) |
 
 ### Pistekisa
@@ -64,7 +62,7 @@ ja kolmas sija +2. PDGA-kisoissa pisteet tuplataan. Säännöt ovat tiedostossa 
 
 ### Instagram-tarinat
 
-`/tarina` tekee 1080×1920-kokoisen tarinan seuran logolla ja väreillä, ja lähettää sen Discordiin
+`/julkaisu tarina` tekee 1080×1920-kokoisen tarinan seuran logolla ja väreillä, ja lähettää sen Discordiin
 saatetekstin kanssa. Botti voi julkaista tarinat suoraan seuran Instagramiin Metan virallisella rajapinnalla: ohje [docs/INSTAGRAM.md](docs/INSTAGRAM.md).
 
 - **kisat** – tulevat kisat kotiradalla (`HOME_COURSE`)

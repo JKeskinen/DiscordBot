@@ -5,8 +5,8 @@ Tarinan koko on 1080×1920 (9:16). Instagram peittää ylimmät ja alimmat noin
 (`SAFE_TOP`, `SAFE_BOTTOM`).
 
 Tarinat:
-    upcoming_story()    tulevat kisat kotiradalla                        (/tarina kisat)
-    event_story()       seuran oma tapahtuma (talkoot, kisailta tms.)    (/tarina tapahtuma)
+    upcoming_story()    tulevat kisat kotiradalla                        (/julkaisu tarina kisat)
+    event_story()       seuran oma tapahtuma (talkoot, kisailta tms.)    (/julkaisu tarina tapahtuma)
     greeting_video()    kelitervehdys: rata auki tai kiinni, sää       (/tarina keli)
                         seuran kesä- tai talvikuvalla: sääefektit, animoitu sääkuvake,
                         tuntiennuste ja lähteiden logot (_photo_greeting_frames)
