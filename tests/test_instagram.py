@@ -83,3 +83,21 @@ async def test_feed_video(monkeypatch):
     assert await InstagramClient(session, "123", "t").publish_feed_video(b"v", "Tulokset") == "m1"
     data = session.calls[0][2]["data"]
     assert data["media_type"] == "REELS" and data["share_to_feed"] == "true" and data["caption"] == "Tulokset"
+
+
+async def test_container_retry_on_unknown_error(monkeypatch):
+    """Metan "An unknown error" (koodi 1) säiliön luonnissa: uusi yritys, viimeinen ilman merkintöjä."""
+    monkeypatch.setattr(instagram, "POLL_SECONDS", 0)
+    monkeypatch.setattr(instagram, "RETRY_SECONDS", 0)
+    unknown = (500, {"error": {"message": "An unknown error has occurred.", "code": 1}})
+    session = FakeSession([unknown, unknown, (200, {"id": "c1"}), (200, {}), (200, {"status_code": "FINISHED"}),
+                           (200, {"id": "m1"})])
+    assert await InstagramClient(session, "123", "t", ("ahonkyladiscgolf",)).publish_story_video(b"v") == "m1"
+    assert "user_tags" in session.calls[0][2]["data"] and "user_tags" not in session.calls[2][2]["data"]
+
+
+async def test_container_no_retry_on_token_error():
+    session = FakeSession([(400, {"error": {"message": "Invalid OAuth access token", "code": 190}})])
+    with pytest.raises(InstagramError):
+        await InstagramClient(session, "1", "t").publish_story_video(b"x")
+    assert len(session.calls) == 1
