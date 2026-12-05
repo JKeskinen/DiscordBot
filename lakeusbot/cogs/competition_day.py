@@ -9,6 +9,8 @@ ehditään tarkistaa):
     klo COMP_EVENING_HOUR (21)    päivän tulokset kaikista kisoista, joissa jäseniä pelasi. Jos kierros
                                   on vielä kesken, odotetaan (tarkistus 15 min välein) klo 23 asti.
 
+PDGA-kisat ja viikkarit (myös parikisat) tulevat aina omina videoinaan.
+
 Säännöt ja tekstit: services/competition_day.py. Seurapisteet kirjataan lopputuloksesta
 (jobs.py:n pistekisa), mutta ne näkyvät vain Discordissa.
 
@@ -43,6 +45,7 @@ from ..services.competition_day import (
     missing_results,
     morning_competitions,
     result_block,
+    split_by_kind,
     upcoming_competitions,
 )
 from ..services.http import FetchError
@@ -147,55 +150,62 @@ class CompetitionDay(commands.Cog):
     # -------------------------------------------------------------- #
     # Aamu ja ilta
     # -------------------------------------------------------------- #
-    async def build_morning(self, day: date, acts: list[Activity]) -> tuple[Story | None, list[DayCompetition]]:
+    async def build_morning(self, day: date, acts: list[Activity]) -> list[Story]:
+        """Aamun "Onnea kisaan!": PDGA-kisat ja viikkarit omina videoinaan."""
         comps = morning_competitions(competitions_on(acts, day))
         if not comps or self.brand is None:
-            return None, comps
+            return []
         await self._enrich(comps, day)
         for c in comps:
             c.forecast = await self._forecast(c, day)
-        story = await asyncio.to_thread(competition_morning_story, self.brand, comps, day)
-        return story, comps
+        return [await asyncio.to_thread(competition_morning_story, self.brand, group, day, True, name)
+                for name, group in split_by_kind(comps)]
 
-    async def build_upcoming(self, today: date, acts: list[Activity]) -> Story | None:
+    async def build_upcoming(self, today: date, acts: list[Activity]) -> list[Story]:
+        """Tulevat kisat, joihin jäseniä on ilmoittautunut: PDGA-kisat ja viikkarit omina videoinaan."""
         comps = upcoming_competitions(acts, today)
         if not comps or self.brand is None:
-            return None
+            return []
         for day in sorted({c.start_at.date() for c in comps if c.start_at}):
             await self._enrich([c for c in comps if c.start_at and c.start_at.date() == day], day)
         for c in comps:
             if c.start_at:
                 c.forecast = await self._forecast(c, c.start_at.date())
-        return await asyncio.to_thread(competition_upcoming_story, self.brand, comps, today)
+        return [await asyncio.to_thread(competition_upcoming_story, self.brand, group, today, True, name)
+                for name, group in split_by_kind(comps)]
 
     async def build_evening(self, day: date, acts: list[Activity]
-                            ) -> tuple[Story | None, list[ResultBlock], list[str], list[tuple["CompRow", CompetitionResults]]]:
-        """Illan tarina kaikista päivän kisoista. Palauttaa (tarina, lohkot, kesken olevat pelaajat, lopputulokset pisteitä varten)."""
+                            ) -> tuple[list[Story], list[str], list[tuple["CompRow", CompetitionResults]]]:
+        """Illan tulokset: PDGA-kisat ja viikkarit omina videoinaan.
+
+        Palauttaa (videot, kesken olevat pelaajat, lopputulokset pisteitä varten).
+        """
         comps = competitions_on(acts, day)
         rows = await self._enrich(comps, day)
-        blocks: list[ResultBlock] = []
         missing: list[str] = []
         finals: list[tuple["CompRow", CompetitionResults]] = []
-        for c in comps:
-            round_res = await self._results(c.round_ids[0])
-            for rid in c.round_ids[1:]:                 # harvinainen: kaksi kierrosta samana päivänä
-                if (more := await self._results(rid)) and round_res is None:
-                    round_res = more
-                elif more and round_res:
-                    seen = {x.metrix_id for x in round_res.rows}
-                    round_res.rows += [r for r in more.rows if r.metrix_id not in seen]
-            missing += missing_results(c, round_res)
-            total = await self._results(c.parent_id) if not c.continues and c.parent_id else None
-            block = result_block(c, round_res, total)
-            if block is None:
-                continue
-            blocks.append(block)
-            if block.final and c.name in rows and (total or round_res):
-                finals.append((rows[c.name], total or round_res))
-        if not blocks or self.brand is None:
-            return None, blocks, missing, finals
-        story = await asyncio.to_thread(competition_evening_story, self.brand, blocks, day)
-        return story, blocks, missing, finals
+        stories: list[Story] = []
+        for name, group in split_by_kind(comps):
+            blocks: list[ResultBlock] = []
+            for c in group:
+                round_res = await self._results(c.round_ids[0])
+                for rid in c.round_ids[1:]:             # harvinainen: kaksi kierrosta samana päivänä
+                    if (more := await self._results(rid)) and round_res is None:
+                        round_res = more
+                    elif more and round_res:
+                        seen = {x.metrix_id for x in round_res.rows}
+                        round_res.rows += [r for r in more.rows if r.metrix_id not in seen]
+                missing += missing_results(c, round_res)
+                total = await self._results(c.parent_id) if not c.continues and c.parent_id else None
+                block = result_block(c, round_res, total)
+                if block is None:
+                    continue
+                blocks.append(block)
+                if block.final and c.name in rows and (total or round_res):
+                    finals.append((rows[c.name], total or round_res))
+            if blocks and self.brand is not None:
+                stories.append(await asyncio.to_thread(competition_evening_story, self.brand, blocks, day, True, name))
+        return stories, missing, finals
 
     async def record_points(self, finals: list[tuple["CompRow", CompetitionResults]]) -> None:
         """Lopputulokset seuran pistekisaan (sama kirjaus kuin jobs.py:n tuloshaussa; ei tuplaa)."""
@@ -231,23 +241,23 @@ class CompetitionDay(commands.Cog):
         acts = await self.activities()
         if acts is None:
             return False
-        story, _ = await self.build_morning(now.date(), acts)
+        stories = await self.build_morning(now.date(), acts)
         await self.db.set_setting(MORNING_KEY, now.date().isoformat())   # ei kisoja = ei julkaisua tänään
-        return await self.publish(story) if story else False
+        return any([await self.publish(story) for story in stories])
 
     async def post_evening(self, now: datetime) -> bool:
         acts = await self.activities()
         if acts is None:
             return False
-        story, _, missing, finals = await self.build_evening(now.date(), acts)
+        stories, missing, finals = await self.build_evening(now.date(), acts)
         if missing and now.hour < LAST_EVENING_HOUR:
             log.info("Kisapäivän tulokset odottavat: kierros kesken (%s)", ", ".join(missing))
             return False
         await self.db.set_setting(EVENING_KEY, now.date().isoformat())
-        if story is None:
+        if not stories:
             return False
         await self.record_points(finals)
-        return await self.publish(story)
+        return any([await self.publish(story) for story in stories])
 
     @tasks.loop(minutes=15)
     async def tick(self) -> None:
@@ -271,11 +281,11 @@ class CompetitionDay(commands.Cog):
     # -------------------------------------------------------------- #
     # Komennot
     # -------------------------------------------------------------- #
-    async def _post(self, interaction: discord.Interaction, story: Story, instagram: bool) -> None:
+    async def _post(self, interaction: discord.Interaction, stories: list[Story], instagram: bool) -> None:
         where = "Discordin tuloskanavalle ja Instagramiin" if instagram else "Discordin tuloskanavalle"
-        ok = await self.publish(story, instagram)
+        ok = all([await self.publish(story, instagram) for story in stories])
         await interaction.followup.send(
-            f"✅ Video julkaistu: {where}." if ok else
+            f"✅ {len(stories)} video{'ta' if len(stories) > 1 else ''} julkaistu: {where}." if ok else
             "⚠️ Julkaisu ei onnistunut: aseta tuloskanava (/asetukset kanava → Tulokset ja seuramenestys).",
             ephemeral=True)
 
@@ -289,12 +299,12 @@ class CompetitionDay(commands.Cog):
             await interaction.followup.send("Seuran aktiivisuussyöte ei aukea (tarvitaan METRIX_CLUB_ID ja Metrix-kirjautuminen).",
                                             ephemeral=True)
             return
-        story = await self.build_upcoming(self.bot.now().date(), acts)
-        if story is None:
+        stories = await self.build_upcoming(self.bot.now().date(), acts)
+        if not stories:
             await interaction.followup.send(f"Seuran jäsenillä ei ole ilmoittautumisia seuraavalle {UPCOMING_DAYS} päivälle.",
                                             ephemeral=True)
             return
-        await self._post(interaction, story, instagram)
+        await self._post(interaction, stories, instagram)
 
     @app_commands.command(name="testitulokset", description="Video: seuran jäsenten tulokset viimeisen 7 päivän ajalta")
     @app_commands.describe(instagram="True = julkaise myös Instagramiin. Oletus: vain Discordin tuloskanavalle")
@@ -308,7 +318,7 @@ class CompetitionDay(commands.Cog):
             await interaction.followup.send("Viimeisen 7 päivän ajalta ei löytynyt jäsenten tuloksia (tai syöte ei aukea).",
                                             ephemeral=True)
             return
-        await self._post(interaction, story, instagram)
+        await self._post(interaction, [story], instagram)
 
     @app_commands.command(name="pistetilanne", description="Seuran sisäisen pistekisan tilanne")
     @app_commands.describe(jakso="Viikko, kuukausi tai koko kausi (oletus: kausi)")

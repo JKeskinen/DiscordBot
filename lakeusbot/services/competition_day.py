@@ -91,6 +91,13 @@ def competitions_on(activities: list[Activity], day: date) -> list[DayCompetitio
     return list(out.values())
 
 
+def split_by_kind(comps: list[DayCompetition]) -> list[tuple[str, list[DayCompetition]]]:
+    """PDGA-kisat ja muut kisat (viikkarit, parikisat) omiin videoihinsa: [(ryhmän nimi, kisat)]."""
+    pdga = [c for c in comps if c.kind is Kind.PDGA]
+    other = [c for c in comps if c.kind is not Kind.PDGA]
+    return [(name, group) for name, group in (("PDGA-kisat", pdga), ("Viikkokisat", other)) if group]
+
+
 def upcoming_competitions(activities: list[Activity], today: date, days: int = UPCOMING_DAYS) -> list[DayCompetition]:
     """Tulevat kisat (tänään ja `days` päivää eteenpäin), joihin jäseniä on ilmoittautunut."""
     registered = [a for a in activities if not a.played]
@@ -128,8 +135,8 @@ def when_text(c: DayCompetition, with_date: bool = False) -> str:
 
 
 def morning_caption(comps: list[DayCompetition], hashtag: str = "", title: str = MORNING_TITLE,
-                    cheer: str = MORNING_CHEER, with_date: bool = False) -> str:
-    lines = [title, ""]
+                    cheer: str = MORNING_CHEER, with_date: bool = False, group: str = "") -> str:
+    lines = [title, group, ""] if group else [title, ""]
     for c in comps:
         when = when_text(c, with_date)
         lines.append(f"{c.name} {when}".strip())
@@ -218,8 +225,8 @@ def missing_results(comp: DayCompetition, round_results: CompetitionResults | No
     return [name for pid, name in comp.players.items() if pid not in done]
 
 
-def evening_caption(blocks: list[ResultBlock], hashtag: str = "") -> str:
-    lines = [EVENING_TITLE, ""]
+def evening_caption(blocks: list[ResultBlock], hashtag: str = "", group: str = "") -> str:
+    lines = [EVENING_TITLE, group, ""] if group else [EVENING_TITLE, ""]
     for b in blocks:
         lines.append(b.title)
         lines += [f"{p.label} {p.to_par}".rstrip() for p in b.players]

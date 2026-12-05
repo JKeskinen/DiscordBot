@@ -150,3 +150,12 @@ def test_rows_animation(tmp_path):
     first, last = frames[0].convert("RGB"), frames[-1].convert("RGB")
     assert first.getpixel((540, 1000))[2] > 150           # alussa kuva kirkkaana
     assert last.getpixel((540, 1000))[2] < first.getpixel((540, 1000))[2]   # lopussa tummennettu
+
+
+def test_split_by_kind():
+    from lakeusbot.services.competition_day import split_by_kind
+
+    comps = competitions_on(parse_activity(PAGE, TZ), FRI)
+    comps[0].kind = Kind.PDGA
+    assert [(name, [c.name for c in group]) for name, group in split_by_kind(comps)] == [
+        ("PDGA-kisat", ["Lakeus Open"]), ("Viikkokisat", ["FGK viikkarit"])]
