@@ -21,7 +21,7 @@ ohje docs/INSTAGRAM.md). Salasanaa ei käytetä.
 
 Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR, ellei ole liian kylmä,
 ukkosta tai kova tuuli (WEATHER_*-rajat): se julkaistaan Instagramiin (INSTAGRAM_AUTO_PUBLISH)
-ja/tai Discordin somekanavalle (`/asetukset kanava` → Somejulkaisut), jos sellainen on asetettu.
+ja/tai Discordin kelikanavalle (`/asetukset kanava` → Keli ja rata), jos sellainen on asetettu.
 Teksti valitaan kelin tason mukaan (stories.py: OPEN_TEXTS ja CLOSED_SUBS), ja mukana on
 auringonlasku ja viimeinen aloitusaika (services/sun.py).
 
@@ -49,6 +49,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .competition_day import discord_text
+from ..bot import CHANNEL_KEYS
 from ..services.fgr import ATTRIBUTION, CourseStatus, FgrClient
 from ..services.http import FetchError
 from ..services.instagram import InstagramClient, InstagramError
@@ -256,21 +257,27 @@ class Social(commands.Cog):
         return weekly_results_story(self.brand, results, row.start_at, f"{row.url}&view=result")
 
     async def publish_weekly_results(self, row: "CompRow", results: "CompetitionResults") -> bool:
-        """Kotiradan viikkarin tulokset Instagramiin: tarina ja tavallinen julkaisu (Reel).
+        """Kotiradan viikkarin tulosvideo Discordin tuloskanavalle ja Instagramiin (tarina + Reel).
 
-        Kutsutaan jobs.py:stä, kun tulokset löytyvät. Vain jos INSTAGRAM_AUTO_PUBLISH=true.
+        Kutsutaan jobs.py:stä, kun tulokset löytyvät. Instagramiin vain, jos INSTAGRAM_AUTO_PUBLISH=true.
         """
         cfg = self.bot.config
-        if not (cfg.instagram_auto and self.instagram.configured and self.is_home_weekly(row)):
+        if not self.is_home_weekly(row):
+            return False
+        to_instagram = cfg.instagram_auto and self.instagram.configured
+        if not to_instagram and not await self.bot.channel_id("results"):
             return False
         story = await asyncio.to_thread(self.weekly_story, row, results)
-        try:
-            await self.publish_instagram(story)
-            await self.publish_instagram_feed(story)
-            return True
-        except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
-            log.warning("Viikkarin tulosten Instagram-julkaisu epäonnistui: %s", exc)
-            return False
+        content, file = self._message(story)
+        done = await self.bot.send_to("results", content=content, files=[file])
+        if to_instagram:
+            try:
+                await self.publish_instagram(story)
+                await self.publish_instagram_feed(story)
+                done = True
+            except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
+                log.warning("Viikkarin tulosten Instagram-julkaisu epäonnistui: %s", exc)
+        return done
 
     # -------------------------------------------------------------- #
     # Lähetys
@@ -333,7 +340,8 @@ class Social(commands.Cog):
         if not stories:
             await interaction.followup.send(error, ephemeral=True)
             return
-        await self._deliver(interaction, stories, target, feed=fmt_ == "viikkari")
+        channel = "social" if fmt_ == "keli" else "results"     # kelitervehdys kelikanavalle, muut tuloskanavalle
+        await self._deliver(interaction, stories, target, feed=fmt_ == "viikkari", channel=channel)
 
     @julkaisu.command(name="instagramtesti", description="Tarkista Instagram-yhteys ja julkaisuoikeus (ei julkaise mitään)")
     async def julkaisu_instagramtesti(self, interaction: discord.Interaction) -> None:
@@ -376,7 +384,8 @@ class Social(commands.Cog):
             return stories, "" if stories else "Seuran jäsenillä ei ole ilmoittautumisia seuraavalle 7 päivälle."
         return [], f"Tuntematon formaatti: {fmt_}"
 
-    async def _deliver(self, interaction: discord.Interaction, stories: list[Story], target: str, feed: bool = False) -> None:
+    async def _deliver(self, interaction: discord.Interaction, stories: list[Story], target: str, feed: bool = False,
+                       channel: str = "results") -> None:
         """Esikatselu vain komennon antajalle, tai julkaisu Discordin tuloskanavalle ja/tai Instagramiin.
 
         `feed` = Instagramiin myös tavallisena julkaisuna (Reel), kuten kotiradan viikkarin tulokset.
@@ -388,10 +397,11 @@ class Social(commands.Cog):
             return
         notes = []
         if target in ("discord", "molemmat"):
-            sent = [await self.bot.send_to("results", content=discord_text(s.caption),
+            sent = [await self.bot.send_to(channel, content=discord_text(s.caption),
                                            files=[discord.File(io.BytesIO(s.data), filename=s.filename)]) for s in stories]
-            notes.append("✅ Julkaistu Discordin tuloskanavalle." if all(sent) else
-                         "⚠️ Discord-julkaisu ei onnistunut: aseta tuloskanava (/asetukset kanava → Tulokset ja seuramenestys).")
+            label = CHANNEL_KEYS[channel].split(" (")[0]
+            notes.append(f"✅ Julkaistu Discordiin ({label})." if all(sent) else
+                         f"⚠️ Discord-julkaisu ei onnistunut: aseta kanava (/asetukset kanava → {label}).")
         if target in ("instagram", "molemmat"):
             if not self.instagram.configured:
                 notes.append("Instagram-tunnuksia ei ole asetettu, joten Instagramiin ei julkaistu (docs/INSTAGRAM.md).")
@@ -511,7 +521,7 @@ class Social(commands.Cog):
             except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
                 log.warning("Viikon tulosten Instagram-julkaisu epäonnistui: %s", exc)
         content, file = self._message(story)
-        if await self.bot.send_to("social", content=content, files=[file]):
+        if await self.bot.send_to("results", content=content, files=[file]):
             done = True
         if done:
             await self.db.set_setting(LAST_CLUB_WEEK_KEY, now.date().isoformat())

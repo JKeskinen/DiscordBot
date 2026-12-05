@@ -40,12 +40,13 @@ EXTENSIONS = [
 
 # Asetusavaimet, joilla ilmoituskanavat tallennetaan tietokantaan (/asetukset kanava).
 CHANNEL_KEYS = {
-    "pdga": "PDGA-kisat",
-    "weekly": "Viikko- ja parikisat",
-    "results": "Tulokset ja seuramenestys",
+    "pdga": "PDGA-kisat (teksti)",
+    "weekly": "Viikko- ja parikisat (teksti, myös viikkareiden tulokset)",
+    "results": "Tulokset ja kisat (videot: jäsenten tulokset, Onnea kisaan, viikkarit)",
+    "social": "Keli ja rata (kelitervehdysvideo)",
+    "home": "Kotiradan kilpailut (uudet viikkarit ja ilmoittautumiset)",
     "spots": "Paikat vähissä",
     "discs": "Uudet kiekot",
-    "social": "Somejulkaisut (Instagram-tarinat)",
     "admin": "Ylläpidon ilmoitukset (CLUB-roolit)",
 }
 

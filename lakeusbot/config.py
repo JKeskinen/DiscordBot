@@ -90,10 +90,11 @@ class Channels:
 
     pdga: int | None = None        # uudet PDGA-kisat
     weekly: int | None = None      # uudet viikko- ja parikisat
-    results: int | None = None     # viikkareiden tulokset ja seuramenestykset
+    results: int | None = None     # tulokset ja kisat: tarinavideot (jäsenten tulokset, Onnea kisaan, viikkarit) ja onnittelut
     spots: int | None = None       # "paikat vähissä" -hälytykset
     discs: int | None = None       # uudet PDGA-hyväksytyt kiekot
-    social: int | None = None      # Instagram-tarinat (kelitervehdykset ym.) tarkistettaviksi
+    social: int | None = None      # keli ja rata: aamun kelitervehdysvideo (esim. #keli-ja-rata)
+    home: int | None = None        # kotiradan kilpailut: uudet viikkarit ja ilmoittautumiset (esim. #ahonkylän-kilpailut)
 
 
 @dataclass(frozen=True)
@@ -129,7 +130,7 @@ class Config:
     metrix_password: str = field(default="", repr=False)
     pdga_api_user: str = field(default="", repr=False)
     pdga_api_password: str = field(default="", repr=False)
-    # Somejulkaisut (Instagram-tarinat)
+    # Tarinat ja kelitervehdys (Instagram ja Discord)
     club_color: str = "#ffcd00"          # seuran pääväri kuviin
     club_logo: str = ""                  # polku seuran logoon (PNG), tyhjä = ei logoa
     club_photos: str = ""                # taustakuvat radalta: kansio tai pilkuilla eroteltu lista (kesä)
@@ -172,6 +173,7 @@ class Config:
                 spots=_int("CHANNEL_SPOTS"),
                 discs=_int("CHANNEL_DISCS"),
                 social=_int("CHANNEL_SOCIAL"),
+                home=_int("CHANNEL_HOME"),
             ),
             db_path=Path(os.environ.get("DB_PATH", "data/lakeusbot.sqlite3")),
             home_region=os.environ.get("HOME_REGION", "Etelä-Pohjanmaa").strip(),

@@ -120,8 +120,13 @@ class Jobs(commands.Cog):
         ]
         if pdga and await self.bot.send_to("pdga", embeds=fmt.new_competitions_embeds(pdga)):
             await self.db.mark([r.id for r in pdga], "announced")
+        # Kotiradan viikkarit myös kotiradan kanavalle (esim. #ahonkylän-kilpailut).
+        home = [r for r in weekly if self._is_home(r)]
+        home_sent = bool(home) and await self.bot.send_to("home", embeds=fmt.new_competitions_embeds(home))
         if weekly and await self.bot.send_to("weekly", embeds=fmt.new_competitions_embeds(weekly)):
             await self.db.mark([r.id for r in weekly], "announced")
+        elif home_sent:
+            await self.db.mark([r.id for r in home], "announced")
         # Muut (menneet, muiden maakuntien viikkarit) merkitään hiljaa käsitellyiksi.
         posted = {r.id for r in pdga + weekly}
         rest = [r.id for r in rows if r.id not in posted]
@@ -170,7 +175,10 @@ class Jobs(commands.Cog):
                     continue
                 embed = fmt.competition_embed(row)
                 embed.description = text.format(when=fmt_date(row.reg_opens_at))
-                if await self.bot.send_to(self._channel_for(row), embeds=[embed]):
+                sent = await self.bot.send_to(self._channel_for(row), embeds=[embed])
+                if self._is_home(row):      # kotiradan viikkari myös kotiradan kanavalle
+                    sent = await self.bot.send_to("home", embeds=[embed]) or sent
+                if sent:
                     await self.db.mark([row.id], column)
 
     async def announce_low_spots(self) -> None:
@@ -190,6 +198,11 @@ class Jobs(commands.Cog):
         """Ilmoitetaanko tästä kisasta: PDGA-kisat aina, muut vain omasta maakunnasta."""
         return row.kind is Kind.PDGA or row.region == self.bot.config.home_region
 
+    def _is_home(self, row: "CompRow") -> bool:
+        """Kotiradan viikko- tai parikisa (HOME_COURSE)."""
+        social = self.bot.get_cog("Social")
+        return social is not None and social.is_home_weekly(row)
+
     @staticmethod
     def _channel_for(row: "CompRow") -> str:
         return "pdga" if row.kind is Kind.PDGA else "weekly"
@@ -204,7 +217,7 @@ class Jobs(commands.Cog):
             log.exception("Kisasivujen päivitys epäonnistui")
 
     # ------------------------------------------------------------------ #
-    # 3. Tulokset ja seuramenestys
+    # 3. Tulokset (teksti viikkokanavalle, videot ja onnittelut tuloskanavalle)
     # ------------------------------------------------------------------ #
     async def update_results(self) -> int:
         """Hakee pelattujen kisojen tulokset (lähimaakuntien viikkarit ja PDGA-kisat).
@@ -228,9 +241,9 @@ class Jobs(commands.Cog):
             await self.db.mark([row.id], "results_posted")
             podiums = await self._record_club_results(row, results, members)
             if row.region == self.bot.config.home_region and row.kind is not Kind.PDGA:
-                await self.bot.send_to("results", embeds=[fmt.results_embed(row, results, members)])
+                await self.bot.send_to("weekly", embeds=[fmt.results_embed(row, results, members)])
             social = self.bot.get_cog("Social")
-            if social is not None:   # kotiradan viikkari myös Instagramiin
+            if social is not None:   # kotiradan viikkarin tulosvideo Discordiin ja Instagramiin
                 await social.publish_weekly_results(row, results)
             if podiums:
                 await self.congratulate(podiums)

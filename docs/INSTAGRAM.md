@@ -129,7 +129,7 @@ Ilman `kohde`-valintaa komento tekee pelkän esikatselun. `kohde:Discordin tulos
   löytyvät: tarinana ja tavallisena julkaisuna (lyhyt Reel-video, koska kuvan julkaisu syötteeseen
   vaatisi julkisen verkko-osoitteen). Käsin: `/julkaisu tarina formaatti:Viikkari kohde:Instagram`.
 - **Muut tarinat** julkaistaan käsin `/julkaisu tarina` -komennolla.
-- Jos Discordiin on asetettu somekanava (`/asetukset kanava social`), sinne lähetetään
+- Jos Discordiin on asetettu kelikanava (`/asetukset kanava` → Keli ja rata), sinne lähetetään
   lisäksi kopio. Ilman kanavaa Discordiin ei lähetetä mitään.
 - Instagram sallii 100 rajapinnalla julkaistua julkaisua vuorokaudessa. Botti tekee
   muutaman.

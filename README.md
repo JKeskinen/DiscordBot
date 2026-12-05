@@ -88,7 +88,7 @@ tausta, logo ja koristeet, ja jätä tekstille tilaa 520 px kohdalta alaspäin. 
 Kelivideossa taustakuva (tai `CLUB_VIDEO`-videopätkä radalta) näkyy ensin kirkkaana, sitten se
 tummuu, logo ja tekstit tulevat esiin, ja päällä on päivän ennusteen mukainen haalea sääefekti
 (aurinko, pilviharso, sade, lumi tai sumu). Ennuste haetaan kotiradan koordinaateille. Aseta myös somekanava
-komennolla `/asetukset kanava` → *Somejulkaisut*.
+komennolla `/asetukset kanava` → *Keli ja rata*.
 
 ## Automaattiset ilmoitukset
 
@@ -96,17 +96,20 @@ komennolla `/asetukset kanava` → *Somejulkaisut*.
 |---|---|---|
 | Uudet PDGA-kisat koko Suomesta | PDGA-kisat | kisalistan päivityksessä (3 h välein) |
 | Uudet viikko- ja parikisat omasta maakunnasta | Viikko- ja parikisat | samoin |
-| Ilmoittautuminen alkaa huomenna / alkoi | PDGA-kisat tai Viikko- ja parikisat | kisasivujen päivityksessä (30 min välein) |
+| Uudet kotiradan viikkarit | Kotiradan kilpailut | samoin |
+| Ilmoittautuminen alkaa huomenna / alkoi | PDGA-kisat tai Viikko- ja parikisat (kotiradan viikkarit myös Kotiradan kilpailut) | kisasivujen päivityksessä (30 min välein) |
 | Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | samoin |
-| Viikkarin palkintosijat ja seuran pelaajien podiumit | Tulokset ja seuramenestys | tunnin välein pelattujen kisojen jälkeen |
+| Oman maakunnan viikkarien palkintosijat (teksti) | Viikko- ja parikisat | tunnin välein pelattujen kisojen jälkeen |
+| Kotiradan viikkarin tulosvideo (myös Instagramiin, kun `INSTAGRAM_AUTO_PUBLISH=true`) | Tulokset ja kisat | samoin |
+| Viikon tulokset seuran jäseniltä (video) | Tulokset ja kisat | sunnuntaina klo 20 (`CLUB_WEEK_HOUR`) |
 | Uudet PDGA-hyväksytyt kiekot | Uudet kiekot | kerran vuorokaudessa |
 | Aamukooste: PDGA-kisat 30 pv eteenpäin | PDGA-kisat | joka aamu klo 7 (`DAILY_DIGEST_HOUR`) |
 | Aamukooste: oman maakunnan viikkarit viikon loppuun | Viikko- ja parikisat | samoin |
-| Onnittelut seuran pelaajien palkintosijoista | Tulokset ja seuramenestys | tulosten haun jälkeen |
+| Onnittelut seuran pelaajien palkintosijoista | Tulokset ja kisat | tulosten haun jälkeen |
 | Uuden jäsenen tervehdys yksityisviestinä (Metrix-linkitys ja /ohje) | yksityisviesti | kun käyttäjä liittyy, jos `WELCOME_NEW_MEMBERS=true` (vaatii Server Members Intentin) |
-| Kelitervehdys (video ja saateteksti) | Somejulkaisut | aamulla klo 8 hyvän kelin päivinä (`GREETING_HOUR`) |
-| "Onnea kisaan!": tänään alkavat kisat, joihin seuran jäseniä on ilmoittautunut, ja sää (Instagramiin, kun `COMP_INSTAGRAM=true`) | Tulokset ja seuramenestys | kisapäivän aamuna klo 9 (`COMP_MORNING_HOUR`) |
-| Päivän tulokset (PDGA ja viikkarit): kierros ja tsempit huomiseen, tai lopputulos ja sijoitus (Instagramiin, kun `COMP_INSTAGRAM=true`) | Tulokset ja seuramenestys | illalla klo 21–23, kun kierros on pelattu (`COMP_EVENING_HOUR`) |
+| Kelitervehdys (video ja saateteksti) | Keli ja rata | aamulla klo 8 hyvän kelin päivinä (`GREETING_HOUR`) |
+| "Onnea kisaan!": tänään alkavat kisat, joihin seuran jäseniä on ilmoittautunut, ja sää (Instagramiin, kun `COMP_INSTAGRAM=true`) | Tulokset ja kisat | kisapäivän aamuna klo 9 (`COMP_MORNING_HOUR`) |
+| Päivän tulokset (PDGA ja viikkarit): kierros ja tsempit huomiseen, tai lopputulos ja sijoitus (Instagramiin, kun `COMP_INSTAGRAM=true`) | Tulokset ja kisat | illalla klo 21–23, kun kierros on pelattu (`COMP_EVENING_HOUR`) |
 
 Ensimmäisellä käynnistyksellä botti tallentaa kaikki löydetyt kisat ja kiekot
 hiljaa, ettei kanavalle tule satoja ilmoituksia kerralla.
