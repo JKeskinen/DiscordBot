@@ -9,6 +9,7 @@ kertoo Discordissa:
 - pelaajien PDGA- ja Metrix-tiedot
 - PDGA:n hyväksymien kiekkojen tiedot ja uudet kiekot
 - seuran sisäisen pistekisan ja onnittelut palkintosijoista (vain Discordissa)
+  Pisteet kirjataan kisalistojen tuloshausta ja kerran yössä (klo 3 jälkeen) seuran aktiivisuussyötteestä (myös kisat, jotka pelattiin botin ollessa kiinni, 60 päivää taaksepäin).
 - Instagram-tarinat tulevista kisoista, tapahtumista ja kelistä
 
 > **PDGA:han haetaan vain kerran päivässä** (PDGA:n vaatimus). Kiekkolista, kiekkojen kuvat ja
