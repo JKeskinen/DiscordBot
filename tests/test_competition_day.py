@@ -235,3 +235,24 @@ def test_background_video_is_saved_and_reused(tmp_path, monkeypatch):
     again = list(stories.background_frames(brand, photo, "puolipilvi", 1, 4))
     assert len(again) == 4 and again[0].size == (1080, 1920)
     assert abs(again[0].getpixel((540, 960))[2] - first[0].getpixel((540, 960))[2]) < 12
+
+
+def test_story_photos_per_kind(tmp_path, monkeypatch):
+    """STORY_PHOTOS: aktiivisuustarinalle oma kuva, tulostarinoille oma."""
+    from PIL import Image
+
+    from lakeusbot import stories
+
+    for n, c in (("talvi.jpg", (10, 10, 10)), ("taivas.jpg", (0, 0, 250)), ("kori.jpg", (250, 0, 0))):
+        Image.new("RGB", (300, 500), c).save(tmp_path / n)
+    brand = Brand.from_config("Lakeus", "#ffcd00", "", str(tmp_path / "talvi.jpg"),
+                              story_photos=f"aktiivisuus={tmp_path / 'taivas.jpg'},tulokset={tmp_path / 'kori.jpg'},"
+                                           f"kisat={tmp_path / 'puuttuu.jpg'}")
+    assert dict(brand.story_photos) == {"aktiivisuus": str(tmp_path / "taivas.jpg"), "tulokset": str(tmp_path / "kori.jpg")}
+    used = []
+    monkeypatch.setattr(stories, "_photo_greeting_frames", lambda b, g, photo, *a, **k: used.append(photo) or iter(()))
+    monkeypatch.setattr(stories, "encode_video", lambda frames, **k: (b"", "mp4"))
+    comps = competitions_on(parse_activity(PAGE, TZ), FRI)
+    stories.competition_upcoming_story(brand, comps, FRI)
+    stories.competition_morning_story(brand, comps, FRI)
+    assert used == [str(tmp_path / "taivas.jpg"), str(tmp_path / "talvi.jpg")]   # kisat: puuttuva kuva -> kauden kuva
