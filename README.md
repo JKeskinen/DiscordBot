@@ -67,8 +67,10 @@ ja kolmas sija +2. PDGA-kisoissa pisteet tuplataan. Säännöt ovat tiedostossa 
 saatetekstin kanssa. Botti voi julkaista tarinat suoraan seuran Instagramiin Metan virallisella rajapinnalla: ohje [docs/INSTAGRAM.md](docs/INSTAGRAM.md).
 
 - **kisat** – tulevat kisat kotiradalla (`HOME_COURSE`)
-- **keli** – animoitu video: "Nyt on oikein hyvä keli tulla heittämään!", tai jos rata on kiinni,
-  "… on tänään kiinni, mutta sää on komia!" ja lähiradat. Sää tulee Ilmatieteen laitokselta,
+- **keli** – animoitu video kelin mukaan: "Täydellinen frisbeegolfkeli!", "Loistava keli kiekoille!",
+  "Hyvä keli heittää!", "Loistava keli silti!" (sontsa mukaan) tai "Lumista heittelyä!", sekä
+  auringonlasku ja viimeinen aloitusaika. Jos rata on kiinni: "… on tänään kiinni, mutta keli on
+  loistava kiekoille!" ja lähiradat. Rajat `.env`-tiedostossa (`WEATHER_*`). Sää tulee Ilmatieteen laitokselta,
   radan tila ja lähiradat frisbeegolfradat.fi:stä.
 - **tapahtuma** – seuran oma tapahtuma (talkoot, kisailta): otsikko, aika, paikka ja kuvaus
 

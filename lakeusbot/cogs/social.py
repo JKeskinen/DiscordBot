@@ -19,11 +19,11 @@ Oletuksena komento näyttää esikatselun vain komennon antajalle. Instagramiin
 tarina julkaistaan Metan rajapinnalla (services/instagram.py,
 ohje docs/INSTAGRAM.md). Salasanaa ei käytetä.
 
-Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR, jos sää on komia:
-se julkaistaan Instagramiin (INSTAGRAM_AUTO_PUBLISH) ja/tai Discordin somekanavalle
-(`/asetukset kanava` → Somejulkaisut), jos sellainen on asetettu. Rata auki: "Nyt on oikein
-hyvä keli tulla heittämään!". Rata kiinni: "<rata> on tänään kiinni, mutta sää on
-komia!" ja lähiradat.
+Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR, ellei ole liian kylmä,
+ukkosta tai kova tuuli (WEATHER_*-rajat): se julkaistaan Instagramiin (INSTAGRAM_AUTO_PUBLISH)
+ja/tai Discordin somekanavalle (`/asetukset kanava` → Somejulkaisut), jos sellainen on asetettu.
+Teksti valitaan kelin tason mukaan (stories.py: OPEN_TEXTS ja CLOSED_SUBS), ja mukana on
+auringonlasku ja viimeinen aloitusaika (services/sun.py).
 
 Kotiradan viikkarin tulokset julkaistaan automaattisesti heti, kun ne löytyvät (jobs.py):
 tarinana ja tavallisena julkaisuna (Reel-video), jos INSTAGRAM_AUTO_PUBLISH=true.
@@ -55,6 +55,7 @@ from ..services.instagram import InstagramClient, InstagramError
 from ..services.metrix_activity import ACTIVITY_URL, build_week, parse_activity, played_between, week_start, winners
 from ..services.metrix_results import fetch_results
 from ..models import Kind
+from ..services.sun import daylight_note
 from ..services.weather import Forecast, fetch_forecast
 from ..stories import (
     Brand,
@@ -196,10 +197,12 @@ class Social(commands.Cog):
         sources = [("fmi", "sää: Ilmatieteen laitos")] if forecast else []
         if status.source in ("tiedote", "talvi") or (nearby and not cfg.nearby_courses):
             sources.append(("fgr", ATTRIBUTION))
+        now = self.bot.now()
+        lat, lng = (course.lat, course.lng) if course is not None and course.lat and course.lng else cfg.home_latlon
         g = greeting_texts(
-            cfg.home_course, status.is_open, forecast, cfg.nice_weather_min_temp, nearby, next_comp,
+            cfg.home_course, status.is_open, forecast, cfg.weather_limits, nearby, next_comp,
             reason="" if status.reason in ("", "suljettu") else status.reason, footer=" · ".join(t for _, t in sources),
-            now=self.bot.now(),
+            now=now, daylight=daylight_note(now.date(), lat, lng, cfg.timezone) if lat and lng else "",
         )
         g = dataclasses.replace(g, sources=tuple(sources))
         story = await asyncio.to_thread(greeting_video, self.brand, g)
@@ -456,7 +459,7 @@ class Social(commands.Cog):
             return False
         story, nice = await self.build_greeting()
         if not nice:
-            log.info("Kelitervehdys ohitettu: keli ei ole komia")
+            log.info("Kelitervehdys ohitettu: liian kylmä, ukkosta tai kova tuuli")
             return False
         done = False
         cfg = self.bot.config

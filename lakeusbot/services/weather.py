@@ -45,6 +45,21 @@ DRY_SYMBOLS = {1, 2, 3, 91, 92}
 SHORT = {0: "", 1: "selkeää", 2: "kuuroja", 3: "sadetta", 4: "lumikuuroja", 5: "lumisadetta",
          6: "ukkosta", 7: "räntää", 8: "räntää", 9: "sumua"}
 FORECAST_HOURS = (9, 12, 15, 18)
+
+
+@dataclass(frozen=True)
+class WeatherLimits:
+    """Kelitervehdyksen rajat (.env: WEATHER_*). Muuta näitä, jos haluat tervehdyksen eri säällä."""
+
+    min_temp: float = -15.0          # kylmempänä ei tervehdystä
+    max_wind: float = 10.0           # näin kova tuuli tai kovempi: ei tervehdystä
+    calm_wind: float = 5.0           # tätä heikompi tuuli on "tyyntä" (loistava keli)
+    perfect_wind: float = 4.0        # täydellinen keli: tuuli alle tämän ...
+    perfect_temp: float = 20.0       # ... vähintään tämä lämpötila ja aurinkoista
+
+
+# Kelin tasot parhaasta alkaen. None = ei tervehdystä (liian kylmä, ukkosta tai kova tuuli).
+LEVELS = ("taydellinen", "loistava", "hyva", "sade", "lumi")
 NEXT_SLOTS, NEXT_STEP, FIRST_HOUR = 5, 2, 9     # tuntiennuste videossa: 5 aikaa 2 h välein, aikaisintaan klo 9
 
 
@@ -102,6 +117,31 @@ class Forecast:
         if self.symbol is not None:
             return self.symbol in DRY_SYMBOLS
         return self.precipitation < 0.3
+
+    def level(self, limits: WeatherLimits | None = None) -> str | None:
+        """Kelin taso kelitervehdykseen (LEVELS) tai None, jos tervehdystä ei tehdä.
+
+            taydellinen  aurinkoista, vähintään +20 °C ja lähes tyyntä
+            loistava     poutaa ja tyyntä (mikä tahansa lämpötila rajasta ylöspäin)
+            hyva         poutaa, mutta tuulee
+            sade         kuuroja tai sadetta (myös räntää)
+            lumi         lunta tai lumikuuroja
+        """
+        lim = limits or WeatherLimits()
+        symbol = self.symbol or 0
+        wind = self.wind if self.wind is not None else 0.0
+        if self.temperature is not None and self.temperature < lim.min_temp:
+            return None
+        if wind >= lim.max_wind or 61 <= symbol <= 64:
+            return None
+        if 41 <= symbol <= 53:
+            return "lumi"
+        if not self.is_dry:
+            return "sade"
+        if (symbol == 1 and wind < lim.perfect_wind and self.temperature is not None
+                and self.temperature >= lim.perfect_temp):
+            return "taydellinen"
+        return "loistava" if wind < lim.calm_wind else "hyva"
 
     def is_nice(self, min_temp: float) -> bool:
         """"Komia sää": poutaa, lämpötila vähintään min_temp ja tuuli alle 10 m/s."""
