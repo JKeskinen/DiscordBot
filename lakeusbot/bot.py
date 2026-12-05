@@ -33,6 +33,7 @@ EXTENSIONS = [
     "lakeusbot.cogs.social",
     "lakeusbot.cogs.admin",
     "lakeusbot.cogs.club",
+    "lakeusbot.cogs.welcome",
     "lakeusbot.cogs.competition_day",
     "lakeusbot.jobs",
 ]
@@ -51,9 +52,12 @@ CHANNEL_KEYS = {
 
 class LakeusBot(commands.Bot):
     def __init__(self, config: Config):
+        intents = discord.Intents.default()         # ei tarvita Message Content -oikeutta
+        # Uusien jäsenten tervehdys tarvitsee Server Members Intentin (Developer Portal → Bot).
+        intents.members = config.welcome_new_members
         super().__init__(
             command_prefix=commands.when_mentioned,  # vain slash-komennot, ei !-etuliitettä
-            intents=discord.Intents.default(),      # ei tarvita Message Content -oikeutta
+            intents=intents,
             activity=discord.Activity(type=discord.ActivityType.watching, name="frisbeegolfkisoja"),
         )
         self.config = config
