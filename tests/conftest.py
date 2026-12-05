@@ -33,3 +33,9 @@ async def db():
 @pytest.fixture
 def now() -> datetime:
     return datetime(2026, 12, 4, 12, 0, tzinfo=TZ)
+
+
+@pytest.fixture(autouse=True)
+def video_cache(tmp_path, monkeypatch):
+    """Taustavideot testikansioon, ei botin data-kansioon."""
+    monkeypatch.setenv("VIDEO_CACHE_DIR", str(tmp_path / "taustat"))

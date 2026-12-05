@@ -24,7 +24,10 @@ Jos ffmpeg puuttuu, video tallennetaan animoituna GIF-kuvana.
 """
 from __future__ import annotations
 
+import hashlib
 import io
+import logging
+import os
 import re
 import shutil
 import subprocess
@@ -58,6 +61,8 @@ if TYPE_CHECKING:
 
 RGB = tuple[int, int, int]
 
+log = logging.getLogger(__name__)
+
 WIDTH, HEIGHT = 1080, 1920
 MARGIN = 90
 SAFE_TOP, SAFE_BOTTOM = 230, HEIGHT - 260
@@ -67,8 +72,9 @@ TEXT: RGB = (250, 250, 246)
 MUTED: RGB = (255, 255, 255)           # toissijainen teksti; harmaa ei erottunut kuvan päällä
 CARD: RGB = (44, 44, 50)
 MAX_UPCOMING = 4
-VIDEO_SECONDS, VIDEO_FPS = 9, 60     # 60 kuvaa/s: sulava liike (Instagram tasaa tarinan 30:een)
-VIDEO_CRF = 27                         # 9 s 60 fps -video jää alle Discordin 10 Mt:n rajan
+VIDEO_SECONDS, VIDEO_FPS = 9, 30     # 30 kuvaa/s: Instagram näyttää tarinat 30 kuvan sekuntinopeudella
+VIDEO_CRF = 26                         # 9 s 30 fps -video jää alle Discordin 10 Mt:n rajan
+ENCODE_PRESET = "medium"               # x264-nopeus: "slow" pakkaa hieman paremmin mutta on selvästi hitaampi
 INTRO_SECONDS = 1.6             # taustakuva/-video näkyy ensin kirkkaana, sitten tummuu tekstien alle
 DARKEN_SECONDS = 1.0
 TEMPLATE_TEXT_TOP = 520         # omassa pohjakuvassa tekstit alkavat tästä (logolle jää tilaa ylös)
@@ -266,6 +272,12 @@ def _template(path: str) -> Image.Image:
 WINTER_MONTHS = {11, 12, 1, 2, 3}           # talvikuvat näinä kuukausina (sama kuin ratojen talvikausi)
 
 
+def _season_photos(brand: Brand, today: date | None = None) -> tuple[str, ...]:
+    """Vuodenajan kuvat: talvella talvikuvat, muuten kesäkuvat (tai toiset, jos niitä ei ole)."""
+    winter = (today or date.today()).month in WINTER_MONTHS
+    return (brand.photos_winter or brand.photos) if winter else (brand.photos or brand.photos_winter)
+
+
 def _pick_photo(brand: Brand, today: date | None = None) -> str | None:
     """Päivän kuva vuodenajan mukaan: talvella talvikuvat, muuten kesäkuvat.
 
@@ -273,8 +285,7 @@ def _pick_photo(brand: Brand, today: date | None = None) -> str | None:
     seuraavana päivänä seuraava (jos kuvia on useita).
     """
     today = today or date.today()
-    winter = today.month in WINTER_MONTHS
-    photos = (brand.photos_winter or brand.photos) if winter else (brand.photos or brand.photos_winter)
+    photos = _season_photos(brand, today)
     if not photos:
         return None
     return photos[today.toordinal() % len(photos)]
@@ -1035,21 +1046,10 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
     `rows` = (tekstikerros, kaistat) tulostarinoille (_rows_layer): tervehdyksen tekstien ja ennusteen
     tilalle tulevat tarinan rivit, jotka liukuvat esiin yksi kerrallaan. Kuva ja animaatio ovat samat.
     """
-    from PIL import ImageChops, ImageEnhance
-
-    from .weather_fx import Particles, SkyClouds, grade, icon, paste_f, sun_light
+    from .weather_fx import icon, paste_f
 
     sky = g.sky or "puolipilvi"
     accent = brand.accent
-    base = _photo(photo)
-    sun_rel = brand.sun_for(photo)
-    sun = _photo_point(photo, sun_rel) if sun_rel else None
-    graded = grade(base, sky, sun)
-    sky_area = _photo_sky(photo)
-    clouds = SkyClouds(sky)
-    particles = Particles(sky) if sky in ("lumi", "sade") else None
-    sunny = sky in ("aurinko", "puolipilvi") and sun is not None
-    focus = sun if sun is not None else (WIDTH / 2, HEIGHT * 0.55)   # zoomataan kohti aurinkoa (puiden väli)
 
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     width = WIDTH - 2 * MARGIN
@@ -1107,6 +1107,135 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
     foot = foot.crop((0, foot_box[1] - 3, WIDTH, foot_box[3] + 3)) if foot_box else None
     foot_y = foot_box[1] - 3 if foot_box else 0
 
+    for n, bg in enumerate(background_frames(brand, photo, sky, seconds, fps)):
+        t = n / fps
+        frame = bg.convert("RGBA")
+        k = _ease((t - PHOTO_LOGO_AT) / 1.0)
+        if k > 0:
+            paste_f(frame, _fade(logo_layer, k), (WIDTH - logo_layer.width) / 2, PHOTO_LOGO_Y - 3 + 20 * (1 - k))
+            if foot is not None:
+                frame.alpha_composite(_fade(foot, k), (0, foot_y))
+        k = _ease((t - PHOTO_ICON_AT) / 0.9)
+        if k > 0 and g.sky:
+            dy = 30 * (1 - k)
+            paste_f(frame, _fade(icon(sky, t, accent, BIG_ICON), k), icon_x, icon_y + dy)
+            paste_f(frame, _fade(temp_layer, k), 0, icon_y - 3 + dy)
+        for im, yy, start in layers:
+            k = _ease((t - start) / 0.9)
+            if k > 0:
+                paste_f(frame, _fade(im, k), 0, yy - 3 + 36 * (1 - k))
+        if panel is not None:
+            k = _ease((t - PHOTO_FORECAST_AT) / 0.9)
+            if k > 0:
+                paste_f(frame, _fade(panel, k), 0, fc_y - 3 + 30 * (1 - k))
+            for i, (cell, ix, csky) in enumerate(cells):
+                k = _ease((t - PHOTO_CELL_AT - PHOTO_CELL_GAP * i) / 0.8)
+                if k > 0:
+                    dy = 24 * (1 - k)
+                    paste_f(frame, _fade(cell, k), 0, fc_y - 3 + dy)
+                    paste_f(frame, _fade(icon(csky, t + i * 0.4, accent, SMALL_ICON), k), ix, fc_y + 88 + dy)
+        yield frame.convert("RGB")
+
+
+
+# ------------------------------------------------------------------ #
+# Valmis taustavideo: kuva, sääefekti, zoomaus, sumennus ja tummennus
+# ------------------------------------------------------------------ #
+# Tausta on sama kaikissa videoissa, joissa on sama kuva ja sää, ja sen laskeminen vie lähes
+# koko videon teon ajan. Se tallennetaan kerran MP4-tiedostoksi (VIDEO_CACHE_DIR) ja
+# seuraavissa videoissa vain luetaan, ja päälle piirretään logo, kuvake ja tekstit.
+# Muuta BACKGROUND_VERSION, jos taustan ulkoasu muuttuu: vanhat tiedostot jäävät käyttämättä.
+BACKGROUND_VERSION = 1
+BACKGROUND_CRF = 14                      # tallennettu tausta lähes häviöttömänä (pakataan vielä kerran)
+
+
+def _background_dir() -> Path:
+    return Path(os.environ.get("VIDEO_CACHE_DIR") or "data/cache/taustat")
+
+
+def background_path(brand: Brand, photo: str, sky: str, seconds: float, fps: int) -> Path:
+    """Taustavideon tiedosto: nimi muuttuu, jos kuva, sää, auringon paikka tai kesto muuttuu."""
+    try:
+        mtime = Path(photo).stat().st_mtime_ns
+    except OSError:
+        mtime = 0
+    key = f"{BACKGROUND_VERSION}|{Path(photo).resolve()}|{mtime}|{sky}|{brand.sun_for(photo)}|{seconds}|{fps}"
+    return _background_dir() / f"{Path(photo).stem}-{sky}-{hashlib.sha1(key.encode()).hexdigest()[:12]}.mp4"
+
+
+def background_frames(brand: Brand, photo: str, sky: str, seconds: float, fps: int):
+    """Taustan ruudut (RGB): tallennetusta videosta, tai lasketaan ja tallennetaan samalla."""
+    total = max(int(seconds * fps), 1)
+    path = background_path(brand, photo, sky, seconds, fps)
+    if path.is_file() and _ffmpeg():
+        frames = list(_take(_video_frames(str(path), total, fps), 1))   # tarkistetaan, että tiedosto aukeaa
+        if frames:
+            yield frames[0]
+            yield from _take(_video_frames(str(path), total, fps), total, skip=1)
+            return
+        log.warning("Taustavideo %s ei aukea, lasketaan uudelleen", path)
+    yield from _save_background(_render_background(brand, photo, sky, seconds, fps), path, fps)
+
+
+def _take(frames, count: int, skip: int = 0):
+    for i, f in enumerate(frames):
+        if i >= count:
+            break
+        if i >= skip:
+            yield f
+
+
+def _save_background(frames, path: Path, fps: int):
+    """Antaa ruudut eteenpäin ja kirjoittaa ne samalla taustavideoksi (valmis tiedosto vasta lopussa)."""
+    exe = _ffmpeg()
+    proc = None
+    tmp = path.with_suffix(".tmp.mp4")
+    if exe:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            proc = subprocess.Popen([
+                exe, "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}",
+                "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                "-crf", str(BACKGROUND_CRF), str(tmp)], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            log.warning("Taustavideota ei voi tallentaa: %s", exc)
+            proc = None
+    complete = False
+    try:
+        for f in frames:
+            if proc is not None and proc.stdin is not None:
+                try:
+                    proc.stdin.write(f.tobytes())
+                except OSError:
+                    proc = None
+            yield f
+        complete = True
+    finally:
+        if proc is not None and proc.stdin is not None:
+            proc.stdin.close()
+            proc.wait(timeout=600)
+            if complete and proc.returncode == 0:
+                os.replace(tmp, path)
+                log.info("Taustavideo tallennettu: %s", path)
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
+
+
+def _render_background(brand: Brand, photo: str, sky: str, seconds: float, fps: int):
+    """Laskee taustan ruudut: kuva kirkkaana, sääefekti, hidas zoomaus, sumennus ja tummennus."""
+    from PIL import ImageChops, ImageEnhance
+
+    from .weather_fx import Particles, SkyClouds, grade, sun_light
+
+    base = _photo(photo)
+    sun_rel = brand.sun_for(photo)
+    sun = _photo_point(photo, sun_rel) if sun_rel else None
+    graded = grade(base, sky, sun)
+    sky_area = _photo_sky(photo)
+    clouds = SkyClouds(sky)
+    particles = Particles(sky) if sky in ("lumi", "sade") else None
+    sunny = sky in ("aurinko", "puolipilvi") and sun is not None
+    focus = sun if sun is not None else (WIDTH / 2, HEIGHT * 0.55)   # zoomataan kohti aurinkoa (puiden väli)
     dark = Image.new("RGBA", (WIDTH, HEIGHT), (10, 12, 14, 0))
     shade = _photo_shade()
     total = max(int(seconds * fps), 1)
@@ -1139,31 +1268,22 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
         if k > 0:
             dark.putalpha(shade.point(lambda a, k=k: int(a * k)))
             frame.alpha_composite(dark)
-        k = _ease((t - PHOTO_LOGO_AT) / 1.0)
-        if k > 0:
-            paste_f(frame, _fade(logo_layer, k), (WIDTH - logo_layer.width) / 2, PHOTO_LOGO_Y - 3 + 20 * (1 - k))
-            if foot is not None:
-                frame.alpha_composite(_fade(foot, k), (0, foot_y))
-        k = _ease((t - PHOTO_ICON_AT) / 0.9)
-        if k > 0 and g.sky:
-            dy = 30 * (1 - k)
-            paste_f(frame, _fade(icon(sky, t, accent, BIG_ICON), k), icon_x, icon_y + dy)
-            paste_f(frame, _fade(temp_layer, k), 0, icon_y - 3 + dy)
-        for im, yy, start in layers:
-            k = _ease((t - start) / 0.9)
-            if k > 0:
-                paste_f(frame, _fade(im, k), 0, yy - 3 + 36 * (1 - k))
-        if panel is not None:
-            k = _ease((t - PHOTO_FORECAST_AT) / 0.9)
-            if k > 0:
-                paste_f(frame, _fade(panel, k), 0, fc_y - 3 + 30 * (1 - k))
-            for i, (cell, ix, csky) in enumerate(cells):
-                k = _ease((t - PHOTO_CELL_AT - PHOTO_CELL_GAP * i) / 0.8)
-                if k > 0:
-                    dy = 24 * (1 - k)
-                    paste_f(frame, _fade(cell, k), 0, fc_y - 3 + dy)
-                    paste_f(frame, _fade(icon(csky, t + i * 0.4, accent, SMALL_ICON), k), ix, fc_y + 88 + dy)
         yield frame.convert("RGB")
+
+
+def warm_backgrounds(brand: Brand, today: date | None = None, skies: tuple[str, ...] = ("puolipilvi",)) -> int:
+    """Laskee valmiiksi kauden kuvien taustavideot (yöllä), ettei ensimmäinen julkaisu odota.
+
+    Tulostarinat käyttävät säätä "puolipilvi". Palauttaa uusien taustojen määrän.
+    """
+    made = 0
+    for photo in _season_photos(brand, today):
+        for sky in skies:
+            if not background_path(brand, photo, sky, VIDEO_SECONDS, VIDEO_FPS).is_file():
+                for _ in background_frames(brand, photo, sky, VIDEO_SECONDS, VIDEO_FPS):
+                    pass
+                made += 1
+    return made
 
 
 def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps: int = VIDEO_FPS):
@@ -1244,7 +1364,7 @@ def encode_video(frames, fps: int = VIDEO_FPS, crf: int = 20) -> tuple[bytes, st
             out = Path(tmp) / "video.mp4"
             cmd = [
                 exe, "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}",
-                "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", "slow", "-pix_fmt", "yuv420p", "-crf", str(crf),
+                "-r", str(fps), "-i", "-", "-c:v", "libx264", "-preset", ENCODE_PRESET, "-pix_fmt", "yuv420p", "-crf", str(crf),
                 "-movflags", "+faststart", str(out),
             ]
             proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)

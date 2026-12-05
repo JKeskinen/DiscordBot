@@ -210,3 +210,28 @@ async def test_sync_points_records_feed_results(db, now):
         assert await cog.sync_points(acts, force=True) == 0
     [res] = await db.club_results_between(None, None)
     assert (res.name, res.place, res.competition_id) == ("Touko Sinisalmi", 1, "900")
+
+
+def test_background_video_is_saved_and_reused(tmp_path, monkeypatch):
+    """Taustavideo lasketaan kerran ja tallennetaan; seuraava video lukee sen valmiina."""
+    from PIL import Image
+
+    from lakeusbot import stories
+
+    if not stories._ffmpeg():
+        return
+    monkeypatch.setenv("VIDEO_CACHE_DIR", str(tmp_path / "cache"))
+    Image.new("RGB", (600, 1000), (40, 120, 200)).save(tmp_path / "talvi.jpg")
+    brand = Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", str(tmp_path))
+    photo = str(tmp_path / "talvi.jpg")
+    first = list(stories.background_frames(brand, photo, "puolipilvi", 1, 4))
+    path = stories.background_path(brand, photo, "puolipilvi", 1, 4)
+    assert len(first) == 4 and path.is_file()
+
+    def fail(*a, **k):
+        raise AssertionError("tausta laskettiin uudelleen")
+
+    monkeypatch.setattr(stories, "_render_background", fail)
+    again = list(stories.background_frames(brand, photo, "puolipilvi", 1, 4))
+    assert len(again) == 4 and again[0].size == (1080, 1920)
+    assert abs(again[0].getpixel((540, 960))[2] - first[0].getpixel((540, 960))[2]) < 12
