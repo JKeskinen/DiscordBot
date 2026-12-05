@@ -39,11 +39,18 @@ API_VERSION = "v25.0"
 GRAPH = f"https://graph.facebook.com/{API_VERSION}"
 RUPLOAD = f"https://rupload.facebook.com/ig-api-upload/{API_VERSION}"
 POLL_SECONDS = 5
+RETRY_SECONDS = 20            # Metan tilapäisen virheen (koodi 1 tai 2) jälkeen yritetään uudelleen
+RETRY_CODES = (1, 2)          # "An unknown error has occurred" ja "Service temporarily unavailable"
+CONTAINER_TRIES = 3
 POLL_TIMEOUT = 300            # Instagram käsittelee videon yleensä alle minuutissa
 
 
 class InstagramError(Exception):
     """Julkaisu epäonnistui. Viestissä on Metan virheilmoitus."""
+
+    def __init__(self, message: str, code: int | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass
@@ -70,7 +77,7 @@ class InstagramClient:
                 msg = err.get("error_user_msg") or err.get("message") or f"HTTP {resp.status}"
                 code = "/".join(str(err[k]) for k in ("code", "error_subcode") if err.get(k))
                 prefix = f"{step}: " if step else ""
-                raise InstagramError(f"{prefix}{msg}" + (f" (koodi {code})" if code else ""))
+                raise InstagramError(f"{prefix}{msg}" + (f" (koodi {code})" if code else ""), err.get("code"))
             return data
 
     async def account_name(self) -> str:
@@ -97,9 +104,7 @@ class InstagramClient:
         if not self.configured:
             raise InstagramError("Instagram-tunnuksia ei ole asetettu (INSTAGRAM_USER_ID, INSTAGRAM_ACCESS_TOKEN)")
         # 1. Säiliö
-        data = {**fields, "upload_type": "resumable", "access_token": self.token}
-        container = await self._json("POST", f"{GRAPH}/{self.user_id}/media", "säiliön luonti", data=data)
-        cid = container["id"]
+        cid = await self._create_container(fields)
         # 2. Videon tavut suoraan koneelta
         await self._json("POST", f"{RUPLOAD}/{cid}", "videon lähetys", data=video, headers={
             "Authorization": f"OAuth {self.token}", "offset": "0", "file_size": str(len(video)),
@@ -111,6 +116,23 @@ class InstagramClient:
         })
         log.info("Julkaistu Instagramiin (%s): %s", fields.get("media_type"), published.get("id"))
         return published.get("id", "")
+
+    async def _create_container(self, fields: dict[str, str]) -> str:
+        """Säiliön luonti. Metan tilapäinen virhe (koodi 1/2) yritetään uudelleen; viimeisellä
+        yrityksellä ilman tilien merkintää (user_tags), jos se on syynä."""
+        for attempt in range(1, CONTAINER_TRIES + 1):
+            data = {**fields, "upload_type": "resumable", "access_token": self.token}
+            if attempt == CONTAINER_TRIES and attempt > 1:
+                data.pop("user_tags", None)
+            try:
+                container = await self._json("POST", f"{GRAPH}/{self.user_id}/media", "säiliön luonti", data=data)
+                return container["id"]
+            except InstagramError as exc:
+                if exc.code not in RETRY_CODES or attempt == CONTAINER_TRIES:
+                    raise
+                log.warning("Instagram: %s, yritetään uudelleen %d s päästä", exc, RETRY_SECONDS)
+                await asyncio.sleep(RETRY_SECONDS)
+        raise InstagramError("säiliön luonti epäonnistui")
 
     async def _wait_finished(self, container_id: str) -> None:
         waited = 0
