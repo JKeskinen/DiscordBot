@@ -9,7 +9,7 @@ Kulku (esim. perjantaina alkava kaksipäiväinen PDGA-kisa):
 
     pe aamu    "Onnea kisaan!": kaikki tänään alkavat kisat, joihin jäseniä on ilmoittautunut
                (myös viikkarit ja parikisat), paikkakunta ja sääennuste
-    pe ilta    PDGA-kisan kierroksen tulokset. Kisa jatkuu huomenna:
+    pe ilta    päivän tulokset (myös viikkarit). Kaksipäiväinen kisa jatkuu huomenna:
                "Hienoa suorittamista, tästä on hyvä jatkaa!" ja tsempit huomiselle
     la ilta    viimeinen kierros: kisan yhteistulos ja sijoitus luokassa,
                "Hienoa tekemistä kaikilta!" (tai "Hienoa tekemistä, <nimi>!", jos pelaajia oli yksi),
@@ -33,6 +33,9 @@ from .metrix_activity import Activity
 ROUND_GAP_DAYS = 4                       # monipäiväisen kisan kierrokset ovat enintään näin monen päivän päässä
 
 MORNING_TITLE = "Onnea kisaan!"
+UPCOMING_TITLE = "Seuran jäsenet tulevissa kisoissa"
+UPCOMING_CHEER = "Tsemppiä kaikille!"
+UPCOMING_DAYS = 7
 MORNING_CHEER = "Tsemppiä ja hyviä heittoja!"
 EVENING_TITLE = "Kisapäivän tuloksia seuran jäseniltä"
 CONTINUE_CHEER = "Hienoa suorittamista, tästä on hyvä jatkaa!"
@@ -64,8 +67,9 @@ class DayCompetition:
 
 
 def _round_name(a: Activity) -> str:
-    _, sep, rest = a.event_name.partition("→")
-    return rest.strip() if sep else ""
+    """Kierroksen nimi: tapahtuman viimeinen osa ("… → Round 2" → "Round 2")."""
+    head, sep, last = a.event_name.rpartition("→")
+    return last.strip() if sep else ""
 
 
 def competitions_on(activities: list[Activity], day: date) -> list[DayCompetition]:
@@ -87,6 +91,15 @@ def competitions_on(activities: list[Activity], day: date) -> list[DayCompetitio
     return list(out.values())
 
 
+def upcoming_competitions(activities: list[Activity], today: date, days: int = UPCOMING_DAYS) -> list[DayCompetition]:
+    """Tulevat kisat (tänään ja `days` päivää eteenpäin), joihin jäseniä on ilmoittautunut."""
+    registered = [a for a in activities if not a.played]
+    out: list[DayCompetition] = []
+    for i in range(days + 1):
+        out += competitions_on(registered, today + timedelta(days=i))
+    return out
+
+
 # --------------------------------------------------------------------------- #
 # Aamu: "Onnea kisaan!"
 # --------------------------------------------------------------------------- #
@@ -100,22 +113,37 @@ def info_line(c: DayCompetition) -> str:
     return " · ".join(p for p in (c.kind_label, c.city, c.forecast) if p)
 
 
-def morning_caption(comps: list[DayCompetition], hashtag: str = "") -> str:
-    lines = [MORNING_TITLE, ""]
+WEEKDAYS = ["ma", "ti", "ke", "to", "pe", "la", "su"]
+
+
+def when_text(c: DayCompetition, with_date: bool = False) -> str:
+    """"klo 10:00" tai päivän kanssa "la 12.12. klo 10:00"."""
+    if not c.start_at:
+        return ""
+    clock = f"klo {c.start_at:%H:%M}" if c.start_at.hour or c.start_at.minute else ""
+    if not with_date:
+        return clock
+    d = c.start_at
+    return f"{WEEKDAYS[d.weekday()]} {d.day}.{d.month}. {clock}".strip()
+
+
+def morning_caption(comps: list[DayCompetition], hashtag: str = "", title: str = MORNING_TITLE,
+                    cheer: str = MORNING_CHEER, with_date: bool = False) -> str:
+    lines = [title, ""]
     for c in comps:
-        when = f" klo {c.start_at:%H:%M}" if c.start_at and (c.start_at.hour or c.start_at.minute) else ""
-        lines.append(f"{c.name}{when}")
+        when = when_text(c, with_date)
+        lines.append(f"{c.name} {when}".strip())
         lines.append(info_line(c))
         lines += list(c.players.values())
         lines.append("")
-    lines.append(f"{MORNING_CHEER} 🥏")
+    lines.append(f"{cheer} 🥏")
     if hashtag:
         lines += ["", f"#frisbeegolf #discgolf {hashtag}"]
     return "\n".join(lines)
 
 
 # --------------------------------------------------------------------------- #
-# Ilta: kierroksen tai koko kisan tulokset (PDGA)
+# Ilta: kierroksen tai koko kisan tulokset (kaikki kisat: PDGA, viikkarit, parikisat)
 # --------------------------------------------------------------------------- #
 @dataclass
 class PlayerLine:
@@ -199,7 +227,7 @@ def evening_caption(blocks: list[ResultBlock], hashtag: str = "") -> str:
         lines += [f"{c} 🏆" for c in b.congrats]
         lines.append("")
     if hashtag:
-        lines += [f"#frisbeegolf #discgolf #pdga {hashtag}"]
+        lines += [f"#frisbeegolf #discgolf {hashtag}"]
     return "\n".join(lines).rstrip()
 
 

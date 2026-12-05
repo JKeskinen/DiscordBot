@@ -41,9 +41,12 @@ from .services.competition_day import (
     EVENING_TITLE,
     MORNING_CHEER,
     MORNING_TITLE,
+    UPCOMING_CHEER,
+    UPCOMING_TITLE,
     evening_caption,
     info_line,
     morning_caption,
+    when_text,
 )
 
 if TYPE_CHECKING:
@@ -682,16 +685,16 @@ def weekly_results_story(brand: Brand, results: "CompetitionResults", when: date
 # ------------------------------------------------------------------ #
 # Kisapäivä: aamun "Onnea kisaan!" ja illan tulokset (services/competition_day.py)
 # ------------------------------------------------------------------ #
-def _morning_lines(comps: list["DayCompetition"]) -> list[tuple[str, str, str]]:
+def _morning_lines(comps: list["DayCompetition"], cheer: str = MORNING_CHEER,
+                   with_date: bool = False) -> list[tuple[str, str, str]]:
     lines: list[tuple[str, str, str]] = []
     for c in comps:
-        when = f"klo {c.start_at:%H:%M}" if c.start_at and (c.start_at.hour or c.start_at.minute) else ""
-        lines.append(("comp", c.name, when))
+        lines.append(("comp", c.name, when_text(c, with_date)))
         if info := info_line(c):
             lines.append(("info", info, ""))
         lines += [("player", name, "") for name in c.players.values()]
         lines.append(("gap", "", ""))
-    lines.append(("cheer", MORNING_CHEER, ""))
+    lines.append(("cheer", cheer, ""))
     return lines
 
 
@@ -700,6 +703,14 @@ def competition_morning_story(brand: Brand, comps: list["DayCompetition"], day: 
     subtitle = f"{WEEKDAYS[day.weekday()]} {day.day}.{day.month}."
     return _rows_story(brand, MORNING_TITLE, subtitle, len(comps), lambda n: _morning_lines(comps[:n]), day,
                        "onnea-kisaan", morning_caption(comps, brand.hashtag), animate)
+
+
+def competition_upcoming_story(brand: Brand, comps: list["DayCompetition"], today: date, animate: bool = True) -> Story:
+    """Tulevat kisat, joihin seuran jäseniä on ilmoittautunut (seuraava viikko), päivät ja sää."""
+    caption = morning_caption(comps, brand.hashtag, UPCOMING_TITLE, UPCOMING_CHEER, with_date=True)
+    return _rows_story(brand, UPCOMING_TITLE, "", len(comps),
+                       lambda n: _morning_lines(comps[:n], UPCOMING_CHEER, with_date=True), today,
+                       "tulevat-kisat", caption, animate)
 
 
 def _evening_lines(blocks: list["ResultBlock"]) -> list[tuple[str, str, str]]:
