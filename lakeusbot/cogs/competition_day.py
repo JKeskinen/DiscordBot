@@ -1,6 +1,6 @@
 """Kisapäivän julkaisut: aamun "Onnea kisaan!" ja illan tulokset.
 
-Automaattisesti Discordin tuloskanavalle (/asetukset kanava → Tulokset ja seuramenestys) ja
+Automaattisesti Discordin tuloskanavalle (/asetukset kanava → Tulokset ja kisat) ja
 Instagramiin tarinana vasta, kun COMP_INSTAGRAM=true (aluksi vain Discord, jotta ulkoasu
 ehditään tarkistaa):
 
