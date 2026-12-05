@@ -8,6 +8,7 @@ from lakeusbot.services.competition_day import (
     CONTINUE_CHEER,
     TOMORROW_CHEER,
     competitions_on,
+    evening_caption,
     missing_results,
     morning_caption,
     morning_competitions,
@@ -80,15 +81,25 @@ def test_final_result_uses_total_and_congratulates_podium():
     assert block.final
     assert [p.label for p in block.players] == ["1. Harri Paavola (MA3)", "7. Janne Sinisalmi (MA3)"]
     assert block.cheers == ["Hienoa tekemistä kaikilta!"]
-    assert block.congrats == ["Onnittelut luokkavoitosta (MA3) Harri Paavola!"]
+    assert block.congrats == ["Onnittelut luokkavoitosta Harri Paavola!"]
 
 
 def test_final_single_player_and_second_place():
     comp = competitions_on(parse_activity(PAGE, TZ), SAT)[0]
     comp.players.pop("2")
     block = result_block(comp, results("702", (2, "Harri Paavola", "MA3", "56", "+2", "1")))
-    assert block.cheers == ["Hienoa tekemistä, Harri Paavola!"]
-    assert block.congrats == ["Onnittelut 2. sijasta (MA3) Harri Paavola!"]
+    assert block.cheers == []
+    assert block.congrats == ["Onnittelut 2. sijasta!"]
+    text = evening_caption([block])
+    assert text.count("Harri Paavola") == 1 and text.count("MA3") == 1
+
+
+def test_final_single_player_without_podium():
+    comp = competitions_on(parse_activity(PAGE, TZ), SAT)[0]
+    comp.players.pop("2")
+    block = result_block(comp, results("702", (5, "Harri Paavola", "MA3", "56", "+2", "1")))
+    assert block.cheers == ["Hienoa tekemistä!"]
+    assert block.congrats == []
 
 
 def test_missing_results_and_no_results():

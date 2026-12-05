@@ -12,8 +12,9 @@ Kulku (esim. perjantaina alkava kaksipäiväinen PDGA-kisa):
     pe ilta    päivän tulokset (myös viikkarit). Kaksipäiväinen kisa jatkuu huomenna:
                "Hienoa suorittamista, tästä on hyvä jatkaa!" ja tsempit huomiselle
     la ilta    viimeinen kierros: kisan yhteistulos ja sijoitus luokassa,
-               "Hienoa tekemistä kaikilta!" (tai "Hienoa tekemistä, <nimi>!", jos pelaajia oli yksi),
-               palkintosijoille onnittelut. Seurapisteet kirjataan (jobs.py), mutta niitä
+               "Hienoa tekemistä kaikilta!" ja palkintosijoille onnittelut ("Onnittelut 2. sijasta
+               <nimi>!"). Jos jäseniä oli yksi, nimeä, sijaa ja luokkaa ei toisteta, koska ne näkyvät
+               jo tulosrivillä: pelkkä "Onnittelut 2. sijasta!" tai "Hienoa tekemistä!". Seurapisteet kirjataan (jobs.py), mutta niitä
                ei näytetä tarinassa (vain Discordissa: /pistetilanne).
 
 Kisa jatkuu huomenna, jos syötteessä on saman kisan kierros myöhempänä päivänä tai kisan
@@ -175,11 +176,15 @@ class ResultBlock:
     congrats: list[str] = field(default_factory=list)
 
 
-def congrats_line(p: PlayerLine) -> str:
-    cls = f" ({p.class_name})" if p.class_name else ""
+def congrats_line(p: PlayerLine, with_name: bool = True) -> str:
+    """Onnittelu palkintosijasta. Luokka ei toistu, koska se näkyy jo tulosrivillä.
+
+    `with_name=False`, kun pelaajia on vain yksi: nimi on juuri yllä tulosrivillä.
+    """
+    name = f" {p.name}" if with_name else ""
     if p.place == 1:
-        return f"Onnittelut luokkavoitosta{cls} {p.name}!" if cls else f"Onnittelut voitosta {p.name}!"
-    return f"Onnittelut {p.place}. sijasta{cls} {p.name}!"
+        return f"Onnittelut luokkavoitosta{name}!" if p.class_name else f"Onnittelut voitosta{name}!"
+    return f"Onnittelut {p.place}. sijasta{name}!"
 
 
 def _par_value(to_par: str) -> int:
@@ -210,8 +215,10 @@ def result_block(comp: DayCompetition, round_results: CompetitionResults | None,
         return None
     if final:
         players.sort(key=lambda p: (p.place or 999, _par_value(p.to_par), p.name))
-        cheers = ["Hienoa tekemistä kaikilta!" if len(players) > 1 else f"Hienoa tekemistä, {players[0].name}!"]
-        congrats = [congrats_line(p) for p in players if p.place and p.place <= 3]
+        many = len(players) > 1
+        congrats = [congrats_line(p, many) for p in players if p.place and p.place <= 3]
+        # Yksi pelaaja: onnittelu riittää, ei erillistä "Hienoa tekemistä" samalle ihmiselle.
+        cheers = ["Hienoa tekemistä kaikilta!"] if many else ([] if congrats else ["Hienoa tekemistä!"])
     else:
         players.sort(key=lambda p: (_par_value(p.to_par), p.name))
         cheers, congrats = [CONTINUE_CHEER, TOMORROW_CHEER], []
