@@ -114,16 +114,20 @@ class Brand:
     sun_points: tuple[tuple[str, tuple[float, float]], ...] = ()
     # Lähteiden pienet logot tekstin sijaan (vain luvan kanssa): ((avain, tiedosto), ...), avain "fmi" tai "fgr"
     source_logos: tuple[tuple[str, str], ...] = ()
+    # Tarinatyypin oma kuva (STORY_PHOTOS): ((tyyppi, tiedosto), ...), tyyppi aktiivisuus, kisat tai tulokset
+    story_photos: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def from_config(cls, club_name: str, color: str, logo_path: str, photos: str = "", template: str = "",
-                    video: str = "", source_logos: str = "", photos_winter: str = "", photo_sun: str = "") -> "Brand":
+                    video: str = "", source_logos: str = "", photos_winter: str = "", photo_sun: str = "",
+                    story_photos: str = "") -> "Brand":
         template = template if template and Path(template).is_file() else ""
         video = video if video and Path(video).is_file() else ""
         logos = tuple((k.strip().lower(), v.strip()) for k, _, v in (p.partition("=") for p in source_logos.split(","))
                       if v.strip() and Path(v.strip()).is_file())
         return cls(club_name, parse_color(color), logo_path, find_photos(photos), template, video,
-                   source_logos=logos, photos_winter=find_photos(photos_winter), sun_points=parse_sun_points(photo_sun))
+                   source_logos=logos, photos_winter=find_photos(photos_winter), sun_points=parse_sun_points(photo_sun),
+                   story_photos=parse_story_photos(story_photos))
 
     def sun_for(self, photo: str) -> tuple[float, float] | None:
         """Auringon paikka annetussa kuvassa (PHOTO_SUN-asetuksesta), tai None."""
@@ -213,6 +217,23 @@ def parse_sun_points(spec: str) -> tuple[tuple[str, tuple[float, float]], ...]:
             continue
         if name.strip() and 0 <= x <= 1 and 0 <= y <= 1:
             out.append((Path(name.strip()).name.lower(), (x, y)))
+    return tuple(out)
+
+
+STORY_PHOTO_KINDS = {"tulevat-kisat": "aktiivisuus", "onnea-kisaan": "kisat"}   # muut tulostarinat: "tulokset"
+
+
+def parse_story_photos(spec: str) -> tuple[tuple[str, str], ...]:
+    """STORY_PHOTOS-asetus "aktiivisuus=data/kuvat/taivas.jpg,tulokset=data/kuvat/kori.jpg" -> ((tyyppi, tiedosto), ...).
+
+    Tyypit: aktiivisuus (tulevat kisat), kisat (kisapäivän "Onnea kisaan!") ja tulokset (kaikki tulostarinat).
+    Puuttuvat tiedostot ohitetaan.
+    """
+    out = []
+    for part in (spec or "").split(","):
+        kind, _, path = part.partition("=")
+        if kind.strip() and path.strip() and Path(path.strip()).is_file():
+            out.append((kind.strip().lower(), path.strip()))
     return tuple(out)
 
 
@@ -617,7 +638,9 @@ def _rows_story(brand: Brand, title: str, subtitle: str, count: int, make_lines,
     """Tulostarina animoituna videona (MP4, ilman ffmpegiä GIF) tai kuvana (animate=False)."""
     if not animate:
         return Story(_render_rows(brand, title, subtitle, count, make_lines, today), f"{name}.png", caption)
-    photo = None if brand.template or brand.video else _pick_photo(brand, today)
+    kind = STORY_PHOTO_KINDS.get(name, "tulokset")
+    own = dict(brand.story_photos).get(kind)
+    photo = None if brand.template or brand.video else own or _pick_photo(brand, today)
     if photo:
         # Sama video kuin kelitervehdyksessä (seuran kesä- tai talvikuva, valo, sumennus); vain tekstit vaihtuvat.
         logo = _logo(brand.logo_path, PHOTO_LOGO_WIDTH)
@@ -1277,7 +1300,7 @@ def warm_backgrounds(brand: Brand, today: date | None = None, skies: tuple[str, 
     Tulostarinat käyttävät säätä "puolipilvi". Palauttaa uusien taustojen määrän.
     """
     made = 0
-    for photo in _season_photos(brand, today):
+    for photo in dict.fromkeys(_season_photos(brand, today) + tuple(p for _, p in brand.story_photos)):
         for sky in skies:
             if not background_path(brand, photo, sky, VIDEO_SECONDS, VIDEO_FPS).is_file():
                 for _ in background_frames(brand, photo, sky, VIDEO_SECONDS, VIDEO_FPS):
