@@ -38,7 +38,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/stories.py` | Instagram-tarinat (1080×1920): tulevat kisat, tapahtumat ja animoitu kelitervehdys (MP4) |
 | `lakeusbot/cogs/competitions.py` | `/kisat`, `/tanaan`, `/viikkarit`, `/haku`, `/luokka`, `/ilmot`, `/paikat` |
 | `lakeusbot/cogs/results.py` | `/tulokset`, `/seura` (myös pistekisa) |
-| `lakeusbot/cogs/social.py` | `/tarina`, `/rata` ja aamun kelitervehdys |
+| `lakeusbot/cogs/social.py` | `/julkaisu tarina`, `/rata` ja aamun kelitervehdys |
 | `lakeusbot/cogs/players.py` | `/pdga`, `/metrix` |
 | `lakeusbot/cogs/discs.py` | `/kiekko`, `/lentonumerot` |
 | `lakeusbot/cogs/admin.py` | `/ohje`, `/tila`, `/paivita`, `/asetukset` |

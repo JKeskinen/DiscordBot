@@ -28,7 +28,7 @@ Metrixistä ja PDGA:sta komennon yhteydessä, eikä niitä tallenneta.
 ## Somejulkaisut
 
 Botti tekee seuran Instagram-tiliä varten kuvia ja videoita tulevista kisoista,
-seuran tapahtumista ja säästä (`/tarina`). Niissä ei näytetä pelaajien nimiä, tuloksia
+seuran tapahtumista ja säästä (`/julkaisu tarina`). Niissä ei näytetä pelaajien nimiä, tuloksia
 eikä seuran pistekisaa. Pistekisa ja onnittelut näkyvät vain Discord-palvelimella.
 
 ## Säilytys ja luovutus
