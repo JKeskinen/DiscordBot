@@ -19,17 +19,15 @@ CLUB-roolin yläpuolella.
 Kun seuran jäsen linkittää Metrix-numeronsa ja saa roolin, botti vastaa tervehdyksellä
 (CLUB_WELCOME) ja jäseneduilla. Vastaus näkyy vain hänelle.
 
-Jäsenedut luetaan .env-tiedostosta: kaikki avaimet, jotka päättyvät "_alennuskoodi" tai
-"_alennus" (kirjainkoolla ei väliä), esimerkiksi
+Jäsenedut luetaan .env-tiedoston EDUT-rivistä (muuta riviä ja käynnistä botti uudelleen):
 
-    UDISC_alennuskoodi=KOODI123
-    UPSI_alennuskoodi=KOODI456
-    Jokin_muu_alennus=Kahvilan kahvi -20 % näyttämällä jäsenkortin
+    EDUT=[udisc:KOODI123, upsi:KOODI456, kauppa:Jäsenille -15 %, paikkaX:Katsastuksista -10 %]
 """
 from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import TYPE_CHECKING
 
 import discord
@@ -41,19 +39,28 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-PERK_SUFFIXES = ("_alennuskoodi", "_alennus")
 
 
 def read_perks(environ: dict[str, str] | None = None) -> list[tuple[str, str, bool]]:
-    """Jäsenedut .env-tiedostosta: [(nimi, arvo, onko koodi)], esim. ("UDISC", "KOODI123", True)."""
+    """Jäsenedut .env-tiedoston EDUT-rivistä: [(nimi, arvo, onko koodi)].
+
+        EDUT=[udisc:KOODI123, upsi:KOODI456, kauppa:Jäsenille -15 %, paikkaX:Katsastuksista -10 %]
+
+    Etu on muotoa nimi:arvo, ja edut erotetaan pilkuilla (hakasulut saa jättää pois).
+    Arvossa saa olla pilkkuja; uusi etu alkaa vasta, kun pilkun jälkeen tulee "nimi:".
+    Arvo ilman välilyöntejä näytetään koodina.
+    """
     env = os.environ if environ is None else environ
+    raw = (env.get("EDUT") or "").strip()
+    if raw.startswith("[") and raw.endswith("]"):
+        raw = raw[1:-1]
     perks = []
-    for key, value in env.items():
-        low = key.lower()
-        suffix = next((s for s in PERK_SUFFIXES if low.endswith(s) and len(low) > len(s)), None)
-        if suffix and value.strip():
-            perks.append((key[: -len(suffix)].replace("_", " ").strip(), value.strip(), suffix == "_alennuskoodi"))
-    return sorted(perks, key=lambda p: p[0].lower())
+    for part in re.split(r",\s*(?=[^,:]{1,40}:)", raw):
+        name, sep, value = part.partition(":")
+        name, value = name.strip().replace("_", " "), value.strip()
+        if sep and name and value:
+            perks.append((name, value, " " not in value))
+    return perks
 
 
 def perks_text(perks: list[tuple[str, str, bool]]) -> str:
