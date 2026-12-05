@@ -130,6 +130,7 @@ class Config:
     club_week_hour: int = 20             # viikon tulokset -tarina sunnuntaisin tähän aikaan, -1 = ei automaattista
     greeting_hour: int = 8               # kelitervehdyksen kellonaika, -1 = ei automaattista tervehdystä
     comp_morning_hour: int = 9           # kisapäivän "Onnea kisaan!" -tsemppi tähän aikaan, -1 = ei automaattista
+    comp_instagram: bool = False         # kisapäivän automaattiset julkaisut myös Instagramiin (aluksi vain Discord)
     comp_evening_hour: int = 21          # PDGA-kisojen illan tulokset tästä alkaen (klo 23 asti), -1 = ei automaattista
 
     @classmethod
@@ -196,6 +197,7 @@ class Config:
             club_week_hour=_int("CLUB_WEEK_HOUR", 20),
             comp_morning_hour=_int("COMP_MORNING_HOUR", 9),
             comp_evening_hour=_int("COMP_EVENING_HOUR", 21),
+            comp_instagram=_bool("COMP_INSTAGRAM", False),
         )
 
     @property
