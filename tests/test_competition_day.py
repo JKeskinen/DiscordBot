@@ -270,3 +270,9 @@ def test_story_photos_folder_and_random(tmp_path):
     picked = {stories._story_photo(brand, "aktiivisuus") for _ in range(60)}
     assert len(picked) > 1                        # kuva vaihtuu julkaisusta toiseen
     assert stories._story_photo(brand, "tulokset") is None    # ei omia eikä kauden kuvia
+
+
+def test_discord_text_drops_emojis_and_hashtags():
+    from lakeusbot.cogs.competition_day import discord_text
+    caption = "☀️ Loistava keli tänään!\n🌅 Aurinko laskee 15.02\n\n\n🥏\n#frisbeegolf #lakeus"
+    assert discord_text(caption) == "Loistava keli tänään!\nAurinko laskee 15.02"
