@@ -112,11 +112,25 @@ class PlayerResult:
         """Oman luokan voitto (Metrix antaa sijoituksen luokittain)."""
         return self.place == 1
 
+    @property
+    def label(self) -> str:
+        """Sijoitus ja luokka, jos tiedossa: "3. Harri Paavola (MA3)"."""
+        text = f"{self.place}. {self.name}" if self.place else self.name
+        return f"{text} ({self.class_name})" if self.class_name else text
+
 
 @dataclass
 class CompetitionBlock:
     name: str
     players: list[PlayerResult] = field(default_factory=list)
+    day: datetime | None = None          # kisapäivä (sama kisa eri päivinä = eri lohkot)
+
+    @property
+    def date_text(self) -> str:
+        """"la 28.11." """
+        if not self.day:
+            return ""
+        return f"{['ma', 'ti', 'ke', 'to', 'pe', 'la', 'su'][self.day.weekday()]} {self.day.day}.{self.day.month}."
 
 
 def week_start(now: datetime) -> datetime:
@@ -131,11 +145,12 @@ def played_between(activities: list[Activity], start: datetime, end: datetime) -
 
 def build_week(activities: list[Activity], results: dict[str, CompetitionResults | None]) -> list[CompetitionBlock]:
     """Ryhmittelee viikon kierrokset kisoittain. `results`: kisan id -> tulokset (sijoitusta varten)."""
-    blocks: dict[str, CompetitionBlock] = {}
+    blocks: dict[tuple, CompetitionBlock] = {}
     for a in sorted(activities, key=lambda a: (a.start_at.timestamp() if a.start_at else 0, a.name)):
         res = results.get(a.competition_id)
         row = next((r for r in res.rows if r.metrix_id == a.metrix_id), None) if res else None
-        block = blocks.setdefault(a.competition, CompetitionBlock(a.competition))
+        key = (a.competition, a.start_at.date() if a.start_at else None)
+        block = blocks.setdefault(key, CompetitionBlock(a.competition, day=a.start_at))
         block.players.append(PlayerResult(
             name=a.name,
             to_par=(row.to_par if row and row.to_par else a.to_par),
