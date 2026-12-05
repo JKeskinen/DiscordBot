@@ -52,6 +52,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/tila", "botin ja tietokannan tila"),
         ("/paivita", "hae tiedot tai lähetä aamukooste heti (ylläpitäjä)"),
         ("/asetukset kanava", "valitse ilmoituskanavat (ylläpitäjä)"),
+        ("/infopaketti", "lähetä kanavalle infopaketti toiminnoista ja säännöistä (ylläpitäjä)"),
         ("/seura lisaa · /seura poista", "hallitse seuran pelaajia (ylläpitäjä)"),
         ("/lentonumerot", "tallenna kiekon lentonumerot (ylläpitäjä)"),
         ("/tarina kisat · tapahtuma · keli", "Instagram-tarinat: kuva tai video ja saateteksti (ylläpitäjä)"),
