@@ -6,6 +6,8 @@ sen voi testata suoraan.
 """
 from __future__ import annotations
 
+from datetime import datetime
+
 import discord
 
 from .dates import discord_relative, fmt_date, fmt_short
@@ -109,17 +111,73 @@ def competition_embed(row: CompRow) -> discord.Embed:
     return e
 
 
-def new_competitions_embeds(rows: list[CompRow]) -> list[discord.Embed]:
-    """Ilmoitus uusista kisoista: oma upotus jokaiselle tyypille (PDGA-kisat tier-tason mukaan)."""
-    groups: dict[str, list[CompRow]] = {}
-    for r in rows:
-        key = r.tier.replace(" - PDGA", "-PDGA") if r.kind is Kind.PDGA and r.tier else r.kind.label
-        groups.setdefault(key, []).append(r)
-    embeds = []
-    for key, items in sorted(groups.items()):
-        title = f"Uusi kisa: {key}" if len(items) == 1 else f"Uusia kisoja: {key} ({len(items)})"
-        embeds.extend(comp_pages(title, items, COLORS[items[0].kind]))
-    return embeds
+# --------------------------------------------------------------------------- #
+# Tekstimuotoiset kisailmoitukset (uudet kisat ja ilmoittautumiset)
+# --------------------------------------------------------------------------- #
+MESSAGE_LIMIT = 2000   # Discordin tavallisen viestin enimmäispituus
+
+NEW_COMPETITIONS_TITLE = "Uudet kilpailut:"
+REG_SOON_TITLE = "Rekisteröinti aukeaa pian näihin kilpailuihin:"
+REG_OPEN_TITLE = "Rekisteröityä voit näihin kilpailuihin:"
+
+
+def comp_text_line(row: CompRow, extra: str = "") -> str:
+    """Yksi kisa tekstiviestissä: "- Nimi (linkki), paikkakunta, päivämäärä".
+
+    Linkki on kulmasulkeissa (<...>), jottei Discord lisää viestiin isoa esikatselua.
+    Paikkakunnaksi käy kunta, ja jos sitä ei tiedetä, maakunta.
+    """
+    when = fmt_date(row.start_at, with_time=False) if row.start_at else row.date_raw or "?"
+    if row.end_at and row.start_at and row.end_at.date() != row.start_at.date():
+        when += f"–{fmt_short(row.end_at)}"
+    parts = [f"[{escape(row.name)}](<{row.url}>)"]
+    if place := row.city or row.region:
+        parts.append(escape(place))
+    parts.append(when)
+    line = "- " + ", ".join(parts)
+    return f"{line} ({extra})" if extra else line
+
+
+def registration_note(row: CompRow, now: datetime) -> str:
+    """Lyhyt ilmoittautumistieto uusien kisojen listaan: "ilmoittautuminen alkaa ti 8.12.2026 klo 18:00"."""
+    if row.reg_opens_at and row.reg_opens_at > now:
+        return f"ilmoittautuminen alkaa {fmt_date(row.reg_opens_at)}"
+    if row.reg_opens_at and (row.reg_closes_at is None or row.reg_closes_at > now):
+        return "ilmoittautuminen auki"
+    return ""
+
+
+def text_messages(title: str, lines: list[str], limit: int = MESSAGE_LIMIT) -> list[str]:
+    """Kokoaa otsikon ja rivit viesteiksi. Pitkä lista jaetaan useaan viestiin (otsikko vain ensimmäiseen)."""
+    messages: list[str] = []
+    current = f"**{title}**"
+    for line in lines:
+        line = line[: limit - 1]
+        if len(current) + 1 + len(line) > limit:
+            messages.append(current)
+            current = line
+        else:
+            current += "\n" + line
+    messages.append(current)
+    return messages
+
+
+def new_competitions_text(rows: list[CompRow], now: datetime) -> list[str]:
+    """Ilmoitus uusista kisoista ajan mukaan järjestettynä, ilmoittautumistiedon kera."""
+    rows = sorted(rows, key=lambda r: (r.start_at is None, r.start_at or now, r.name))
+    return text_messages(NEW_COMPETITIONS_TITLE, [comp_text_line(r, registration_note(r, now)) for r in rows])
+
+
+def reg_soon_text(rows: list[CompRow]) -> list[str]:
+    """Ilmoitus ilmoittautumisista, jotka aukeavat lähipäivinä (alkamisaika mukana)."""
+    rows = sorted(rows, key=lambda r: r.reg_opens_at or r.start_at)
+    return text_messages(REG_SOON_TITLE, [comp_text_line(r, f"avautuu {fmt_date(r.reg_opens_at)}") for r in rows])
+
+
+def reg_open_text(rows: list[CompRow]) -> list[str]:
+    """Ilmoitus juuri auenneista ilmoittautumisista."""
+    rows = sorted(rows, key=lambda r: (r.start_at, r.name))
+    return text_messages(REG_OPEN_TITLE, [comp_text_line(r) for r in rows])
 
 
 def spots_line(row: CompRow) -> str:

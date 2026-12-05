@@ -475,18 +475,26 @@ class Database:
             limit=limit,
         )
 
-    async def due_registration_notices(self, now: datetime, soon_window_s: int) -> tuple[list[CompRow], list[CompRow]]:
-        """(pian avautuvat, juuri avautuneet) ilmoittautumiset, joista ei ole vielä ilmoitettu."""
+    async def registrations_soon_unnotified(self, now: datetime, window_s: int) -> list[CompRow]:
+        """Ilmoitetut kisat, joiden ilmoittautuminen aukeaa `window_s` sekunnin sisällä ja joista ei ole muistutettu."""
         n = int(now.timestamp())
-        soon = await self._comps(
-            "reg_soon_notified = 0 AND reg_opens_at > ? AND reg_opens_at <= ?", (n, n + soon_window_s), order="reg_opens_at"
-        )
-        opened = await self._comps(
-            "reg_open_notified = 0 AND reg_opens_at <= ? AND reg_opens_at > ? AND start_at > ?",
-            (n, n - 6 * 3600, n),
+        return await self._comps(
+            "announced = 1 AND reg_soon_notified = 0 AND reg_opens_at > ? AND reg_opens_at <= ?",
+            (n, n + window_s),
             order="reg_opens_at",
         )
-        return soon, opened
+
+    async def registrations_opened_unnotified(self, now: datetime, max_age_s: int = 6 * 3600) -> list[CompRow]:
+        """Ilmoitetut kisat, joiden ilmoittautuminen aukesi viimeisen `max_age_s` sekunnin aikana.
+
+        Vanhempia ei enää ilmoiteta (esim. jos botti on ollut pitkään kiinni).
+        """
+        n = int(now.timestamp())
+        return await self._comps(
+            "announced = 1 AND reg_open_notified = 0 AND reg_opens_at <= ? AND reg_opens_at > ? AND start_at > ?",
+            (n, n - max_age_s, n),
+            order="reg_opens_at",
+        )
 
     async def spots_alert_candidates(self, now: datetime) -> list[tuple[CompRow, int | None]]:
         """Tulevat kisat, joilla on paikkaraja. Palauttaa (kisa, viimeksi ilmoitettu taso)."""

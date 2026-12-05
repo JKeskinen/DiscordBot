@@ -65,6 +65,7 @@ CHANNEL_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in 
 REFRESH_CHOICES = [
     app_commands.Choice(name="Kisalistat", value="competitions"),
     app_commands.Choice(name="Ilmoittautumiset ja paikat", value="details"),
+    app_commands.Choice(name="Kisailmoitukset (lähetä nyt)", value="announce"),
     app_commands.Choice(name="Tulokset", value="results"),
     app_commands.Choice(name="Kiekot", value="discs"),
     app_commands.Choice(name="Päivittäinen kooste (lähetä nyt)", value="digest"),
@@ -106,8 +107,9 @@ class Admin(commands.Cog):
 
         if jobs := self.jobs:
             loops = [
-                ("Kisalistat", jobs.refresh_competitions),
-                ("Kisasivut", jobs.refresh_details),
+                ("Kisahaku Metrixistä (hakupäivinä)", jobs.fetch_competitions),
+                ("Uudet kisat ja aukeavat ilmoittautumiset", jobs.morning_announcements),
+                ("Auenneet ilmoittautumiset (ei verkkohakua)", jobs.registration_opened),
                 ("Tulokset", jobs.refresh_results),
                 ("PDGA (kerran päivässä)", jobs.refresh_discs),
             ]
@@ -125,16 +127,22 @@ class Admin(commands.Cog):
     @app_commands.default_permissions(manage_guild=True)
     async def paivita(self, interaction: discord.Interaction, mita: app_commands.Choice[str]) -> None:
         jobs = self.jobs
+        cfg = self.bot.config
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             if mita.value == "competitions":
                 total, new = await jobs.update_competitions()
-                text = f"Kisalistat päivitetty: {total} kisaa, {new} uutta."
+                text = (f"Kisalistat päivitetty: {total} kisaa, {new} uutta. Uudet kisat ilmoitetaan "
+                        f"klo {cfg.announce_hour}.{cfg.announce_minute:02d} tai heti valinnalla Kisailmoitukset.")
             elif mita.value == "details":
                 count = await jobs.update_details()
-                await jobs.announce_registrations()
                 await jobs.announce_low_spots()
                 text = f"Kisasivuja päivitetty: {count}."
+            elif mita.value == "announce":
+                new = await jobs.announce_new_competitions()
+                soon = await jobs.announce_registrations_soon()
+                opened = await jobs.announce_registrations_open()
+                text = f"Ilmoitettu: {new} uutta kisaa, {soon} pian aukeavaa ja {opened} auennutta ilmoittautumista."
             elif mita.value == "results":
                 text = f"Uusia tuloksia: {await jobs.update_results()}."
             elif mita.value == "digest":

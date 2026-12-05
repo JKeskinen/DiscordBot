@@ -94,11 +94,12 @@ komennolla `/asetukset kanava` → *Keli ja rata*.
 
 | Ilmoitus | Kanava (`/asetukset kanava`) | Milloin |
 |---|---|---|
-| Uudet PDGA-kisat koko Suomesta | PDGA-kisat | kisalistan päivityksessä (3 h välein) |
-| Uudet viikko- ja parikisat omasta maakunnasta | Viikko- ja parikisat | samoin |
-| Uudet kotiradan viikkarit | Kotiradan kilpailut | samoin |
-| Ilmoittautuminen alkaa huomenna / alkoi | PDGA-kisat tai Viikko- ja parikisat (kotiradan viikkarit myös Kotiradan kilpailut) | kisasivujen päivityksessä (30 min välein) |
-| Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | samoin |
+| "Uudet kilpailut:" PDGA-kisat koko Suomesta (teksti) | PDGA-kisat | hakupäivinä klo 10 (oletus ti ja pe, `FETCH_DAYS`, `ANNOUNCE_HOUR`) |
+| "Uudet kilpailut:" viikko- ja parikisat omasta maakunnasta (teksti) | Viikko- ja parikisat | samoin |
+| "Uudet kilpailut:" kotiradan viikkarit (teksti) | Kotiradan kilpailut | samoin |
+| "Rekisteröinti aukeaa pian näihin kilpailuihin:" (teksti) | PDGA-kisat tai Viikko- ja parikisat (kotiradan viikkarit myös Kotiradan kilpailut) | klo 10, viikkoa ennen ilmoittautumisen alkua (`REG_SOON_DAYS`) |
+| "Rekisteröityä voit näihin kilpailuihin:" (teksti) | samoin | heti kun ilmoittautuminen aukeaa (tarkistus 15 min välein tietokannasta) |
+| Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | hakupäivien haun jälkeen |
 | Oman maakunnan viikkarien palkintosijat (teksti) | Viikko- ja parikisat | tunnin välein pelattujen kisojen jälkeen |
 | Kotiradan viikkarin tulosvideo (myös Instagramiin, kun `INSTAGRAM_AUTO_PUBLISH=true`) | Tulokset ja kisat | samoin |
 | Viikon tulokset seuran jäseniltä (video) | Tulokset ja kisat | sunnuntaina klo 20 (`CLUB_WEEK_HOUR`) |

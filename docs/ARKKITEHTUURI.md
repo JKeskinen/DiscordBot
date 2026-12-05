@@ -70,8 +70,14 @@ Kisatyyppi (`Kind`) päätellään Metrixin tyyppitekstistä ("C - PDGA", "Weekl
 "Double") ja nimestä (`classify`).
 
 **Kisasivut** (`metrix_competition.py`): kisan oma sivu kertoo ilmoittautumisen alun ja
-lopun, maksimipelaajamäärän, ilmoittautuneet ja luokat rating-rajoineen. Sivuja haetaan
-25 kerrallaan, lähimmät kisat ensin, ja jokainen päivitetään 6 tunnin välein.
+lopun, maksimipelaajamäärän, ilmoittautuneet ja luokat rating-rajoineen.
+
+**Hakuaikataulu** (`jobs.py`): Metrixin kisalistat ja kisasivut haetaan vain kahdesti
+viikossa (oletus ti ja pe klo 9.30, `FETCH_DAYS`, `FETCH_HOUR`, `FETCH_MINUTE`), lähimmät
+kisat ensin. Uudet kisat julkaistaan tekstinä samana päivänä klo 10 (`ANNOUNCE_HOUR`).
+Ilmoittautumisten "aukeaa pian" (viikkoa ennen, `REG_SOON_DAYS`) ja "voit rekisteröityä"
+-viestit lasketaan tallennetuista ajoista, joten niitä varten sivustoa ei haeta. Jos botti
+oli kiinni hakupäivänä, haku tehdään käynnistyksessä (edellisestä yli 4 päivää).
 
 **Tulokset** (`metrix_results.py`): `api.php?content=result&id=<kisa>` palauttaa JSONin.
 Kun kisa on pelattu 2 tuntia – 3 päivää sitten, tulokset haetaan tunnin välein, kunnes ne löytyvät.
