@@ -309,21 +309,95 @@ def month_report(days: list[Day], year: int, month: int, course: str = "Ahonkyl�
                   sub=f"kävijää, keskimäärin {average} päivässä")
 
 
-def status_text(days: list[Day], course: str = "Ahonkylä") -> str:
-    """/laskuri: tilanne viimeisimmän tiedon mukaan.
+STALE_DAYS = 14             # näin vanha viimeisin tieto = laskuri talvitauolla, /laskuri näyttää kauden yhteenvedon
+
+
+def season_days(days: list[Day], year: int) -> list[Day]:
+    return [d for d in days if d.day.year == year]
+
+
+def season_lines(days: list[Day], year: int) -> list[str]:
+    """Kauden kohokohdat: vilkkain kuukausi ja viikko, ennätyspäivä, viikonpäivä ja kellonaika."""
+    season = season_days(days, year)
+    lines = []
+    months = monthly_totals(season)
+    if months:
+        (_, m), v = max(months.items(), key=lambda kv: kv[1])
+        lines.append(f"Vilkkain kuukausi: {MONTHS[m - 1]}, {num(v)} kävijää.")
+    weeks = weekly_totals(season)
+    if weeks:
+        w, v = max(weeks.items(), key=lambda kv: kv[1])
+        lines.append(f"Vilkkain viikko: vko {w.isocalendar()[1]}, {num(v)} kävijää.")
+    top = busiest_day(season)
+    if top:
+        lines.append(f"Ennätyspäivä: {WEEKDAY_NAMES[top.day.weekday()]} {dm(top.day)}, {num(top.visitors)} kävijää.")
+    wd = best_weekday(season)
+    if wd is not None:
+        lines.append(f"Suosituin viikonpäivä: {WEEKDAY_NAMES[wd]}.")
+    hour = busiest_hour(season)
+    if hour is not None:
+        lines.append(f"Vilkkain kellonaika: {hour_text(hour)}.")
+    return lines
+
+
+def season_report(days: list[Day], year: int, course: str = "Ahonkylä", ended: bool = True) -> Report | None:
+    """Kauden yhteenveto (esim. talvella, kun laskuri on tauolla). None, jos kaudelta ei ole tietoja.
 
     Esimerkki:
+        Ahonkylän radan kausi 2026
+        Kaudella radalla kävi 9 222 kävijää (13.6.–30.9.).
+        Vilkkain kuukausi: heinäkuu, 3 323 kävijää.
+        Vilkkain viikko: vko 25, 1 068 kävijää.
+        Ennätyspäivä: lauantai 4.7., 195 kävijää.
+        Suosituin viikonpäivä: keskiviikko.
+        Vilkkain kellonaika: klo 20–21.
+        Kiitos kaudesta! Nähdään radalla keväällä.
+    """
+    season = season_days(days, year)
+    visitors = total(season)
+    if visitors < MIN_VISITORS:
+        return None
+    genitive, _ = place_forms(course)
+    first, last = season[0].day, season[-1].day
+    bars = [(MONTHS[m - 1].removesuffix("kuu"), v) for (_, m), v in sorted(monthly_totals(season).items())]
+    return Report(f"{genitive} radan kausi {year}", visitors, bars, season_lines(days, year),
+                  "Kiitos kaudesta! Nähdään radalla keväällä." if ended else "Kiitos kaikille radalla kävineille!",
+                  f"kavijat-kausi-{year}.png",
+                  headline=f"Kaudella radalla kävi {num(visitors)} kävijää ({dm(first)}–{dm(last)}).",
+                  sub=f"kävijää kaudella {dm(first)}–{dm(last)}")
+
+
+def status_text(days: list[Day], course: str = "Ahonkylä", today: date | None = None) -> str:
+    """/laskuri: tilanne viimeisimmän tiedon mukaan.
+
+    Kauden aikana (esimerkki):
         Ahonkylän kävijälaskuri, viimeisin tieto 30.9.2026
         Viimeisin päivä (ke 30.9.): 14 kävijää
         Viikko 40 (ma 28.9. alkaen): 41 kävijää
         Syyskuu: 1 204 kävijää
         Kausi 2026: 9 222 kävijää
         Ennätyspäivä: la 4.7.2026, 195 kävijää
+
+    Jos viimeisin tieto on yli STALE_DAYS päivää vanha (rata kiinni, laskuri talvitauolla),
+    näytetään kauden yhteenveto:
+        Ahonkylän kävijälaskuri on talvitauolla (viimeisin tieto 30.9.2026).
+        Kausi 2026: 9 222 kävijää (13.6.–30.9.), keskimäärin 90 päivässä.
+        Vilkkain kuukausi: heinäkuu, 3 323 kävijää.
+        ...
     """
     genitive, _ = place_forms(course)
     if not days:
         return f"{genitive} kävijälaskurin taulukossa ei ole vielä tietoja."
     last = days[-1]
+    if today is not None and (today - last.day).days > STALE_DAYS:
+        season = season_days(days, last.day.year)
+        avg = total(season) / len(season)
+        return "\n".join([
+            f"{genitive} kävijälaskuri on talvitauolla (viimeisin tieto {dm(last.day)}{last.day.year}).",
+            f"Kausi {last.day.year}: {num(total(season))} kävijää ({dm(season[0].day)}–{dm(last.day)}), "
+            f"keskimäärin {num(avg)} päivässä.",
+            *season_lines(days, last.day.year),
+        ])
     ws = week_start(last.day)
     first, _ = month_range(last.day.year, last.day.month)
     record = busiest_day(days)
