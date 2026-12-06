@@ -1,0 +1,6 @@
+# Juhlatervehdysten kuvien oikeuksien omistajat.
+# Kopioi tämä tiedosto botin kansioon: data/juhlat/kuvaajat.txt
+# Rivi kuvaa kohden: tiedostonimi = teksti, joka näytetään tarinan alareunassa.
+# Kun lisäät kuvan netistä, lisää aina myös sen kuvaaja tähän.
+
+itsenaisyyspaiva.jpg = Kuva: Joakim Honkasalo / Unsplash

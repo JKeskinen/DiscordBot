@@ -736,16 +736,28 @@ def club_week_story(brand: Brand, blocks: list["CompetitionBlock"], won: list[st
 # ------------------------------------------------------------------ #
 # Juhlapäivän tervehdys (holidays.py)
 # ------------------------------------------------------------------ #
-def photo_credit(photo: str) -> str:
-    """Kuvan oikeuksien omistaja kuvan viereisestä tekstitiedostosta: kuva.jpg -> kuva.txt.
+CREDITS_FILE = "kuvaajat.txt"
 
-    Tiedostoon kirjoitetaan yksi rivi, esim. "Kuva: Joakim Honkasalo / Unsplash". Tyhjä, jos tiedostoa ei ole.
+
+def photo_credit(photo: str) -> str:
+    """Kuvan oikeuksien omistaja kuvakansion tiedostosta kuvaajat.txt.
+
+    Tiedostossa on rivi kuvaa kohden: `tiedostonimi = teksti`, esim.
+    `itsenaisyyspaiva.jpg = Kuva: Joakim Honkasalo / Unsplash`. #-alkuiset rivit ovat
+    kommentteja. Tyhjä, jos kuvaa ei ole tiedostossa (esim. seuran omat kuvat).
     """
-    path = Path(photo).with_suffix(".txt")
-    try:
-        return path.read_text(encoding="utf-8").strip().splitlines()[0].strip() if path.is_file() else ""
-    except (OSError, IndexError, UnicodeDecodeError):
-        return ""
+    path = Path(photo)
+    for folder in (path.parent, path.parent.parent):    # kuvakansio, tai sen yläkansio (data/juhlat/juhannus/a.jpg)
+        credits = folder / CREDITS_FILE
+        try:
+            text = credits.read_text(encoding="utf-8-sig") if credits.is_file() else ""
+        except (OSError, UnicodeDecodeError):
+            continue
+        for line in text.splitlines():
+            name, sep, value = line.partition("=")
+            if sep and not line.lstrip().startswith("#") and name.strip().lower() == path.name.lower():
+                return value.strip()
+    return ""
 
 
 def holiday_story(brand: Brand, title: str, subtitle: str, lines: tuple[str, ...], key: str, caption: str,
@@ -753,7 +765,7 @@ def holiday_story(brand: Brand, title: str, subtitle: str, lines: tuple[str, ...
     """Juhlatervehdys samalla videolla kuin muut tarinat: kuva, logo, otsikko ja tervehdys.
 
     `photos` = juhlan omat kuvat (data/juhlat/<key>.jpg); ilman niitä vuodenajan kuva. Kuvan
-    oikeuksien omistaja (kuva.txt) näytetään tarinan alareunassa ja lisätään saatetekstiin.
+    oikeuksien omistaja (kuvaajat.txt) näytetään tarinan alareunassa ja lisätään saatetekstiin.
     Alaotsikko (esim. "Suomi 109v") näytetään isona otsikon alla.
     """
     credit = ""
