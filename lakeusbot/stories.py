@@ -790,31 +790,37 @@ def holiday_story(brand: Brand, title: str, subtitle: str, lines: tuple[str, ...
 # ------------------------------------------------------------------ #
 # Kotiradan viikkarin tulokset (luokittain top 3)
 # ------------------------------------------------------------------ #
-def _podium_lines(podiums: list["ClassReport"]) -> list[tuple[str, str, str]]:
-    """Luokka otsikkona ja sen alla sijoitus (jaettu sija T2), nimi ja tulos."""
+def _podium_lines(podiums: list["ClassReport"], thanks: list[str] | None = None) -> list[tuple[str, str, str]]:
+    """Luokka otsikkona ja sen alla sijoitus (jaettu sija T2), nimi ja tulos. Lopuksi kiitos isännälle."""
     lines: list[tuple[str, str, str]] = []
     for c in podiums:
         lines.append(("comp", c.name, ""))
         lines += [("player", f"{p.label}. {p.name}", p.to_par) for p in c.placings]
         lines.append(("gap", "", ""))
+    if thanks:
+        lines += [("win", text, "") for text in thanks]
+        return lines
     return lines[:-1] if lines else lines
 
 
 def weekly_results_story(brand: Brand, results: "CompetitionResults", when: datetime | None = None,
-                         url: str = "", animate: bool = True, report: str = "") -> Story:
+                         url: str = "", animate: bool = True, report: str = "", hosts: list | None = None) -> Story:
     """Viikkarin tulokset: jokaisen luokan kolme parasta. Taustana kauden kuva.
 
     `report` = viikkariraportti (weekly_report.build_report), joka on saatetekstinä sellaisenaan
     Instagramissa, Facebookissa ja Discordissa. Ilman sitä tehdään raportti ilman säätä ja isäntiä.
+    `hosts` = väyläisännät: kiitos näkyy myös kuvassa (tarinassa julkaisun tekstiä ei näytetä).
     """
-    from .weekly_report import build_report, class_reports, clean_title
+    from .weekly_report import build_report, class_reports, clean_title, host_story_lines
 
     name = clean_title(results.name)
     podiums = class_reports(results)
     subtitle = _when(when) if when else ""
-    caption = report or build_report(results, when, url)
+    thanks = host_story_lines(hosts or [])
+    caption = report or build_report(results, when, url, hosts)
     caption += f"\n\n#frisbeegolf #discgolf #viikkokisat {brand.hashtag}"
-    return _rows_story(brand, f"Tulokset: {name}", subtitle, len(podiums), lambda n: _podium_lines(podiums[:n]),
+    return _rows_story(brand, f"Tulokset: {name}", subtitle, len(podiums),
+                       lambda n: _podium_lines(podiums[:n], thanks),
                        when.date() if when else None, "viikkarin-tulokset", caption, animate)
 
 

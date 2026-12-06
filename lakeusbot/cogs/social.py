@@ -320,9 +320,10 @@ class Social(commands.Cog):
     # -------------------------------------------------------------- #
     # Kotiradan viikkarin raportti (weekly_report.py)
     # -------------------------------------------------------------- #
-    async def weekly_report(self, row: "CompRow", results: "CompetitionResults") -> str:
+    async def weekly_report(self, row: "CompRow", results: "CompetitionResults", hosts=None) -> str:
         """Viikkariraportti: luokittain top 3, osallistujat, sää, kamppailut, isäntä ja seuraava viikkari."""
-        hosts = await self.weekly_hosts(row, results)
+        if hosts is None:
+            hosts = await self.weekly_hosts(row, results)
         weather = await self.weekly_weather(row)
         next_when = await self.next_home_weekly(row)
         return build_report(results, row.start_at, row.url, hosts, weather, next_when, name=results.name or row.name)
@@ -359,16 +360,19 @@ class Social(commands.Cog):
                 return other.start_at
         return None
 
-    def weekly_story(self, row: "CompRow", results: "CompetitionResults", report: str = "") -> Story:
-        """Tulosvideo (tarina) ja sen pysäytyskuva Facebook-sivun julkaisuun. Saatetekstinä raportti."""
-        story = weekly_results_story(self.brand, results, row.start_at, row.url, report=report)
-        still = weekly_results_story(self.brand, results, row.start_at, row.url, animate=False, report=report)
+    def weekly_story(self, row: "CompRow", results: "CompetitionResults", report: str = "", hosts=None) -> Story:
+        """Tulosvideo (tarina) ja sen pysäytyskuva Facebook-sivun julkaisuun. Saatetekstinä raportti,
+        kuvassa lopuksi kiitos väyläisännälle."""
+        story = weekly_results_story(self.brand, results, row.start_at, row.url, report=report, hosts=hosts)
+        still = weekly_results_story(self.brand, results, row.start_at, row.url, animate=False, report=report,
+                                     hosts=hosts)
         story.still = still.data
         return story
 
     async def build_weekly(self, row: "CompRow", results: "CompetitionResults") -> Story:
-        report = await self.weekly_report(row, results)
-        return await asyncio.to_thread(self.weekly_story, row, results, report)
+        hosts = await self.weekly_hosts(row, results)
+        report = await self.weekly_report(row, results, hosts)
+        return await asyncio.to_thread(self.weekly_story, row, results, report, hosts)
 
     async def publish_weekly_results(self, row: "CompRow", results: "CompetitionResults") -> bool:
         """Kotiradan viikkarin raportti Discordiin, Instagramiin ja Facebook-sivulle.

@@ -303,6 +303,13 @@ def weather_sentence(obs: "Observation | None") -> str:
 # --------------------------------------------------------------------------- #
 # Koko raportti
 # --------------------------------------------------------------------------- #
+def host_story_lines(hosts: list[Host]) -> list[str]:
+    """Kiitos tulostarinan kuvaan omille riveilleen: ["Kiitos väyläisännälle!", "POP Pankki Lakeus (väylä 3)"]."""
+    if not hosts:
+        return []
+    return ["Kiitos väyläisännälle!" if len(hosts) == 1 else "Kiitos väyläisännille!"] + [h.text for h in hosts]
+
+
 def players_text(n: int) -> str:
     return f"{n} {'pelaaja' if n == 1 else 'pelaajaa'}"
 
