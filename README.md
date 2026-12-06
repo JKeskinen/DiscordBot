@@ -10,7 +10,8 @@ kertoo Discordissa:
 - PDGA:n hyväksymien kiekkojen tiedot ja uudet kiekot
 - seuran sisäisen pistekisan ja onnittelut palkintosijoista (vain Discordissa)
   Pisteet kirjataan kisalistojen tuloshausta ja kerran yössä (klo 3 jälkeen) seuran aktiivisuussyötteestä (myös kisat, jotka pelattiin botin ollessa kiinni, 60 päivää taaksepäin).
-- Instagram-tarinat tulevista kisoista, tapahtumista ja kelistä
+- Instagram- ja Facebook-sivun tarinat tulevista kisoista, tapahtumista ja kelistä
+- Kotiradan viikkarin raportti Facebook-sivulle, Instagramiin ja Discordiin (top 3 luokittain, sää, väyläisäntä)
 
 > **PDGA:han haetaan vain kerran päivässä** (PDGA:n vaatimus). Kiekkolista, kiekkojen kuvat ja
 > pelaajien PDGA-profiilit haetaan yhdellä kertaa aamuisin (`PDGA_HOUR`), ja komennot näyttävät
@@ -52,7 +53,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
 | `/julkaisu tarina formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, kisat, keli, tapahtuma. Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat |
-| `/julkaisu instagramtesti` | Tarkistaa Instagram-yhteyden, tilin ja julkaisuoikeuden (päivän kiintiö). Ei julkaise mitään |
+| `/julkaisu instagramtesti` | Tarkistaa Instagram- ja Facebook-yhteyden, tilin ja julkaisuoikeuden (päivän kiintiö). Ei julkaise mitään |
 | `/infopaketti` | Lähettää kanavalle infopaketin botin toiminnoista ja säännöistä (säännöt tiedostosta `data/saannot.md`) |
 | `/rata kiinni` · `/rata auki` · `/rata automaattinen` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon) |
 
@@ -101,7 +102,7 @@ komennolla `/asetukset kanava` → *Keli ja rata*.
 | "Rekisteröityä voit näihin kilpailuihin:" (teksti) | samoin | heti kun ilmoittautuminen aukeaa (tarkistus 15 min välein tietokannasta) |
 | Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | hakupäivien haun jälkeen |
 | Oman maakunnan viikkarien palkintosijat (teksti) | Viikko- ja parikisat | tunnin välein pelattujen kisojen jälkeen |
-| Kotiradan viikkarin tulosvideo (myös Instagramiin, kun `INSTAGRAM_AUTO_PUBLISH=true`) | Tulokset ja kisat | samoin |
+| Kotiradan viikkarin raportti ja tulosvideo (myös Instagramiin ja Facebook-sivulle, `INSTAGRAM_AUTO_PUBLISH` / `FACEBOOK_AUTO_PUBLISH`) | Tulokset ja kisat | samoin |
 | Viikon tulokset seuran jäseniltä (video) | Tulokset ja kisat | sunnuntaina klo 20 (`CLUB_WEEK_HOUR`) |
 | Uudet PDGA-hyväksytyt kiekot | Uudet kiekot | kerran vuorokaudessa |
 | Aamukooste: PDGA-kisat 30 pv eteenpäin | PDGA-kisat | joka aamu klo 7 (`DAILY_DIGEST_HOUR`) |

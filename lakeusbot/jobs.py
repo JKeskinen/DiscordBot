@@ -315,11 +315,15 @@ class Jobs(commands.Cog):
             await self.db.save_results(results, now)
             await self.db.mark([row.id], "results_posted")
             podiums = await self._record_club_results(row, results, members)
-            if row.region == self.bot.config.home_region and row.kind is not Kind.PDGA:
-                await self.bot.send_to("weekly", embeds=[fmt.results_embed(row, results, members)])
             social = self.bot.get_cog("Social")
-            if social is not None:   # kotiradan viikkarin tulosvideo Discordiin ja Instagramiin
-                await social.publish_weekly_results(row, results)
+            home_weekly = social is not None and social.is_home_weekly(row)
+            if home_weekly:   # kotiradan viikkarin raportti Discordiin, Instagramiin ja Facebook-sivulle
+                try:
+                    await social.publish_weekly_results(row, results)
+                except Exception:
+                    log.exception("Viikkariraportin julkaisu epäonnistui (%s)", row.id)
+            elif row.region == self.bot.config.home_region and row.kind is not Kind.PDGA:
+                await self.bot.send_to("weekly", embeds=[fmt.results_embed(row, results, members)])
             if podiums:
                 await self.congratulate(podiums)
             await asyncio.sleep(1)

@@ -72,8 +72,8 @@ def test_weekly_results_story():
     story = weekly_results_story(Brand("Lakeus Disc Golf"), res, datetime(2026, 12, 2, 18, tzinfo=TZ), "https://x",
                                  animate=False)
     assert story.data[:4] == b"\x89PNG"
-    assert "MPO\n1. Aino -4\n2. Eero -1" in story.caption and "Ville" not in story.caption
-    assert "Kaikki tulokset: https://x" in story.caption
+    assert "MPO (3 pelaajaa)\n1. Aino −4\n2. Eero −1" in story.caption and "Ville" not in story.caption
+    assert "Täydet tulokset: https://x" in story.caption
 
 def test_class_winner_without_class():
     now = datetime(2026, 12, 6, 20, 0, tzinfo=TZ)

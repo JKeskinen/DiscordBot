@@ -106,6 +106,9 @@ class CompetitionResults:
     name: str
     rows: list[ResultRow] = field(default_factory=list)
     handicap: list[HandicapRow] = field(default_factory=list)
+    date: str = ""                 # pelipäivä Metrixin rajapinnasta, esim. "2026-09-20"
+    time: str = ""                 # alkamisaika, esim. "14:00:00"
+    course: str = ""               # rata ja layout, esim. "Ahonkylä Disc Golf → NEW 2026"
 
     def podium_by_class(self, top: int = 3) -> dict[str, list[ResultRow]]:
         """Palauttaa jokaisen luokan kolme parasta (tasapisteet mukaan lukien)."""
