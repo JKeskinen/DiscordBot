@@ -102,3 +102,17 @@ def _parse_classes(soup: BeautifulSoup) -> list[ClassInfo]:
         if key in counts:
             info.registered = counts[key]
     return list(classes.values())
+
+
+def page_lines(text: str) -> str:
+    """Kisasivun teksti riveittäin (kuvaus, kommentti ja otsikko), esim. väyläisäntien etsimiseen.
+
+    Rivinvaihdot säilyvät, jotta "ISÄNTÄ: VÄYLÄ 3 - …" -rivit erottuvat toisistaan.
+    """
+    soup = BeautifulSoup(text, "html.parser")
+    for tag in soup(["script", "style"]):
+        tag.decompose()
+    for br in soup.find_all("br"):
+        br.replace_with("\n")
+    raw = soup.get_text("\n")
+    return "\n".join(line.strip() for line in raw.splitlines())

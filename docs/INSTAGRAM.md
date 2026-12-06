@@ -1,4 +1,4 @@
-# Instagram-tarinoiden julkaisu
+# Instagram-tarinoiden ja Facebook-sivun julkaisut
 
 Botti voi julkaista tarinat (kelitervehdys, tulevat kisat, tapahtumat) suoraan seuran
 Instagramiin Metan virallisella rajapinnalla. **Instagramin salasanaa ei koskaan laiteta
@@ -117,6 +117,39 @@ muutetaan lyhyeksi videoksi, koska rajapinta ottaa koneelta suoraan vain videoit
 
 Ilman `kohde`-valintaa komento tekee pelkän esikatselun. `kohde:Discordin tuloskanava` julkaisee vain Discordiin, `kohde:Discord ja Instagram` molempiin.
 
+## 7. Facebook-sivu: tarinat ja viikkariraportti
+
+Botti voi julkaista kaikki tarinat myös seuran Facebook-sivun tarinoiksi, ja kotiradan
+viikkarin raportin sivun syötteeseen. Samaa sivun tunnusta voi käyttää, kunhan siinä on
+lisäksi oikeus **`pages_manage_posts`**.
+
+1. Tee tunnus uudelleen kohdan 4 mukaan, mutta lisää oikeuksiin myös:
+   - `pages_manage_posts`
+   - `pages_read_engagement` ja `pages_show_list` (ovat jo listassa)
+2. Hyväksy, että sovellus saa julkaista seuran sivulle. Jatka kohdat 4.5–4.6 (pidennys ja
+   `me/accounts`). Uusi sivun tunnus kelpaa sekä Instagramiin että Facebookiin.
+3. Päivitä `.env`:
+
+   ```
+   INSTAGRAM_ACCESS_TOKEN=<uusi sivun tunnus>
+   FACEBOOK_PAGE_ID=<sivun id me/accounts-hausta>
+   FACEBOOK_AUTO_PUBLISH=true
+   ```
+
+   Jos haluat Facebookille oman tunnuksen, laita se kohtaan `FACEBOOK_ACCESS_TOKEN`. Tyhjänä
+   käytetään `INSTAGRAM_ACCESS_TOKEN`ia.
+4. Käynnistä botti uudelleen ja aja `/julkaisu instagramtesti`. Se näyttää nyt myös sivun nimen.
+
+Sovellus voi pysyä kehitystilassa: kun julkaiset vain omalle sivullesi ja olet sovelluksen
+ylläpitäjä, Metan tarkastusta ei tarvita.
+
+### Facebook-ryhmä
+
+Botti **ei voi julkaista ryhmään**. Meta poisti ryhmien rajapinnan (`publish_to_groups`) kaikista
+versioista huhtikuussa 2024, myös sivuilta, jotka ovat ryhmän ylläpitäjiä. Siksi viikkariraportti
+julkaistaan seuran sivulle, ja sieltä sen jakaa ryhmään käsin: avaa julkaisu sivulla →
+**Jaa** → **Jaa ryhmään** → valitse ryhmä ja jaa sivuna.
+
 ## Miten botti julkaisee
 
 - **Aamun kelitervehdys** (klo 8 hyvän kelin päivinä) julkaistaan automaattisesti, kun
@@ -125,9 +158,16 @@ Ilman `kohde`-valintaa komento tekee pelkän esikatselun. `kohde:Discordin tulos
 - **Viikon tulokset seuran jäseniltä** (sunnuntaisin klo 20, `CLUB_WEEK_HOUR`) julkaistaan samoin
   automaattisesti, jos viikolla on tuloksia. Tiedot tulevat Metrixin seuran aktiivisuussyötteestä
   (`METRIX_CLUB_ID`, botin Metrix-tili). Käsin: `/julkaisu tarina formaatti:Viikko kohde:Instagram`.
-- **Kotiradan viikkarin tulokset** (luokittain top 3) julkaistaan automaattisesti heti, kun tulokset
-  löytyvät: tarinana ja tavallisena julkaisuna (lyhyt Reel-video, koska kuvan julkaisu syötteeseen
-  vaatisi julkisen verkko-osoitteen). Käsin: `/julkaisu tarina formaatti:Viikkari kohde:Instagram`.
+- **Kotiradan viikkarin raportti** julkaistaan automaattisesti heti, kun tulokset löytyvät:
+  Instagramiin tarinana ja tavallisena julkaisuna (lyhyt Reel-video, koska kuvan julkaisu syötteeseen
+  vaatisi julkisen verkko-osoitteen), Facebook-sivulle tarinana ja kuvajulkaisuna, ja Discordiin.
+  Kaikissa on sama teksti: luokittain top 3 (jaetut sijat T1, T2, T3), osallistujamäärät, sää
+  kisan ajalta (Ilmatieteen laitoksen havainnot), tiukat kamppailut, kiitos väyläisännälle
+  (kisan kuvauksen rivi `ISÄNTÄ: VÄYLÄ 3 - …`, ilman isäntää ei kiitosriviä) ja seuraava viikkari.
+  Käsin: `/julkaisu tarina formaatti:Viikkari kohde:Instagram ja Facebook-sivu`.
+- **Kaikki tarinat** menevät Instagramin lisäksi Facebook-sivun tarinoiksi, kun `FACEBOOK_PAGE_ID`
+  on asetettu ja `FACEBOOK_AUTO_PUBLISH=true` (käsin julkaistut aina, kun sivu on asetettu).
+  Jos toinen palvelu ei vastaa, toiseen julkaistaan silti.
 - **Muut tarinat** julkaistaan käsin `/julkaisu tarina` -komennolla.
 - Jos Discordiin on asetettu kelikanava (`/asetukset kanava` → Keli ja rata), sinne lähetetään
   lisäksi kopio. Ilman kanavaa Discordiin ei lähetetä mitään.
@@ -141,6 +181,8 @@ Ilman `kohde`-valintaa komento tekee pelkän esikatselun. `kohde:Discordin tulos
 | `Invalid OAuth access token` | Tunnus on väärä tai peruttu. Tee uusi kohdan 4 mukaan. |
 | `(#10) Application does not have permission` | Oikeus puuttuu. Lisää kohdan 4.3 oikeudet ja tee tunnus uudelleen. |
 | `Instagram ei hyväksynyt videota` | Video ei kelpaa tarinaksi (pituus 3–60 s, H.264, enintään 100 Mt). Botin videot täyttävät nämä; kerro virheestä. |
+| `Requires pages_manage_posts` (Facebook) | Tunnuksesta puuttuu Facebook-oikeus. Tee tunnus uudelleen kohdan 7 mukaan. |
 | `Instagram-tunnuksia ei ole asetettu` | `.env`-tiedostosta puuttuu `INSTAGRAM_USER_ID` tai `INSTAGRAM_ACCESS_TOKEN`. |
 
-Metan ohjeet: <https://developers.facebook.com/docs/instagram-platform/content-publishing/>
+Metan ohjeet: <https://developers.facebook.com/docs/instagram-platform/content-publishing/> ja
+<https://developers.facebook.com/docs/page-stories-api> (Facebook-sivun tarinat)

@@ -27,8 +27,12 @@ ja/tai Discordin kelikanavalle (`/asetukset kanava` → Keli ja rata), jos sella
 Teksti valitaan kelin tason mukaan (stories.py: OPEN_TEXTS ja CLOSED_SUBS), ja mukana on
 auringonlasku ja viimeinen aloitusaika (services/sun.py).
 
-Kotiradan viikkarin tulokset julkaistaan automaattisesti heti, kun ne löytyvät (jobs.py):
-tarinana ja tavallisena julkaisuna (Reel-video), jos INSTAGRAM_AUTO_PUBLISH=true.
+Kotiradan viikkarin raportti (weekly_report.py) julkaistaan automaattisesti heti, kun tulokset
+löytyvät (jobs.py): Discordiin, Instagramiin tarinana ja Reel-videona sekä Facebook-sivulle
+tarinana ja kuvajulkaisuna. Ryhmään sivun julkaisu jaetaan käsin (ryhmille ei ole rajapintaa).
+
+Kaikki tarinat julkaistaan Instagramin lisäksi seuran Facebook-sivun tarinoiksi
+(services/facebook.py), kun FACEBOOK_PAGE_ID on asetettu ja FACEBOOK_AUTO_PUBLISH=true.
 
 Juhlapäivinä (holidays.py: uusi vuosi, vappu, juhannus, itsenäisyyspäivä, joulu ja muut pyhät)
 aamun tervehdys on juhlatervehdys kelitervehdyksen sijaan, kelistä riippumatta. Kuvat
@@ -54,17 +58,20 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
-from .competition_day import discord_text
+from .competition_day import discord_text, discord_text_full
 from ..bot import CHANNEL_KEYS
 from ..services.fgr import ATTRIBUTION, CourseStatus, FgrClient
 from ..services.http import FetchError
+from ..services.facebook import FacebookClient
 from ..services.instagram import InstagramClient, InstagramError
+from ..services.metrix_competition import page_lines
 from ..services.metrix_activity import ACTIVITY_URL, build_week, parse_activity, played_between, week_start, winners
 from ..services.metrix_results import fetch_results
 from ..holidays import caption as holiday_caption, holiday_for, holiday_photos, next_holiday
 from ..models import Kind
 from ..services.sun import daylight_note, sunset
-from ..services.weather import Forecast, fetch_forecast, forecast_url
+from ..services.weather import Forecast, Observation, fetch_forecast, fetch_observation, forecast_url
+from ..weekly_report import build_report, parse_hosts, split_message
 from ..stories import (
     Brand,
     Story,
@@ -88,6 +95,7 @@ log = logging.getLogger(__name__)
 OVERRIDE_KEY = "course.override"        # "" = automaattinen, "open", "closed:<syy>"
 LAST_GREETING_KEY = "greeting.last_date"
 SKIPPED_GREETING_KEY = "greeting.skipped_date"   # päivä, jolloin sää esti tervehdyksen
+WEEKLY_WEATHER_HOURS = 2                # viikkarin sää: havainnot kisan alusta näin monta tuntia
 PLAY_START_HOUR, PLAY_END_HOUR = 9, 21   # heittoaika kelin tasoa varten: klo 9 – auringonlasku (enintään 21)
 GREETING_WINDOW_HOURS = 3   # tervehdys tehdään klo GREETING_HOUR … +3 h, jos se ei ole vielä mennyt
 LAST_CLUB_WEEK_KEY = "club_week.last_date"
@@ -105,8 +113,8 @@ FORMAT_CHOICES = [
 TARGET_CHOICES = [
     app_commands.Choice(name="Esikatselu vain minulle", value="esikatselu"),
     app_commands.Choice(name="Discordin tuloskanava", value="discord"),
-    app_commands.Choice(name="Instagram", value="instagram"),
-    app_commands.Choice(name="Discord ja Instagram", value="molemmat"),
+    app_commands.Choice(name="Instagram ja Facebook-sivu", value="instagram"),
+    app_commands.Choice(name="Discord, Instagram ja Facebook-sivu", value="molemmat"),
 ]
 
 
@@ -143,6 +151,20 @@ class Social(commands.Cog):
     def instagram(self) -> InstagramClient:
         c = self.bot.config
         return InstagramClient(self.bot._session, c.instagram_user_id, c.instagram_token)
+
+    @property
+    def facebook(self) -> FacebookClient:
+        c = self.bot.config
+        return FacebookClient(self.bot._session, c.facebook_page_id, c.facebook_token)
+
+    def can_publish(self, auto: bool = True) -> bool:
+        """Voiko tarinan julkaista someen (Instagram tai Facebook-sivu).
+
+        `auto` = automaattinen julkaisu: vain palveluihin, joiden *_AUTO_PUBLISH on päällä.
+        """
+        cfg = self.bot.config
+        return (((cfg.instagram_auto or not auto) and self.instagram.configured)
+                or ((cfg.facebook_auto or not auto) and self.facebook.configured))
 
     @property
     def fgr(self) -> FgrClient:
@@ -295,30 +317,85 @@ class Social(commands.Cog):
                  if self.is_home_weekly(r)]
         return found[-1] if found else None
 
-    def weekly_story(self, row: "CompRow", results: "CompetitionResults") -> Story:
-        return weekly_results_story(self.brand, results, row.start_at, f"{row.url}&view=result")
+    # -------------------------------------------------------------- #
+    # Kotiradan viikkarin raportti (weekly_report.py)
+    # -------------------------------------------------------------- #
+    async def weekly_report(self, row: "CompRow", results: "CompetitionResults") -> str:
+        """Viikkariraportti: luokittain top 3, osallistujat, sää, kamppailut, isäntä ja seuraava viikkari."""
+        hosts = await self.weekly_hosts(row, results)
+        weather = await self.weekly_weather(row)
+        next_when = await self.next_home_weekly(row)
+        return build_report(results, row.start_at, row.url, hosts, weather, next_when, name=results.name or row.name)
+
+    async def weekly_hosts(self, row: "CompRow", results: "CompetitionResults"):
+        """Väyläisännät kisasivun kuvauksesta ("ISÄNTÄ: VÄYLÄ 3 - …"), muuten kisan nimestä."""
+        description = ""
+        try:
+            description = page_lines(await self.bot.http_client.get_text(row.url))
+        except Exception as exc:     # sivu ei auennut: isäntä haetaan vielä kisan nimestä
+            log.warning("Viikkarin kisasivu ei auennut isäntien hakuun (%s): %s", row.id, exc)
+        return parse_hosts(description, results.name or row.name)
+
+    async def weekly_weather(self, row: "CompRow") -> Observation | None:
+        """Havaittu sää kisan ajalta (alku + WEEKLY_WEATHER_HOURS), Ilmatieteen laitos."""
+        if row.start_at is None:
+            return None
+        end = min(row.start_at + timedelta(hours=WEEKLY_WEATHER_HOURS), self.bot.now())
+        if end <= row.start_at:
+            return None
+        try:
+            return await fetch_observation(self.bot.http_client, self.bot.config.weather_place, row.start_at, end)
+        except Exception as exc:     # ilman säätä raportista jää vain säärivi pois
+            log.warning("Viikkarin säähavaintoja ei saatu: %s", exc)
+            return None
+
+    async def next_home_weekly(self, row: "CompRow") -> datetime | None:
+        """Seuraavan kotiradan viikkarin alkamisaika (tulevat 3 viikkoa), jos se on tiedossa."""
+        if row.start_at is None:
+            return None
+        for other in await self.home_competitions(21):
+            if (other.id != row.id and other.start_at and self.is_home_weekly(other)
+                    and other.start_at.date() > row.start_at.date()):
+                return other.start_at
+        return None
+
+    def weekly_story(self, row: "CompRow", results: "CompetitionResults", report: str = "") -> Story:
+        """Tulosvideo (tarina) ja sen pysäytyskuva Facebook-sivun julkaisuun. Saatetekstinä raportti."""
+        story = weekly_results_story(self.brand, results, row.start_at, row.url, report=report)
+        still = weekly_results_story(self.brand, results, row.start_at, row.url, animate=False, report=report)
+        story.still = still.data
+        return story
+
+    async def build_weekly(self, row: "CompRow", results: "CompetitionResults") -> Story:
+        report = await self.weekly_report(row, results)
+        return await asyncio.to_thread(self.weekly_story, row, results, report)
 
     async def publish_weekly_results(self, row: "CompRow", results: "CompetitionResults") -> bool:
-        """Kotiradan viikkarin tulosvideo Discordin tuloskanavalle ja Instagramiin (tarina + Reel).
+        """Kotiradan viikkarin raportti Discordiin, Instagramiin ja Facebook-sivulle.
 
-        Kutsutaan jobs.py:stä, kun tulokset löytyvät. Instagramiin vain, jos INSTAGRAM_AUTO_PUBLISH=true.
+        - viikkokisakanava: raportti tekstinä
+        - tuloskanava: tulosvideo ja raportti
+        - Instagram: tarina ja Reel (saatetekstinä raportti), jos INSTAGRAM_AUTO_PUBLISH=true
+        - Facebook-sivu: tarina ja kuvajulkaisu raportin kanssa, jos FACEBOOK_AUTO_PUBLISH=true.
+          Sivun julkaisun voi jakaa ryhmään käsin (ryhmiin ei ole rajapintaa).
+        Kutsutaan jobs.py:stä, kun tulokset löytyvät.
         """
-        cfg = self.bot.config
         if not self.is_home_weekly(row):
             return False
-        to_instagram = cfg.instagram_auto and self.instagram.configured
-        if not to_instagram and not await self.bot.channel_id("results"):
-            return False
-        story = await asyncio.to_thread(self.weekly_story, row, results)
-        content, file = self._public_message(story)
-        done = await self.bot.send_to("results", content=content, files=[file])
-        if to_instagram:
-            try:
-                await self.publish_instagram(story)
-                await self.publish_instagram_feed(story)
-                done = True
-            except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
-                log.warning("Viikkarin tulosten Instagram-julkaisu epäonnistui: %s", exc)
+        story = await self.build_weekly(row, results)
+        report = discord_text_full(story.caption)
+        done = False
+        for part in split_message(report):
+            done = await self.bot.send_to("weekly", content=part) or done
+        parts = split_message(report)
+        file = discord.File(io.BytesIO(story.data), filename=story.filename)
+        if await self.bot.send_to("results", content=parts[0], files=[file]):
+            done = True
+            for part in parts[1:]:
+                await self.bot.send_to("results", content=part)
+        if self.can_publish():
+            ok, _ = await self.publish_story(story, feed=True)
+            done = done or ok
         return done
 
     # -------------------------------------------------------------- #
@@ -335,6 +412,38 @@ class Social(commands.Cog):
         caption = story.caption if len(story.caption) <= CAPTION_LIMIT else story.caption[:CAPTION_LIMIT] + "…"
         content = f"Saateteksti Instagramiin:\n```\n{caption}\n```"
         return content, discord.File(io.BytesIO(story.data), filename=story.filename)
+
+    async def publish_story(self, story: Story, auto: bool = True, feed: bool = False) -> tuple[bool, list[str]]:
+        """Tarina Instagramiin ja seuran Facebook-sivulle. Palauttaa (onnistuiko jokin, viestit).
+
+        `auto` = automaattinen julkaisu: vain palveluihin, joiden *_AUTO_PUBLISH on päällä.
+        `feed` = lisäksi tavallisena julkaisuna: Instagramiin Reel, Facebook-sivulle kuva ja teksti.
+        Yhden palvelun virhe ei estä toista.
+        """
+        cfg = self.bot.config
+        ok, notes = False, []
+        if (cfg.instagram_auto or not auto) and self.instagram.configured:
+            try:
+                await self.publish_instagram(story)
+                if feed:
+                    await self.publish_instagram_feed(story)
+                ok = True
+                notes.append("Julkaistu Instagramiin" + (" tarinana ja tavallisena julkaisuna." if feed else " tarinana."))
+            except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
+                log.warning("Instagram-julkaisu epäonnistui (%s): %s", story.filename, exc)
+                notes.append(f"Instagram-julkaisu epäonnistui: {exc}")
+        if (cfg.facebook_auto or not auto) and self.facebook.configured:
+            try:
+                await self.facebook.publish_story(story.data, story.filename)
+                if feed:
+                    image = story.still or story.data
+                    await self.facebook.publish_photo_post(image, discord_text_full(story.caption))
+                ok = True
+                notes.append("Julkaistu Facebook-sivulle" + (" tarinana ja julkaisuna." if feed else " tarinana."))
+            except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
+                log.warning("Facebook-julkaisu epäonnistui (%s): %s", story.filename, exc)
+                notes.append(f"Facebook-julkaisu epäonnistui: {exc}")
+        return ok, notes
 
     async def publish_instagram(self, story: Story) -> str:
         """Julkaisee tarinan Instagramiin. Kuva muutetaan ensin lyhyeksi videoksi. Palauttaa julkaisun id:n."""
@@ -395,10 +504,10 @@ class Social(commands.Cog):
                 f"Huom: sääennustetta ei saatu, joten videossa ei ole säätä eikä sääefektejä. Syy: {self.forecast_error}",
                 ephemeral=True)
 
-    @julkaisu.command(name="instagramtesti", description="Tarkista Instagram-yhteys ja julkaisuoikeus (ei julkaise mitään)")
+    @julkaisu.command(name="instagramtesti", description="Tarkista Instagram- ja Facebook-yhteys (ei julkaise mitään)")
     async def julkaisu_instagramtesti(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
-        steps = await self.instagram.check()
+        steps = await self.instagram.check() + await self.facebook.check()
         lines = [("✅ " if ok else "❌ ") + text for ok, text in steps]
         lines.append("Kaikki kunnossa." if all(ok for ok, _ in steps) else "Ohje: docs/INSTAGRAM.md")
         await interaction.followup.send("\n".join(lines), ephemeral=True)
@@ -428,7 +537,7 @@ class Social(commands.Cog):
             found = await self.latest_home_weekly(kisa.strip() if kisa else None)
             if found is None:
                 return [], "Kotiradan viikkarin tuloksia ei löytynyt (30 päivän ajalta)."
-            return [await asyncio.to_thread(self.weekly_story, *found)], ""
+            return [await self.build_weekly(*found)], ""
         if fmt_ == "aktiivisuus":
             comp_day = self.bot.get_cog("CompetitionDay")
             acts = await comp_day.activities() if comp_day else None
@@ -457,18 +566,12 @@ class Social(commands.Cog):
             notes.append(f"✅ Julkaistu Discordiin ({label})." if all(sent) else
                          f"⚠️ Discord-julkaisu ei onnistunut: aseta kanava (/asetukset kanava → {label}).")
         if target in ("instagram", "molemmat"):
-            if not self.instagram.configured:
-                notes.append("Instagram-tunnuksia ei ole asetettu, joten Instagramiin ei julkaistu (docs/INSTAGRAM.md).")
+            if not self.can_publish(auto=False):
+                notes.append("Instagram- ja Facebook-tunnuksia ei ole asetettu, joten someen ei julkaistu (docs/INSTAGRAM.md).")
             else:
-                try:
-                    for story in stories:
-                        await self.publish_instagram(story)
-                        if feed:
-                            await self.publish_instagram_feed(story)
-                    notes.append("✅ Julkaistu Instagramiin" + (" tarinana ja tavallisena julkaisuna." if feed else " tarinana."))
-                except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
-                    log.warning("Instagram-julkaisu epäonnistui: %s", exc)
-                    notes.append(f"⚠️ Instagram-julkaisu epäonnistui: {exc}")
+                for story in stories:
+                    _, msgs = await self.publish_story(story, auto=False, feed=feed)
+                    notes += msgs
         await interaction.followup.send("\n".join(notes), ephemeral=True)
 
     # -------------------------------------------------------------- #
@@ -546,13 +649,8 @@ class Social(commands.Cog):
             await self.db.set_setting(SKIPPED_GREETING_KEY, today)
             return False
         done = False
-        cfg = self.bot.config
-        if cfg.instagram_auto and self.instagram.configured:
-            try:
-                await self.publish_instagram(story)
-                done = True
-            except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
-                log.warning("Kelitervehdyksen Instagram-julkaisu epäonnistui: %s", exc)
+        if self.can_publish():
+            done, _ = await self.publish_story(story)
         content, file = self._public_message(story)
         if await self.bot.send_to("social", content=content, files=[file]):
             done = True
@@ -582,12 +680,8 @@ class Social(commands.Cog):
             log.info("Viikon tulokset ohitettu: ei tuloksia")
             return False
         done = False
-        if self.bot.config.instagram_auto and self.instagram.configured:
-            try:
-                await self.publish_instagram(story)
-                done = True
-            except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
-                log.warning("Viikon tulosten Instagram-julkaisu epäonnistui: %s", exc)
+        if self.can_publish():
+            done, _ = await self.publish_story(story)
         content, file = self._public_message(story)
         if await self.bot.send_to("results", content=content, files=[file]):
             done = True

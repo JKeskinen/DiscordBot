@@ -174,6 +174,9 @@ class Config:
     instagram_user_id: str = ""          # Instagram-ammattilaistilin id (docs/INSTAGRAM.md)
     instagram_token: str = ""            # sivun pääsytunnus (salaisuus, vain .env-tiedostoon)
     instagram_auto: bool = True          # aamun kelitervehdys julkaistaan Instagramiin automaattisesti
+    facebook_page_id: str = ""           # seuran Facebook-sivun id: tarinat myös sivulle (docs/INSTAGRAM.md)
+    facebook_token: str = ""             # sivun pääsytunnus (oletus INSTAGRAM_ACCESS_TOKEN), vaatii pages_manage_posts
+    facebook_auto: bool = True           # automaattiset tarinat ja viikkariraportti myös Facebook-sivulle
     club_week_hour: int = 20             # viikon tulokset -tarina sunnuntaisin tähän aikaan, -1 = ei automaattista
     greeting_hour: int = 8               # kelitervehdyksen kellonaika, -1 = ei automaattista tervehdystä
     comp_morning_hour: int = 9           # kisapäivän "Onnea kisaan!" -tsemppi tähän aikaan, -1 = ei automaattista
@@ -253,6 +256,10 @@ class Config:
             instagram_user_id=os.environ.get("INSTAGRAM_USER_ID", "").strip(),
             instagram_token=os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip(),
             instagram_auto=_bool("INSTAGRAM_AUTO_PUBLISH", True),
+            facebook_page_id=os.environ.get("FACEBOOK_PAGE_ID", "").strip(),
+            facebook_token=(os.environ.get("FACEBOOK_ACCESS_TOKEN", "").strip()
+                            or os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()),
+            facebook_auto=_bool("FACEBOOK_AUTO_PUBLISH", True),
             greeting_hour=_int("GREETING_HOUR", 8),
             club_week_hour=_int("CLUB_WEEK_HOUR", 20),
             comp_morning_hour=_int("COMP_MORNING_HOUR", 9),

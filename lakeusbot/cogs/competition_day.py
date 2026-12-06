@@ -27,7 +27,6 @@ import re
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
-import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
@@ -50,7 +49,6 @@ from ..services.competition_day import (
     upcoming_competitions,
 )
 from ..services.http import FetchError
-from ..services.instagram import InstagramError
 from ..services.metrix_activity import ACTIVITY_URL, Activity, parse_activity
 from ..services.metrix_lists import classify
 from ..services.metrix_results import fetch_results
@@ -78,10 +76,15 @@ DISCORD_LIMIT = 1900
 EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u2300-\u23FF\uFE0F\u200D\u20E3]")
 
 
-def discord_text(caption: str) -> str:
-    """Instagramin saateteksti Discordiin: ilman hashtageja ja emojeja."""
+def discord_text_full(caption: str) -> str:
+    """Instagramin saateteksti ilman hashtag-rivejä ja emojeja (Discord ja Facebook-sivu)."""
     lines = (EMOJI_RE.sub("", line).strip() for line in caption.splitlines() if not line.lstrip().startswith("#"))
-    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
+def discord_text(caption: str) -> str:
+    """Saateteksti Discordiin yhtenä viestinä (lyhennetään Discordin rajaan)."""
+    text = discord_text_full(caption)
     return text if len(text) <= DISCORD_LIMIT else text[:DISCORD_LIMIT] + "…"
 
 
@@ -278,12 +281,9 @@ class CompetitionDay(commands.Cog):
             instagram = cfg.comp_instagram and cfg.instagram_auto
         done = False
         social = self.bot.get_cog("Social")
-        if instagram and social is not None and social.instagram.configured:
-            try:
-                await social.publish_instagram(story)
-                done = True
-            except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
-                log.warning("Kisapäivän Instagram-julkaisu epäonnistui: %s", exc)
+        if instagram and social is not None and social.can_publish():
+            ok, _ = await social.publish_story(story)     # Instagram ja Facebook-sivu
+            done = done or ok
         file = discord.File(io.BytesIO(story.data), filename=story.filename)
         if await self.bot.send_to("results", content=discord_text(story.caption), files=[file]):
             done = True

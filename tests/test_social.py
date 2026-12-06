@@ -474,7 +474,8 @@ async def test_holiday_replaces_weather_greeting(db):
 
     cog = social.Social.__new__(social.Social)
     cog.bot = SimpleNamespace(now=lambda: now, send_to=send_to,
-                              config=SimpleNamespace(holiday_photos="ei-ole", instagram_auto=False, club_name="Lakeus",
+                              config=SimpleNamespace(holiday_photos="ei-ole", instagram_auto=False, facebook_auto=False,
+                                                     club_name="Lakeus",
                                                      club_color="#ffcd00", club_logo="", club_photos="",
                                                      story_template="", club_video="", source_logos="",
                                                      club_photos_winter="", photo_sun="", story_photos="",

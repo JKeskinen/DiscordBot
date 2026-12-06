@@ -294,3 +294,63 @@ async def fetch_forecast(http: HttpClient, place: str, day: datetime, tz: ZoneIn
     """Hakee päivän ennusteen. Virhetilanteessa nostaa FetchError/ValueError (ET.ParseError)."""
     text = await http.get_text(forecast_url(place, latlon))
     return parse_forecast(text, place, day, tz)
+
+
+# --------------------------------------------------------------------------- #
+# Havainnot: millainen sää kisan aikana oli (viikkariraportti)
+# --------------------------------------------------------------------------- #
+OBS_QUERY = "fmi::observations::weather::simple"
+OBS_PARAMETERS = "t2m,ws_10min,r_1h"      # lämpötila, 10 min keskituuli, tunnin sademäärä
+
+
+@dataclass
+class Observation:
+    """Havaittu sää aikaväliltä (lähin sääasema paikkakunnalla)."""
+
+    temperature: float | None = None   # keskilämpötila °C
+    wind: float | None = None          # suurin keskituuli m/s
+    precipitation: float = 0.0         # sademäärä yhteensä mm
+
+    @property
+    def rained(self) -> bool:
+        return self.precipitation >= 0.3
+
+
+def observation_url(place: str, start: datetime, end: datetime) -> str:
+    """Havaintokysely tunnin välein. Paikkakunnan nimellä haetaan lähin sääasema."""
+    def iso(t: datetime) -> str:
+        return t.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    return FMI_URL + "?" + urlencode({
+        "service": "WFS", "version": "2.0.0", "request": "getFeature",
+        "storedquery_id": OBS_QUERY, "place": place, "parameters": OBS_PARAMETERS,
+        "starttime": iso(start), "endtime": iso(end), "timestep": "60",
+    })
+
+
+def parse_observation(xml_text: str) -> Observation | None:
+    """Poimii havainnot. None, jos lämpötilaa ei ole (asema ei vastannut)."""
+    root = ET.fromstring(xml_text)
+    values: dict[str, list[float]] = {}
+    for el in root.iter():
+        if _local_name(el.tag) != "BsWfsElement":
+            continue
+        fields = {_local_name(c.tag): (c.text or "").strip() for c in el}
+        try:
+            value = float(fields["ParameterValue"])
+        except (KeyError, ValueError):
+            continue
+        if not math.isnan(value):
+            values.setdefault(fields.get("ParameterName", ""), []).append(value)
+    temps = values.get("t2m", [])
+    if not temps:
+        return None
+    winds = values.get("ws_10min", [])
+    rain = [v for v in values.get("r_1h", []) if v > 0]     # -1 = ei sadetta
+    return Observation(temperature=sum(temps) / len(temps), wind=max(winds) if winds else None,
+                       precipitation=sum(rain))
+
+
+async def fetch_observation(http: HttpClient, place: str, start: datetime, end: datetime) -> Observation | None:
+    """Hakee havainnot väliltä start–end. Virhetilanteessa nostaa FetchError/ValueError (ET.ParseError)."""
+    return parse_observation(await http.get_text(observation_url(place, start, end)))

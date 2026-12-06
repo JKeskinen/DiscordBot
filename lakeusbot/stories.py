@@ -55,10 +55,11 @@ from .services.competition_day import (
 
 if TYPE_CHECKING:
     from .db import CompRow
-    from .models import CompetitionResults, ResultRow
+    from .models import CompetitionResults
     from .services.competition_day import DayCompetition, ResultBlock
     from .services.metrix_activity import CompetitionBlock
     from .services.weather import Forecast, WeatherLimits
+    from .weekly_report import ClassReport
 
 RGB = tuple[int, int, int]
 
@@ -97,6 +98,7 @@ class Story:
     data: bytes       # PNG, MP4 tai GIF
     filename: str     # esim. "tulevat-kisat.png"
     caption: str      # saateteksti Instagramiin
+    still: bytes = b""  # pysäytyskuva (PNG) tavalliseen Facebook-julkaisuun, tyhjä = ei ole
 
 
 @dataclass
@@ -788,32 +790,32 @@ def holiday_story(brand: Brand, title: str, subtitle: str, lines: tuple[str, ...
 # ------------------------------------------------------------------ #
 # Kotiradan viikkarin tulokset (luokittain top 3)
 # ------------------------------------------------------------------ #
-def _podium_lines(podiums: list[tuple[str, list["ResultRow"]]]) -> list[tuple[str, str, str]]:
+def _podium_lines(podiums: list["ClassReport"]) -> list[tuple[str, str, str]]:
+    """Luokka otsikkona ja sen alla sijoitus (jaettu sija T2), nimi ja tulos."""
     lines: list[tuple[str, str, str]] = []
-    for class_name, rows in podiums:
-        lines.append(("comp", class_name, ""))
-        lines += [("player", f"{r.place}. {r.name}", r.to_par) for r in rows]
+    for c in podiums:
+        lines.append(("comp", c.name, ""))
+        lines += [("player", f"{p.label}. {p.name}", p.to_par) for p in c.placings]
         lines.append(("gap", "", ""))
     return lines[:-1] if lines else lines
 
 
 def weekly_results_story(brand: Brand, results: "CompetitionResults", when: datetime | None = None,
-                         url: str = "", animate: bool = True) -> Story:
-    """Viikkarin tulokset: jokaisen luokan kolme parasta. Taustana kauden kuva."""
-    name = results.name.replace("&rarr;", "→")
-    podiums = list(results.podium_by_class().items())
+                         url: str = "", animate: bool = True, report: str = "") -> Story:
+    """Viikkarin tulokset: jokaisen luokan kolme parasta. Taustana kauden kuva.
+
+    `report` = viikkariraportti (weekly_report.build_report), joka on saatetekstinä sellaisenaan
+    Instagramissa, Facebookissa ja Discordissa. Ilman sitä tehdään raportti ilman säätä ja isäntiä.
+    """
+    from .weekly_report import build_report, class_reports, clean_title
+
+    name = clean_title(results.name)
+    podiums = class_reports(results)
     subtitle = _when(when) if when else ""
-    lines = [f"🏆 Tulokset: {name}", ""]
-    for class_name, rows in podiums:
-        lines.append(class_name)
-        lines += [f"{r.place}. {r.name} {r.to_par}".rstrip() for r in rows]
-        lines.append("")
-    lines.append("Kiitos kaikille heittäjille! 🥏")
-    if url:
-        lines.append(f"Kaikki tulokset: {url}")
-    lines += ["", f"#frisbeegolf #discgolf #viikkokisat {brand.hashtag}"]
+    caption = report or build_report(results, when, url)
+    caption += f"\n\n#frisbeegolf #discgolf #viikkokisat {brand.hashtag}"
     return _rows_story(brand, f"Tulokset: {name}", subtitle, len(podiums), lambda n: _podium_lines(podiums[:n]),
-                       when.date() if when else None, "viikkarin-tulokset", "\n".join(lines), animate)
+                       when.date() if when else None, "viikkarin-tulokset", caption, animate)
 
 
 # ------------------------------------------------------------------ #

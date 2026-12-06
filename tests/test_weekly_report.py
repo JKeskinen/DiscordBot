@@ -1,0 +1,142 @@
+"""Kotiradan viikkarin raportti (weekly_report.py): Ahonkylän viikkarit #11, 20.9.2026."""
+from __future__ import annotations
+
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from lakeusbot.models import CompetitionResults, ResultRow
+from lakeusbot.services.metrix_competition import page_lines
+from lakeusbot.services.weather import Observation, parse_observation
+from lakeusbot.weekly_report import (
+    Host,
+    battle_note,
+    build_report,
+    clean_class,
+    clean_title,
+    parse_hosts,
+    pretty_name,
+    split_message,
+    weather_sentence,
+)
+
+TZ = ZoneInfo("Europe/Helsinki")
+NAME = "Ahonkylän viikkarit #11 ISÄNTÄNÄ: POP PANKKI LAKEUS"
+
+
+def r(place, name, cls, total, par):
+    return ResultRow(place, name, cls, total=str(total), to_par=par)
+
+
+RESULTS = CompetitionResults("3796390", NAME, [
+    r(1, "Aleksi Koivisto", "Gold RPA", 58, "-3"), r(2, "Aaron Koivisto", "Gold RPA", 60, "-1"),
+    r(2, "Tomi Mäkelä", "Gold RPA", 60, "-1"),
+    r(1, "Johannes Hakala", "White RAD <935", 62, "+1"), r(2, "Jani Toivonen", "White RAD <935", 64, "+3"),
+    r(3, "Miikka Vuorenmaa", "White RAD <935", 65, "+4"), r(4, "Neljäs", "White RAD <935", 70, "+9"),
+    r(1, "Pekka Huhtanen", "Rating0 ILMAINEN", 71, "+10"), r(2, "Anssi Korpela", "Rating0 ILMAINEN", 72, "+11"),
+    r(3, "Nina Mäki-Mantila", "Rating0 ILMAINEN", 93, "+32"),
+])
+
+
+def test_report_matches_model():
+    hosts = parse_hosts("Ahonkylän viikkokisat SUNNUNTAINA klo 14:00.\nISÄNTÄ: VÄYLÄ 3 - POP PANKKI LAKEUS\n", NAME)
+    text = build_report(RESULTS, datetime(2026, 9, 20, 14, tzinfo=TZ), "https://discgolfmetrix.com/3796390", hosts,
+                        Observation(14.2, 3.1, 0.0), datetime(2026, 9, 27, 14, tzinfo=TZ))
+    assert text == """Ahonkylän viikkarit #11 su 20.9. – tulokset
+
+Kiitos kaikille 10 pelaajalle! Keli suosi: +14 astetta, poutaa ja heikkoa tuulta (3 m/s).
+
+Gold RPA (3 pelaajaa)
+1. Aleksi Koivisto 58 (−3)
+T2. Aaron Koivisto 60 (−1)
+T2. Tomi Mäkelä 60 (−1)
+Tiukka kärkikamppailu: kolme parasta kahden heiton sisällä.
+
+White RAD <935 (4 pelaajaa)
+1. Johannes Hakala 62 (+1)
+2. Jani Toivonen 64 (+3)
+3. Miikka Vuorenmaa 65 (+4)
+Tiukka kärkikamppailu: kolme parasta kolmen heiton sisällä.
+
+Rating0 (3 pelaajaa)
+1. Pekka Huhtanen 71 (+10)
+2. Anssi Korpela 72 (+11)
+3. Nina Mäki-Mantila 93 (+32)
+Voitto ratkesi yhdellä heitolla.
+
+Viikkarin isäntänä toimi POP Pankki Lakeus (väylä 3). Kiitos tuesta!
+
+Täydet tulokset: https://discgolfmetrix.com/3796390
+Seuraava viikkari su 27.9. klo 14. Tervetuloa!"""
+    assert not any(ord(c) > 0x2600 for c in text)       # ei emojeja
+
+
+def test_no_host_no_thanks():
+    plain = CompetitionResults("1", "Ahonkylän viikkarit #12", RESULTS.rows)
+    text = build_report(plain)
+    assert "isäntä" not in text.lower() and "Seuraava" not in text and "Keli" not in text
+
+
+def test_hosts():
+    assert parse_hosts("", NAME) == [Host("POP Pankki Lakeus")]
+    # nimi ja kuvaus: sama isäntä vain kerran, väylän kanssa
+    assert parse_hosts(f"{NAME}\nISÄNTÄ: VÄYLÄ 3 - POP PANKKI LAKEUS", NAME) == [Host("POP Pankki Lakeus", 3)]
+    many = "ISÄNNÄT:\nVÄYLÄ 3 - POP PANKKI LAKEUS\nVäylä 7 – Kahvila Kiekko Oy\n\nSääntöjä: PDGA"
+    assert parse_hosts(many) == [Host("POP Pankki Lakeus", 3), Host("Kahvila Kiekko Oy", 7)]
+    text = build_report(RESULTS, hosts=parse_hosts(many))
+    assert "Viikkarin isäntinä toimivat POP Pankki Lakeus (väylä 3) ja Kahvila Kiekko Oy (väylä 7). Kiitos tuesta!" in text
+    assert parse_hosts("Tervetuloa kaikki!", "Ahonkylän viikkarit #12") == []
+
+
+def test_names_and_classes():
+    assert pretty_name("POP PANKKI LAKEUS") == "POP Pankki Lakeus"
+    assert pretty_name("MÄKI-MANTILA KONE OY") == "Mäki-Mantila Kone Oy"
+    assert pretty_name("Kahvila Kiekko") == "Kahvila Kiekko"
+    assert clean_title(NAME) == "Ahonkylän viikkarit #11"
+    assert clean_title("Ahonkylän viikkarit 2026 &rarr; Ahonkylän viikkarit #11 ISÄNTÄNÄ: X") == "Ahonkylän viikkarit #11"
+    assert clean_class("Rating0 ILMAINEN") == "Rating0" and clean_class("Gold RPA") == "Gold RPA"
+
+
+def test_battle_notes():
+    rows = lambda *scores: [r(i + 1, f"P{i}", "A", s, "") for i, s in enumerate(scores)]  # noqa: E731
+    assert battle_note(rows(50, 50, 52)) == ""                       # tasan kärjessä: T1 riittää
+    assert battle_note(rows(50, 51, 60)) == "Voitto ratkesi yhdellä heitolla."
+    assert battle_note(rows(50, 52, 53)) == "Tiukka kärkikamppailu: kolme parasta kolmen heiton sisällä."
+    assert battle_note(rows(50, 55, 56)) == "Varma voitto, eroa kakkoseen viisi heittoa."
+    assert battle_note(rows(50, 53, 58)) == ""
+    assert battle_note(rows(50)) == ""
+
+
+def test_weather_sentences():
+    assert weather_sentence(None) == ""
+    assert weather_sentence(Observation(22, 2, 0)) == "Täydellinen keli: +22 astetta, poutaa ja heikkoa tuulta (2 m/s)."
+    assert weather_sentence(Observation(8, 4, 2.4)) == "Sää koetteli: sadetta, +8 astetta ja tuulta 4 m/s."
+    assert weather_sentence(Observation(-6, 2, 0)) == "Pakkaskeli: −6 astetta, poutaa ja heikkoa tuulta (2 m/s)."
+    assert weather_sentence(Observation(10, 9, 0)) == "Tuulinen keli (9 m/s) teki heitoista haastavia: +10 astetta ja poutaa."
+    assert weather_sentence(Observation(10, 6, 0)) == "Keli: +10 astetta, poutaa ja tuulta 6 m/s."
+    assert weather_sentence(Observation(1, 2, 0)) == "Keli suosi: +1 aste, poutaa ja heikkoa tuulta (2 m/s)."
+
+
+def test_parse_observation():
+    xml = """<wfs:FeatureCollection xmlns:wfs="http://www.opengis.net/wfs/2.0"
+      xmlns:BsWfs="http://xml.fmi.fi/schema/wfs/2.0">
+      {}
+    </wfs:FeatureCollection>"""
+    el = ("<wfs:member><BsWfs:BsWfsElement><BsWfs:Time>2026-09-20T11:00:00Z</BsWfs:Time>"
+          "<BsWfs:ParameterName>{}</BsWfs:ParameterName><BsWfs:ParameterValue>{}</BsWfs:ParameterValue>"
+          "</BsWfs:BsWfsElement></wfs:member>")
+    body = "".join(el.format(n, v) for n, v in [("t2m", 13.8), ("t2m", 14.6), ("ws_10min", 2.1), ("ws_10min", 3.4),
+                                                ("r_1h", -1), ("r_1h", "NaN")])
+    obs = parse_observation(xml.format(body))
+    assert obs == Observation(14.2, 3.4, 0.0) and not obs.rained
+    assert parse_observation(xml.format("")) is None
+
+
+def test_page_lines_keeps_rows():
+    html = "<html><body><h1>X</h1><div>Kuvaus<br>ISÄNTÄ: VÄYLÄ 3 - POP PANKKI LAKEUS<br>Hinta 3€</div></body></html>"
+    assert parse_hosts(page_lines(html)) == [Host("POP Pankki Lakeus", 3)]
+
+
+def test_split_message():
+    text = "\n\n".join("x" * 800 for _ in range(4))
+    parts = split_message(text)
+    assert len(parts) == 2 and all(len(p) <= 1900 for p in parts)
