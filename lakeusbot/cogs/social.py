@@ -57,7 +57,7 @@ from ..services.instagram import InstagramClient, InstagramError
 from ..services.metrix_activity import ACTIVITY_URL, build_week, parse_activity, played_between, week_start, winners
 from ..services.metrix_results import fetch_results
 from ..models import Kind
-from ..services.sun import daylight_note
+from ..services.sun import daylight_note, sunset
 from ..services.weather import Forecast, fetch_forecast, forecast_url
 from ..stories import (
     Brand,
@@ -81,6 +81,7 @@ log = logging.getLogger(__name__)
 OVERRIDE_KEY = "course.override"        # "" = automaattinen, "open", "closed:<syy>"
 LAST_GREETING_KEY = "greeting.last_date"
 SKIPPED_GREETING_KEY = "greeting.skipped_date"   # päivä, jolloin sää esti tervehdyksen
+PLAY_START_HOUR, PLAY_END_HOUR = 9, 21   # heittoaika kelin tasoa varten: klo 9 – auringonlasku (enintään 21)
 GREETING_WINDOW_HOURS = 3   # tervehdys tehdään klo GREETING_HOUR … +3 h, jos se ei ole vielä mennyt
 LAST_CLUB_WEEK_KEY = "club_week.last_date"
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
@@ -212,6 +213,11 @@ class Social(commands.Cog):
             sources.append(("fgr", ATTRIBUTION))
         now = self.bot.now()
         lat, lng = (course.lat, course.lng) if course is not None and course.lat and course.lng else cfg.home_latlon
+        if forecast is not None:
+            # Kelin taso, sääefekti ja sontsa-kehotus valoisan ajan mukaan (klo 9 – auringonlasku), jolloin
+            # heitetään. Iltasade pimeän tultua näkyy vain päivän kulku -rivillä.
+            dusk = sunset(now.date(), lat, lng, cfg.timezone) if lat and lng else None
+            forecast = forecast.window(PLAY_START_HOUR, min(dusk.hour, PLAY_END_HOUR) if dusk else 18)
         g = greeting_texts(
             cfg.home_course, status.is_open, forecast, cfg.weather_limits, nearby, next_comp,
             reason="" if status.reason in ("", "suljettu") else status.reason, footer=" · ".join(t for _, t in sources),

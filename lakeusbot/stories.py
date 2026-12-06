@@ -824,6 +824,7 @@ class Greeting:
     sources: tuple[tuple[str, str], ...] = ()   # ((avain, teksti), ...) alareunaan; logo korvaa tekstin
     temperature: float | None = None            # iso lämpötila sääkuvakkeen vieressä
     daylight: str = ""                          # "Aurinko laskee 15.02, joten aloita heitot 13.02"
+    day: str = ""                               # päivän kulku: "Aamupäivällä on aurinkoista, illasta alkaa satamaan."
 
 
 # Kelitervehdyksen tekstit kelin tason mukaan (services/weather.py: Forecast.level).
@@ -860,6 +861,7 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
     nice = level is not None or forecast is None       # ilman ennustetta tervehdys tehdään ilman säätietoja
     course = course or "Kotirata"
     weather = forecast.summary if forecast is not None else ""
+    day = forecast.day_course if forecast is not None else ""
     sky = sky_for_symbol(forecast.symbol) if forecast is not None else ""
     hours = tuple(forecast.next_hours(now)) if forecast is not None else ()
     temp = forecast.temperature if forecast is not None else None
@@ -872,7 +874,7 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
             title, sub = f"{course} on auki", "Tervetuloa heittämään!"
         items = (next_comp,) if next_comp else ()
         return Greeting(title, sub, weather, "Seuraava kisa:" if items else "", items, nice, sky, footer, hours,
-                        temperature=temp, daylight=daylight if nice else "")
+                        temperature=temp, daylight=daylight if nice else "", day=day)
     if reason == "talvikausi":
         title = f"{_genitive(course)} rata on talvikaudella suljettu"
     else:
@@ -880,7 +882,7 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
     sub = CLOSED_SUBS[level] if level else "Lähiradoilla pääsee heittämään."
     items = tuple(nearby[:6])
     return Greeting(title, sub, weather, "Suuntaa lähiradoille heittämään:" if items else "", items, nice, sky, footer,
-                    hours, temperature=temp, daylight=daylight if nice else "")
+                    hours, temperature=temp, daylight=daylight if nice else "", day=day)
 
 
 def _genitive(name: str) -> str:
@@ -931,6 +933,9 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, list[tuple
         y += layers[-1][0].height + 10
     if g.weather:
         layers.append((layer([(g.weather, _font(36), MUTED)]), y, 1.3))
+        y += layers[-1][0].height + (10 if g.day else 40)
+    if g.day:
+        layers.append((layer([(t, _font(34), MUTED) for t in _wrap(probe, g.day, _font(34), width, 2)]), y, 1.4))
         y += layers[-1][0].height + 40
     if g.items:
         lines = [(g.list_title, _font(38, True), TEXT)]
@@ -1169,6 +1174,10 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
     layers: list[tuple[Image.Image, float, float]] = []
     if weather:
         layers.append((_soft_text([(weather, _font(38), WHITE)]), y, PHOTO_TEXT_AT[0]))
+        y += layers[-1][0].height + (4 if g.day else 20)
+    if g.day:
+        layers.append((_soft_text([(t, _font(34), WHITE) for t in _wrap(probe, g.day, _font(34), width, 2)]), y,
+                       PHOTO_TEXT_AT[0]))
         y += layers[-1][0].height + 20
     title = [(t, _font(56, True), WHITE) for t in _wrap(probe, g.title, _font(56, True), width, 3)]
     layers.append((_soft_text(title), y, PHOTO_TEXT_AT[1]))
@@ -1499,6 +1508,8 @@ def greeting_caption(brand: Brand, g: Greeting) -> str:
         lines.append(f"🌅 {g.daylight}.")
     if g.weather:
         lines.append(f"Sää tänään: {g.weather}")
+    if g.day:
+        lines.append(g.day)
     if g.items:
         lines += ["", g.list_title] + [f"🥏 {n}" for n in g.items]
     if g.footer:
