@@ -183,7 +183,9 @@ CREATE TABLE IF NOT EXISTS lost_discs (
     color         TEXT NOT NULL DEFAULT '',
     name          TEXT NOT NULL DEFAULT '',
     created_at    INTEGER NOT NULL,
-    status        TEXT NOT NULL DEFAULT 'open'    -- open | closed
+    status        TEXT NOT NULL DEFAULT 'open',   -- open | closed
+    channel_id    TEXT,                -- julkinen ilmoitus Kadonneet kiekot -kanavalla
+    message_id    TEXT
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -875,16 +877,22 @@ class Database:
         await self.db.commit()
         return cur.lastrowid
 
+    async def set_lost_message(self, lost_id: int, channel_id: int, message_id: int) -> None:
+        await self.db.execute("UPDATE lost_discs SET channel_id = ?, message_id = ? WHERE id = ?",
+                              (str(channel_id), str(message_id), lost_id))
+        await self.db.commit()
+
     async def lost_discs(self, user_id: int | str | None = None) -> list[dict]:
         """Avoimet kadonneiden kiekkojen ilmoitukset (kaikki tai yhden käyttäjän)."""
-        sql = "SELECT id, user_id, text, manufacturer, model, color, name, created_at FROM lost_discs WHERE status = 'open'"
+        sql = ("SELECT id, user_id, text, manufacturer, model, color, name, created_at, channel_id, message_id"
+               " FROM lost_discs WHERE status = 'open'")
         params: tuple = ()
         if user_id is not None:
             sql += " AND user_id = ?"
             params = (str(user_id),)
         async with self.db.execute(sql + " ORDER BY id", params) as cur:
             rows = await cur.fetchall()
-        keys = ("id", "user_id", "text", "manufacturer", "model", "color", "name", "created_at")
+        keys = ("id", "user_id", "text", "manufacturer", "model", "color", "name", "created_at", "channel_id", "message_id")
         return [dict(zip(keys, r)) for r in rows]
 
     async def close_lost_disc(self, lost_id: int, user_id: int | str) -> bool:

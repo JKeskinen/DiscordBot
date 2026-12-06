@@ -72,6 +72,8 @@ def test_commands_and_db(tmp_path):
         assert (await db.found_discs())[0]["model"] == "PD"
         assert [r["id"] for r in await db.old_found_discs(now + timedelta(days=200))] == [disc_id]
         lost = await db.add_lost_disc(5, fd.parse("PD punainen, nimi Matti Meikäläinen", CATALOG), now)
+        await db.set_lost_message(lost, 30, 40)
+        assert (await db.lost_discs(5))[0]["message_id"] == "40"
         assert fd.matches(info, await db.lost_discs())[0]["id"] == lost
         assert await db.close_found_disc(disc_id, now) and await db.found_discs() == []
         assert await db.close_lost_disc(lost, 5) and await db.lost_discs() == []

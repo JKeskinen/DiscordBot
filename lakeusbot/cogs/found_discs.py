@@ -10,7 +10,13 @@ Löydetyn kiekon ilmoittaminen, kaksi tapaa:
    otetaan suoraan Discordin kameralla.
    Vaatii .env: FOUND_DISCS_INBOX=true ja Developer Portal → Bot → Message Content Intent päälle,
    sekä botille oikeuden "Hallitse viestejä" ilmoituskanavalla.
+   Ilmoituskanavaksi voi asettaa saman ketjun kuin julkiselle listalle (esim. #löydetyt-kiekot):
+   silloin kuvat korvautuvat siisteillä ilmoituksilla ja pelkät tekstiviestit jäävät keskusteluksi.
 2. /löysin kuva:<kuva> kuvaus:<teksti> – toimii kaikilla ilman lisäasetuksia.
+
+Kadonneet kiekot -ketju (esim. #kadonneet-kiekot): /kadonnut ilmoita julkaisee ilmoituksen sinne.
+Kun FOUND_DISCS_INBOX=true, myös ketjuun suoraan kirjoitettu viesti, jossa on malli, nimi tai
+väri ja valmistaja, tallentuu ilmoitukseksi. Kanavat ja ketjut asetetaan /asetukset kanava.
 
 Julkisessa ilmoituksessa on napit:
 - "Tämä on minun": ilmoitus ylläpidon kanavalle, painaja saa vastauksen vain itselleen.
@@ -48,6 +54,7 @@ log = logging.getLogger(__name__)
 
 INBOX = "loyto_ilmoita"          # kanava-avain: ylläpidon ilmoituskanava
 PUBLIC = "loytokiekot"           # kanava-avain: julkinen löytökiekkolista
+LOST = "kadonneet"               # kanava-avain: kadonneiden kiekkojen ilmoitukset
 PAIR_SECONDS = 120               # kuva ja teksti peräkkäisinä viesteinä yhdistetään näin pitkään
 REMINDER_HOUR = 10
 LAST_REMINDER_KEY = "found_discs.last_reminder"
@@ -165,10 +172,7 @@ class FoundDiscs(commands.Cog):
         if files:
             embed.set_image(url=f"attachment://{files[0].filename}")
         link = ""
-        channel_id = await self.bot.channel_id(PUBLIC)
-        channel = self.bot.get_channel(channel_id) if channel_id else None
-        if channel is None and channel_id:
-            channel = await self.bot.fetch_channel(channel_id)
+        channel = await self._channel(PUBLIC)
         if channel is None:
             log.warning("Löytökiekkojen kanavaa ei ole asetettu (/asetukset kanava → Löytökiekot)")
         else:
@@ -177,6 +181,20 @@ class FoundDiscs(commands.Cog):
             link = msg.jump_url
         await self.notify_matches(disc_id, info, link)
         return disc_id, link
+
+    async def _channel(self, key: str):
+        """Ilmoituskanava tai ketju (thread) avaimella, None jos ei asetettu."""
+        channel_id = await self.bot.channel_id(key)
+        if not channel_id:
+            return None
+        channel = self.bot.get_channel_or_thread(channel_id)
+        if channel is None:
+            try:
+                channel = await self.bot.fetch_channel(channel_id)
+            except discord.HTTPException:
+                log.warning("Kanavaa %s (%s) ei löydy", key, channel_id)
+                return None
+        return channel
 
     async def notify_matches(self, disc_id: int, info: fd.DiscInfo, link: str) -> None:
         """Yksityisviesti niille, joiden kadonnut kiekko vastaa löydettyä."""
@@ -197,8 +215,19 @@ class FoundDiscs(commands.Cog):
     async def on_message(self, message: discord.Message) -> None:
         if not self.bot.config.found_discs_inbox or message.author.bot or message.guild is None:
             return
-        if message.channel.id != await self.bot.channel_id(INBOX):
-            return
+        channel_id = message.channel.id
+        inbox = await self.bot.channel_id(INBOX)
+        if channel_id == inbox:
+            await self._inbox_message(message, shared=inbox == await self.bot.channel_id(PUBLIC))
+        elif channel_id == await self.bot.channel_id(LOST):
+            await self._lost_message(message)
+
+    async def _inbox_message(self, message: discord.Message, shared: bool) -> None:
+        """Kuva + kuvaus -> löytökiekko.
+
+        `shared`: ilmoituskanava on sama kuin julkinen löytökiekkoketju. Silloin pelkkä teksti
+        (esim. "tämä on minun!") jätetään rauhaan, ellei se ole kuvaus juuri lähetettyyn kuvaan.
+        """
         images = _images(message)
         text = message.content.strip()
         pending = self._pending.pop(message.author.id, None)
@@ -214,8 +243,24 @@ class FoundDiscs(commands.Cog):
             task = asyncio.create_task(self._wait_text(message))
             self._pending[message.author.id] = (message, task)
             return
-        if images or text:
+        if images or (text and not shared):
             await self._publish([message], text)
+
+    async def _lost_message(self, message: discord.Message) -> None:
+        """Kadonneet kiekot -ketjuun kirjoitettu viesti tallennetaan ilmoitukseksi, jos siinä on
+        kiekon tunnistetietoja (malli, väri tai nimi). Viesti jää ketjuun sellaisenaan."""
+        info = fd.parse(message.content, await self.bot.db.disc_catalog())
+        if not (info.model or info.name or (info.color and info.manufacturer)):
+            return
+        lost_id = await self.bot.db.add_lost_disc(message.author.id, info, self.bot.now())
+        await self.bot.db.set_lost_message(lost_id, message.channel.id, message.id)
+        found = fd.matches_for_lost(info, await self.bot.db.found_discs())
+        text = (f"Tallennettu: {info.title}. Saat yksityisviestin, jos vastaava kiekko löytyy. "
+                f"Kun kiekko löytyy, poista ilmoitus: /kadonnut löytyi numero:{lost_id}")
+        if found:
+            text += "\nNämä löytökiekot voivat olla sinun: " + ", ".join(
+                f"#{r['id']} {_jump(r, message.guild.id)}".rstrip() for r in found[:3])
+        await message.reply(text, mention_author=False, delete_after=120)
 
     async def _wait_text(self, message: discord.Message) -> None:
         await asyncio.sleep(PAIR_SECONDS)
@@ -279,6 +324,17 @@ class FoundDiscs(commands.Cog):
     async def lost_add(self, interaction: discord.Interaction, kuvaus: str) -> None:
         info = fd.parse(kuvaus, await self.bot.db.disc_catalog())
         lost_id = await self.bot.db.add_lost_disc(interaction.user.id, info, self.bot.now())
+        channel = await self._channel(LOST)
+        if channel is not None:
+            embed = discord.Embed(title=f"Kadonnut kiekko: {info.title}", description=info.public_text[:1000],
+                                  color=COLOR_OPEN)
+            embed.add_field(name="Ilmoittaja", value=interaction.user.mention)
+            embed.set_footer(text="Löysitkö tämän? Ilmoita se komennolla /löysin, niin omistaja saa viestin.")
+            try:
+                msg = await channel.send(embed=embed)
+                await self.bot.db.set_lost_message(lost_id, channel.id, msg.id)
+            except discord.HTTPException:
+                log.exception("Kadonneen kiekon ilmoitus kanavalle epäonnistui")
         found = fd.matches_for_lost(info, await self.bot.db.found_discs())
         text = (f"Tallennettu (numero {lost_id}): {info.title}"
                 + (f", nimi {info.name}" if info.name else "")
@@ -302,9 +358,28 @@ class FoundDiscs(commands.Cog):
 
     @kadonnut.command(name="löytyi", description="Poista oma ilmoitus, kun kiekko on löytynyt")
     async def lost_close(self, interaction: discord.Interaction, numero: int) -> None:
+        row = next((r for r in await self.bot.db.lost_discs(interaction.user.id) if r["id"] == numero), None)
         ok = await self.bot.db.close_lost_disc(numero, interaction.user.id)
+        if ok and row and row.get("message_id"):
+            await self._mark_lost_found(row)
         await interaction.response.send_message(
             "Hienoa, ilmoitus poistettu!" if ok else "Ilmoitusta ei löytynyt omista ilmoituksistasi.", ephemeral=True)
+
+    async def _mark_lost_found(self, row: dict) -> None:
+        """Merkitsee julkisen kadonneen kiekon ilmoituksen löytyneeksi (botin oma viesti muokataan)."""
+        try:
+            channel = self.bot.get_channel_or_thread(int(row["channel_id"])) or await self.bot.fetch_channel(int(row["channel_id"]))
+            msg = await channel.fetch_message(int(row["message_id"]))
+            if msg.author.id == self.bot.user.id and msg.embeds:
+                embed = msg.embeds[0]
+                embed.title = "LÖYTYI – " + (embed.title or "")
+                embed.color = COLOR_DONE
+                embed.set_footer(text=None)
+                await msg.edit(embed=embed)
+            else:
+                await msg.reply("Kiekko on löytynyt.", mention_author=False)
+        except discord.HTTPException:
+            log.info("Kadonneen kiekon ilmoitusta %s ei voitu merkitä", row["id"])
 
     # -------------------------------------------------------------- #
     # Muistutus vanhoista löytökiekoista

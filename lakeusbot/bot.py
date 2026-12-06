@@ -51,8 +51,9 @@ CHANNEL_KEYS = {
     "spots": "Paikat vähissä",
     "discs": "Uudet kiekot",
     "admin": "Ylläpidon ilmoitukset (CLUB-roolit, löytökiekot)",
-    "loytokiekot": "Löytökiekot (julkinen lista)",
-    "loyto_ilmoita": "Löytökiekot: ilmoitus (kuva + kuvaus, vain ylläpito)",
+    "loytokiekot": "Löydetyt kiekot (julkinen lista, esim. ketju #löydetyt-kiekot)",
+    "loyto_ilmoita": "Löytökiekot: ilmoitus (kuva + kuvaus; voi olla sama kuin Löydetyt kiekot)",
+    "kadonneet": "Kadonneet kiekot (esim. ketju #kadonneet-kiekot)",
 }
 
 
@@ -146,7 +147,7 @@ class LakeusBot(commands.Bot):
         if not channel_id:
             log.debug("Kanavaa '%s' ei ole asetettu, ilmoitus ohitetaan", key)
             return False
-        channel = self.get_channel(channel_id)
+        channel = self.get_channel_or_thread(channel_id)   # myös ketju (thread) käy
         try:
             if channel is None:
                 channel = await self.fetch_channel(channel_id)
