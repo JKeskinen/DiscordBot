@@ -91,6 +91,7 @@ def test_names_and_classes():
     assert pretty_name("POP PANKKI LAKEUS") == "POP Pankki Lakeus"
     assert pretty_name("MÄKI-MANTILA KONE OY") == "Mäki-Mantila Kone Oy"
     assert pretty_name("Kahvila Kiekko") == "Kahvila Kiekko"
+    assert pretty_name("ILMAJOEN KUNTA") == "Ilmajoen kunta"
     assert clean_title(NAME) == "Ahonkylän viikkarit #11"
     assert clean_title("Ahonkylän viikkarit 2026 &rarr; Ahonkylän viikkarit #11 ISÄNTÄNÄ: X") == "Ahonkylän viikkarit #11"
     assert clean_class("Rating0 ILMAINEN") == "Rating0" and clean_class("Gold RPA") == "Gold RPA"
@@ -172,3 +173,31 @@ def test_pick_weekly_by_day_or_link():
     row = row_from_results(res, TZ)
     assert row.start_at == datetime(2026, 9, 20, 14, tzinfo=TZ) and row.url == "https://discgolfmetrix.com/3796390"
     assert row.course == "Ahonkylä Disc Golf → NEW 2026"
+
+
+METRIX_PAGE = """<html><body>
+<ul class="sidebar">
+ <li><a href="/1"><b>Ahonkylän viikkarit #5 ISÄNTÄNÄ: IDEAPARK</b></a> 7/14/26 18:00</li>
+ <li><a href="/2"><b>Ahonkylän viikkarit #8 ISÄNTÄNÄ: LÄNNEN/PALON KATSASTUS</b></a> 8/11/26 18:00</li>
+ <li><a href="/3"><b>Ahonkylän viikkarit #10 ISÄNTÄNÄ: Grillisepät</b></a> 9/8/26 18:00</li>
+ <li><a href="/4"><b>Ahonkylän viikkarit #11 ISÄNTÄNÄ: POP PANKKI LAKEUS</b></a> 9/20/26 14:00</li>
+</ul>
+<h1><b>Ahonkylän viikkokisat SUNNUNTAINA klo 14:00.</b></h1>
+<h2><b>ISÄNTÄ:</b></h2>
+<h2><b>VÄYLÄ 3 - POP</b> <b>PANKKI</b> <b>LAKEUS</b></h2>
+<p><b>Ryhmän numero on lähtöväylä, jolta aloitatte kisan.</b></p>
+</body></html>"""
+
+
+def test_week_host_and_season_hosts_from_metrix_page():
+    """Viikon isäntä kuvauksesta; sivupalkin muiden viikkarien isännät ovat kauden muita isäntiä."""
+    from lakeusbot.weekly_report import season_hosts
+
+    lines = page_lines(METRIX_PAGE)
+    hosts = parse_hosts(lines, NAME)
+    assert hosts == [Host("POP Pankki Lakeus", 3)]
+    season = season_hosts(lines.splitlines() + ["Ahonkylän viikkarit #5 ISÄNTÄNÄ: IDEAPARK"], exclude=hosts)
+    assert season == ["Ideapark", "Lännen/Palon Katsastus", "Grillisepät"]
+    text = build_report(RESULTS, hosts=hosts, season=season)
+    assert "Viikkarin isäntänä toimi POP Pankki Lakeus (väylä 3). Kiitos tuesta!" in text
+    assert "Kiitos myös kauden muille isännille: Ideapark, Lännen/Palon Katsastus, Grillisepät." in text

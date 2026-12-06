@@ -72,7 +72,7 @@ from ..holidays import caption as holiday_caption, holiday_for, holiday_photos, 
 from ..models import Kind
 from ..services.sun import daylight_note, sunset
 from ..services.weather import Forecast, Observation, fetch_forecast, fetch_observation, forecast_url
-from ..weekly_report import build_report, parse_hosts, split_message
+from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
 from ..stories import (
     Brand,
     Story,
@@ -382,22 +382,38 @@ class Social(commands.Cog):
     # -------------------------------------------------------------- #
     # Kotiradan viikkarin raportti (weekly_report.py)
     # -------------------------------------------------------------- #
-    async def weekly_report(self, row: "CompRow", results: "CompetitionResults", hosts=None) -> str:
-        """Viikkariraportti: luokittain top 3, osallistujat, sää, kamppailut, isäntä ja seuraava viikkari."""
+    async def weekly_report(self, row: "CompRow", results: "CompetitionResults", hosts=None,
+                            season: list[str] | None = None) -> str:
+        """Viikkariraportti: luokittain top 3, osallistujat, sää, kamppailut, isännät ja seuraava viikkari."""
         if hosts is None:
-            hosts = await self.weekly_hosts(row, results)
+            hosts, season = await self.weekly_hosts(row, results)
         weather = await self.weekly_weather(row)
         next_when = await self.next_home_weekly(row)
-        return build_report(results, row.start_at, row.url, hosts, weather, next_when, name=results.name or row.name)
+        return build_report(results, row.start_at, row.url, hosts, weather, next_when, name=results.name or row.name,
+                            season=season)
 
-    async def weekly_hosts(self, row: "CompRow", results: "CompetitionResults"):
-        """Väyläisännät kisasivun kuvauksesta ("ISÄNTÄ: VÄYLÄ 3 - …"), muuten kisan nimestä."""
-        description = ""
+    async def weekly_hosts(self, row: "CompRow", results: "CompetitionResults") -> tuple[list, list[str]]:
+        """(viikon isännät, kauden muut isännät).
+
+        Viikon isäntä kisasivun kuvauksesta ("ISÄNTÄ: VÄYLÄ 3 - …"), muuten kisan nimestä.
+        Kauden isännät sarjan viikkarien nimistä ("… #5 ISÄNTÄNÄ: IDEAPARK"): kisasivun sivupalkista
+        ja botin tietokannasta (tämän vuoden kotiradan viikkarit).
+        """
+        page = ""
         try:
-            description = page_lines(await self.bot.http_client.get_text(row.url))
+            page = page_lines(await self.bot.http_client.get_text(row.url))
         except Exception as exc:     # sivu ei auennut: isäntä haetaan vielä kisan nimestä
             log.warning("Viikkarin kisasivu ei auennut isäntien hakuun (%s): %s", row.id, exc)
-        return parse_hosts(description, results.name or row.name)
+        hosts = parse_hosts(page, results.name or row.name)
+        names = page.splitlines()
+        if row.start_at is not None:
+            year_start = row.start_at.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+            try:
+                names += [r.name for r, _ in await self.db.results_between(year_start, self.bot.now(), None)
+                          if self.is_home_weekly(r)]
+            except Exception as exc:
+                log.warning("Kauden viikkareita ei saatu tietokannasta: %s", exc)
+        return hosts, season_hosts(names, exclude=hosts)
 
     async def weekly_weather(self, row: "CompRow") -> Observation | None:
         """Havaittu sää kisan ajalta (alku + WEEKLY_WEATHER_HOURS), Ilmatieteen laitos."""
@@ -422,19 +438,21 @@ class Social(commands.Cog):
                 return other.start_at
         return None
 
-    def weekly_story(self, row: "CompRow", results: "CompetitionResults", report: str = "", hosts=None) -> Story:
+    def weekly_story(self, row: "CompRow", results: "CompetitionResults", report: str = "", hosts=None,
+                     season: list[str] | None = None) -> Story:
         """Tulosvideo (tarina) ja sen pysäytyskuva Facebook-sivun julkaisuun. Saatetekstinä raportti,
-        kuvassa lopuksi kiitos väyläisännälle."""
-        story = weekly_results_story(self.brand, results, row.start_at, row.url, report=report, hosts=hosts)
+        kuvassa lopuksi kiitos viikon isännälle isolla ja kauden muut isännät pienemmällä."""
+        story = weekly_results_story(self.brand, results, row.start_at, row.url, report=report, hosts=hosts,
+                                     season=season)
         still = weekly_results_story(self.brand, results, row.start_at, row.url, animate=False, report=report,
-                                     hosts=hosts)
+                                     hosts=hosts, season=season)
         story.still = still.data
         return story
 
     async def build_weekly(self, row: "CompRow", results: "CompetitionResults") -> Story:
-        hosts = await self.weekly_hosts(row, results)
-        report = await self.weekly_report(row, results, hosts)
-        return await asyncio.to_thread(self.weekly_story, row, results, report, hosts)
+        hosts, season = await self.weekly_hosts(row, results)
+        report = await self.weekly_report(row, results, hosts, season)
+        return await asyncio.to_thread(self.weekly_story, row, results, report, hosts, season)
 
     async def publish_weekly_results(self, row: "CompRow", results: "CompetitionResults") -> bool:
         """Kotiradan viikkarin raportti Discordiin, Instagramiin ja Facebook-sivulle.
