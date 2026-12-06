@@ -19,7 +19,8 @@ Oletuksena komento näyttää esikatselun vain komennon antajalle. Instagramiin
 tarina julkaistaan Metan rajapinnalla (services/instagram.py,
 ohje docs/INSTAGRAM.md). Salasanaa ei käytetä.
 
-Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR, ellei ole liian kylmä,
+Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR (tai heti, jos botti käynnistyy
+kolmen tunnin sisällä siitä), ellei ole liian kylmä,
 ukkosta tai kova tuuli (WEATHER_*-rajat): se julkaistaan Instagramiin (INSTAGRAM_AUTO_PUBLISH)
 ja/tai Discordin kelikanavalle (`/asetukset kanava` → Keli ja rata), jos sellainen on asetettu.
 Teksti valitaan kelin tason mukaan (stories.py: OPEN_TEXTS ja CLOSED_SUBS), ja mukana on
@@ -79,6 +80,8 @@ log = logging.getLogger(__name__)
 
 OVERRIDE_KEY = "course.override"        # "" = automaattinen, "open", "closed:<syy>"
 LAST_GREETING_KEY = "greeting.last_date"
+SKIPPED_GREETING_KEY = "greeting.skipped_date"   # päivä, jolloin sää esti tervehdyksen
+GREETING_WINDOW_HOURS = 3   # tervehdys tehdään klo GREETING_HOUR … +3 h, jos se ei ole vielä mennyt
 LAST_CLUB_WEEK_KEY = "club_week.last_date"
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
 FORMAT_CHOICES = [
@@ -110,7 +113,6 @@ class Social(commands.Cog):
         self.db = bot.db
         cfg = bot.config
         if cfg.greeting_hour is not None and 0 <= cfg.greeting_hour <= 23:
-            self.daily_greeting.change_interval(time=time(hour=cfg.greeting_hour, tzinfo=cfg.timezone))
             self.daily_greeting.start()
         if cfg.club_week_hour is not None and 0 <= cfg.club_week_hour <= 23:
             self.weekly_results.change_interval(time=time(hour=cfg.club_week_hour, tzinfo=cfg.timezone))
@@ -462,12 +464,20 @@ class Social(commands.Cog):
     # -------------------------------------------------------------- #
     # Aamun kelitervehdys
     # -------------------------------------------------------------- #
-    @tasks.loop(time=time(hour=8))
+    # Tarkistetaan vartin välein klo GREETING_HOUR alkaen GREETING_WINDOW_HOURS tunnin ajan. Näin
+    # tervehdys tulee myös, jos botti käynnistyy vasta klo 8 jälkeen tai julkaisu epäonnistuu
+    # ensimmäisellä kerralla (esim. hetkellinen verkkokatko). Kiinteä kellonaika (tasks.loop(time=))
+    # ohitti koko päivän, jos se ei osunut kohdalleen.
+    @tasks.loop(minutes=15)
     async def daily_greeting(self) -> None:
+        now = self.bot.now()
+        hour = self.bot.config.greeting_hour
+        if hour is None or not hour <= now.hour < hour + GREETING_WINDOW_HOURS:
+            return
         try:
-            await self.post_greeting_if_nice()
+            await self.post_greeting_if_nice(now)
         except Exception:
-            log.exception("Kelitervehdys epäonnistui")
+            log.exception("Kelitervehdys epäonnistui, yritetään uudelleen vartin päästä")
 
     async def post_greeting_if_nice(self, now: datetime | None = None) -> bool:
         """Julkaisee kelitervehdyksen, jos keli on komia eikä tänään ole vielä julkaistu.
@@ -477,11 +487,12 @@ class Social(commands.Cog):
         jos sellainen on asetettu (/asetukset kanava social).
         """
         today = (now or self.bot.now()).date().isoformat()
-        if await self.db.get_setting(LAST_GREETING_KEY) == today:
+        if today in (await self.db.get_setting(LAST_GREETING_KEY), await self.db.get_setting(SKIPPED_GREETING_KEY)):
             return False
         story, nice = await self.build_greeting()
         if not nice:
-            log.info("Kelitervehdys ohitettu: liian kylmä, ukkosta tai kova tuuli")
+            log.info("Kelitervehdys ohitettu tänään: liian kylmä, ukkosta tai kova tuuli")
+            await self.db.set_setting(SKIPPED_GREETING_KEY, today)
             return False
         done = False
         cfg = self.bot.config
