@@ -37,6 +37,7 @@ EXTENSIONS = [
     "lakeusbot.cogs.competition_day",
     "lakeusbot.cogs.visitors",
     "lakeusbot.cogs.calendar",
+    "lakeusbot.cogs.found_discs",
     "lakeusbot.jobs",
 ]
 
@@ -49,15 +50,20 @@ CHANNEL_KEYS = {
     "home": "Kotiradan kilpailut (uudet viikkarit ja ilmoittautumiset)",
     "spots": "Paikat vähissä",
     "discs": "Uudet kiekot",
-    "admin": "Ylläpidon ilmoitukset (CLUB-roolit)",
+    "admin": "Ylläpidon ilmoitukset (CLUB-roolit, löytökiekot)",
+    "loytokiekot": "Löydetyt kiekot (julkinen lista, esim. ketju #löydetyt-kiekot)",
+    "loyto_ilmoita": "Löytökiekot: ilmoitus (kuva + kuvaus; voi olla sama kuin Löydetyt kiekot)",
+    "kadonneet": "Kadonneet kiekot (esim. ketju #kadonneet-kiekot)",
 }
 
 
 class LakeusBot(commands.Bot):
     def __init__(self, config: Config):
-        intents = discord.Intents.default()         # ei tarvita Message Content -oikeutta
+        intents = discord.Intents.default()
         # Uusien jäsenten tervehdys tarvitsee Server Members Intentin (Developer Portal → Bot).
         intents.members = config.welcome_new_members
+        # Löytökiekkojen ilmoituskanava lukee viestien tekstin: Message Content Intent (Developer Portal → Bot).
+        intents.message_content = config.found_discs_inbox
         super().__init__(
             command_prefix=commands.when_mentioned,  # vain slash-komennot, ei !-etuliitettä
             intents=intents,
@@ -141,7 +147,7 @@ class LakeusBot(commands.Bot):
         if not channel_id:
             log.debug("Kanavaa '%s' ei ole asetettu, ilmoitus ohitetaan", key)
             return False
-        channel = self.get_channel(channel_id)
+        channel = self.get_channel_or_thread(channel_id)   # myös ketju (thread) käy
         try:
             if channel is None:
                 channel = await self.fetch_channel(channel_id)

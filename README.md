@@ -39,6 +39,9 @@ komennot ja niiden valinnat.
 | `/seura pisteet` · `/pistetilanne` | Seuran pistekisa: viikko, kuukausi tai kausi |
 | `/rata tila` | Onko kotirata auki |
 | `/kalenteri linkki` | Seuran kisakalenterit (kotirata, lähialueen PDGA-kisat, isot kisat): katso tai tilaa |
+| `/löytökiekot [haku]` | Löydetyt kiekot, joita ei ole vielä palautettu |
+| `/löysin kuva kuvaus` | Ilmoita löytämäsi kiekko. Ylläpito voi ilmoittaa nopeammin myös kuvana ja sanelulla ilmoituskanavalle (`FOUND_DISCS_INBOX`, ks. lakeusbot/cogs/found_discs.py) |
+| `/kadonnut ilmoita / omat / löytyi` | Oma kadonnut kiekko talteen ja Kadonneet kiekot -ketjuun; botti lähettää yksityisviestin, kun vastaava kiekko ilmoitetaan löydetyksi |
 | `/laskuri` | Kotiradan kävijälaskurin tilanne: viimeisin päivä, viikko, kuukausi, kausi ja ennätyspäivä |
 | `/pdga profiili` · `/pdga linkita` · `/pdga poista` | PDGA-profiili ja oman numeron tallennus |
 | `/metrix profiili` · `/metrix linkita` · `/metrix poista` | Metrix-rating ja oman numeron tallennus |

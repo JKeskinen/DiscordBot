@@ -145,6 +145,8 @@ class Config:
     club_role: str = "CLUB"              # Discord-rooli seuran Metrix-jäsenille (/edut)
     club_welcome: str = "Tervetuloa, {nimi}! Olet seuran {seura} jäsen ja sait CLUB-roolin. 🥏"
     welcome_new_members: bool = False   # uusi jäsen saa yksityisviestin (vaatii Server Members Intentin)
+    found_discs_inbox: bool = False     # löytökiekkojen ilmoituskanava (vaatii Message Content Intentin)
+    found_discs_keep_days: int = 180    # muistutus ylläpidolle, kun löytökiekko on ollut listalla näin kauan
     welcome_dm: str = ""                 # yksityisviestin teksti, {nimi} ja {seura}; tyhjä = oletusteksti
     metrix_club_id: str = ""             # seuran id Metrixissä (discgolfmetrix.com/club/<id>), jäsenlistaa varten
     metrix_cookie: str = field(default="", repr=False)
@@ -214,6 +216,8 @@ class Config:
             metrix_club_id=os.environ.get("METRIX_CLUB_ID", "").strip(),
             club_role=os.environ.get("CLUB_ROLE", "CLUB").strip(),
             welcome_new_members=_bool("WELCOME_NEW_MEMBERS", False),
+            found_discs_inbox=_bool("FOUND_DISCS_INBOX", False),
+            found_discs_keep_days=_int("FOUND_DISCS_KEEP_DAYS", 180),
             welcome_dm=os.environ.get("WELCOME_DM", "").strip().replace("\\n", "\n"),
             club_welcome=os.environ.get("CLUB_WELCOME", "").strip()
             or "Tervetuloa, {nimi}! Olet seuran {seura} jäsen ja sait CLUB-roolin. 🥏",

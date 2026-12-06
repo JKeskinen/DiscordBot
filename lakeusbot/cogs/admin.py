@@ -42,6 +42,9 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/rata tila", "onko kotirata auki"),
         ("/laskuri", "kotiradan kävijälaskurin tilanne"),
         ("/kalenteri linkki", "seuran kisakalenteri (tilaa omaan kalenteriin)"),
+        ("/löytökiekot", "löydetyt kiekot, joita ei ole vielä palautettu"),
+        ("/löysin", "ilmoita löytämäsi kiekko (kuva ja kuvaus)"),
+        ("/kadonnut ilmoita", "oma kadonnut kiekko talteen, saat viestin jos se löytyy"),
     ]),
     ("👤 Pelaajat", [
         ("/pdga profiili", "PDGA-profiili; /pdga linkita tallentaa oman numerosi"),
@@ -165,10 +168,10 @@ class Admin(commands.Cog):
     )
 
     @asetukset.command(name="kanava", description="Valitse kanava, jolle tietyt ilmoitukset postataan")
-    @app_commands.describe(tyyppi="Ilmoitusten tyyppi", kanava="Kanava (jätä tyhjäksi poistaaksesi)")
+    @app_commands.describe(tyyppi="Ilmoitusten tyyppi", kanava="Kanava tai ketju (jätä tyhjäksi poistaaksesi)")
     @app_commands.choices(tyyppi=CHANNEL_CHOICES)
     async def asetukset_kanava(
-        self, interaction: discord.Interaction, tyyppi: app_commands.Choice[str], kanava: discord.TextChannel | None = None
+        self, interaction: discord.Interaction, tyyppi: app_commands.Choice[str], kanava: discord.TextChannel | discord.Thread | None = None
     ) -> None:
         await self.db.set_setting(f"channel.{tyyppi.value}", str(kanava.id) if kanava else "")
         text = f"{tyyppi.name}: {kanava.mention}" if kanava else f"{tyyppi.name}: kanava poistettu (käytetään .env-asetusta, jos on)"
