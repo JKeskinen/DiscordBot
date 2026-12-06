@@ -149,7 +149,7 @@ def test_host_in_story_image():
     assert host_story_lines([]) == []
     assert host_story_lines([Host("POP Pankki Lakeus", 3)]) == ["Kiitos väyläisännälle!", "POP Pankki Lakeus (väylä 3)"]
     lines = _podium_lines(class_reports(RESULTS), host_story_lines([Host("POP Pankki Lakeus", 3)]))
-    assert lines[-2:] == [("win", "Kiitos väyläisännälle!", ""), ("win", "POP Pankki Lakeus (väylä 3)", "")]
+    assert lines[-2:] == [("win", "Kiitos väyläisännälle!", ""), ("host", "POP Pankki Lakeus (väylä 3)", "")]
     assert _podium_lines(class_reports(RESULTS))[-1][0] == "player"
 
 

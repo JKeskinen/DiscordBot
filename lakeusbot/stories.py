@@ -556,7 +556,8 @@ def _week_lines(blocks: list["CompetitionBlock"], won: list[str]) -> list[tuple[
     return lines
 
 
-WEEK_ROW_HEIGHTS = {"comp": 64, "info": 46, "player": 52, "gap": 24, "cheer": 70, "win": 56}
+WEEK_ROW_HEIGHTS = {"comp": 64, "info": 46, "player": 52, "gap": 24, "cheer": 70, "win": 56, "host": 70}
+HOST_FONT = 54                              # väyläisännän nimi viikkarin tulostarinassa (isompi kuin tulosrivit)
 
 
 WRAP_CHARS = 30                             # tätä pidemmät tsemppi- ja onnittelurivit jaetaan kahdelle riville
@@ -564,7 +565,7 @@ WRAP_CHARS = 30                             # tätä pidemmät tsemppi- ja onnit
 
 def _week_height(lines: list[tuple[str, str, str]]) -> int:
     def rows(kind: str, text: str) -> int:
-        return 2 if kind in ("cheer", "win") and len(text) > WRAP_CHARS else 1
+        return 2 if kind in ("cheer", "win", "host") and len(text) > WRAP_CHARS else 1
     return sum(WEEK_ROW_HEIGHTS[kind] * rows(kind, left) for kind, left, _ in lines)
 
 
@@ -606,6 +607,7 @@ def _rows_layer(brand: Brand, title: str, subtitle: str, count: int, make_lines,
     fonts = {
         "comp": _font(round(42 * scale), True), "player": _font(round(38 * scale)), "info": _font(round(32 * scale)),
         "cheer": _font(round(46 * scale), True), "win": _font(round(40 * scale), True),
+        "host": _font(round(HOST_FONT * scale), True),
     }
     for kind, left, right in lines:
         if kind == "gap":
@@ -613,13 +615,13 @@ def _rows_layer(brand: Brand, title: str, subtitle: str, count: int, make_lines,
             continue
         f = fonts[kind]
         top = y
-        if kind in ("cheer", "win"):
+        if kind in ("cheer", "win", "host"):
             if kind == "cheer":
                 y += round(16 * scale)
                 top = y
             for part in _wrap(d, left, f, width, 2):
                 _center(d, y, part, f, TEXT)
-                y += round((54 if kind == "cheer" else 56) * scale)
+                y += round({"cheer": 54, "win": 56, "host": 68}[kind] * scale)
         else:
             x = MARGIN + (0 if kind == "comp" else 40)
             right_w = d.textlength(right, font=f) if right else 0
@@ -797,8 +799,8 @@ def _podium_lines(podiums: list["ClassReport"], thanks: list[str] | None = None)
         lines.append(("comp", c.name, ""))
         lines += [("player", f"{p.label}. {p.name}", p.to_par) for p in c.placings]
         lines.append(("gap", "", ""))
-    if thanks:
-        lines += [("win", text, "") for text in thanks]
+    if thanks:   # "Kiitos väyläisännälle!" ja isäntien nimet isommalla fontilla
+        lines += [("gap", "", ""), ("win", thanks[0], "")] + [("host", text, "") for text in thanks[1:]]
         return lines
     return lines[:-1] if lines else lines
 
