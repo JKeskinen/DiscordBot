@@ -1,7 +1,7 @@
 """Kotiradan kävijät: viikko- ja kuukausiraportti sekä /laskuri.
 
     /laskuri                       kävijälaskurin tilanne viimeisimmän tiedon mukaan (vain sinulle)
-    /julkaisu tarina formaatti:Kävijät (viikko|kuukausi)   raportin testaus (cogs/social.py)
+    /julkaisu tarina formaatti:Kävijät (viikko|kuukausi|kausi)   raportti tai kauden yhteenveto (cogs/social.py)
 
 Automaattiset raportit (klo VISITOR_REPORT_HOUR, oletus 10):
 - maanantaisin edellisen viikon (ma–su) raportti
@@ -39,6 +39,8 @@ from ..visitors import (
     month_report,
     previous_month,
     previous_week,
+    season_report,
+    STALE_DAYS,
     status_text,
     week_report,
     week_start,
@@ -103,6 +105,18 @@ class Visitors(commands.Cog):
         report = week_report(days, start, self.bot.config.home_course)
         if report is None:
             return None, f"Viikolla {start.isocalendar()[1]} kävijöitä oli alle 20, joten raporttia ei tehty."
+        return await asyncio.to_thread(self._story, report, today), ""
+
+    async def season_story(self, days: list[Day] | None = None) -> tuple[Story | None, str]:
+        """Viimeisimmän kauden yhteenveto tarinana (esim. talvella)."""
+        days = days if days is not None else await self.days()
+        if not days:
+            return None, "Kävijälaskurin taulukossa ei ole tietoja."
+        today = self.bot.now().date()
+        ended = (today - days[-1].day).days > STALE_DAYS
+        report = season_report(days, days[-1].day.year, self.bot.config.home_course, ended)
+        if report is None:
+            return None, "Kaudelta ei ole tarpeeksi kävijätietoja."
         return await asyncio.to_thread(self._story, report, today), ""
 
     async def month_story(self, year: int | None = None, month: int | None = None,
@@ -218,7 +232,7 @@ class Visitors(commands.Cog):
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            text = status_text(await self.days(), self.bot.config.home_course)
+            text = status_text(await self.days(), self.bot.config.home_course, self.bot.now().date())
         except VisitorError as exc:
             text = f"Kävijälaskurin tietoja ei saatu: {exc}"
         await interaction.followup.send(text, ephemeral=True)

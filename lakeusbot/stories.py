@@ -1693,7 +1693,10 @@ def render_visitors(brand: Brand, report: "Report", today: date | None = None) -
         f = _font(40, True) if record else font
         _center(d, y, _fit(d, line, f, width), f, brand.accent if record else TEXT)
         y += step
-    _center(d, y + 16, _fit(d, report.thanks, _font(44, True), width), _font(44, True), brand.accent)
+    y += 16
+    for part in _wrap(d, report.thanks, _font(44, True), width, 2):     # pitkä kiitos kahdelle riville
+        _center(d, y, part, _font(44, True), brand.accent)
+        y += 56
     return _png(img.convert("RGB"))
 
 

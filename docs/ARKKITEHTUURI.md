@@ -39,6 +39,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/cogs/competitions.py` | `/kisat`, `/tanaan`, `/viikkarit`, `/haku`, `/luokka`, `/ilmot`, `/paikat` |
 | `lakeusbot/cogs/results.py` | `/tulokset`, `/seura` (myös pistekisa) |
 | `lakeusbot/cogs/social.py` | `/julkaisu tarina`, `/rata` ja aamun kelitervehdys |
+| `lakeusbot/calendar_sync.py` · `services/gcal.py` · `cogs/calendar.py` | Nettisivun kisakalenterit Google-kalenteriin (docs/KALENTERI.md) |
 | `lakeusbot/visitors.py` | Kotiradan kävijälaskuri: Google-taulukon luku (gviz), tilastot ja raporttien tekstit |
 | `lakeusbot/cogs/visitors.py` | `/laskuri` sekä viikko- ja kuukausiraportin automaattinen julkaisu |
 | `lakeusbot/cogs/players.py` | `/pdga`, `/metrix` |

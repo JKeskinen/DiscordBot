@@ -38,6 +38,7 @@ komennot ja niiden valinnat.
 | `/seura tilasto` · `/seura jasenet` | Seuran pelaajien palkintosijat ja seuratut pelaajat |
 | `/seura pisteet` · `/pistetilanne` | Seuran pistekisa: viikko, kuukausi tai kausi |
 | `/rata tila` | Onko kotirata auki |
+| `/kalenteri linkki` | Seuran kisakalenterit (kotirata, lähialueen PDGA-kisat, isot kisat): katso tai tilaa |
 | `/laskuri` | Kotiradan kävijälaskurin tilanne: viimeisin päivä, viikko, kuukausi, kausi ja ennätyspäivä |
 | `/pdga profiili` · `/pdga linkita` · `/pdga poista` | PDGA-profiili ja oman numeron tallennus |
 | `/metrix profiili` · `/metrix linkita` · `/metrix poista` | Metrix-rating ja oman numeron tallennus |

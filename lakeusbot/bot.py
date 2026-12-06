@@ -36,6 +36,7 @@ EXTENSIONS = [
     "lakeusbot.cogs.welcome",
     "lakeusbot.cogs.competition_day",
     "lakeusbot.cogs.visitors",
+    "lakeusbot.cogs.calendar",
     "lakeusbot.jobs",
 ]
 

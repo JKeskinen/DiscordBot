@@ -179,3 +179,22 @@ async def test_test_story_falls_back_to_latest_data(db, days):
     assert story.filename == "kavijat-viikko-38.png"      # viikoilla 39 ja 40 alle 20 kävijää
     story, _ = await cog.month_story()
     assert story.filename == "kavijat-2026-09.png"
+
+
+def test_season_summary_when_counter_is_off(days):
+    """Talvella (viimeisin tieto yli 2 viikkoa vanha) /laskuri näyttää kauden yhteenvedon."""
+    from lakeusbot.visitors import season_report
+
+    text = status_text(days, COURSE, date(2026, 12, 6))
+    assert text.splitlines()[:3] == [
+        "Ahonkylän kävijälaskuri on talvitauolla (viimeisin tieto 30.9.2026).",
+        "Kausi 2026: 9 222 kävijää (13.6.–30.9.), keskimäärin 90 päivässä.",
+        "Vilkkain kuukausi: heinäkuu, 3 323 kävijää.",
+    ]
+    assert "Vilkkain viikko: vko 25, 1 068 kävijää." in text
+    assert status_text(days, COURSE, date(2026, 10, 5)).startswith("Ahonkylän kävijälaskuri, viimeisin tieto")
+    report = season_report(days, 2026, COURSE)
+    assert report.text.startswith("Ahonkylän radan kausi 2026\nKaudella radalla kävi 9 222 kävijää (13.6.–30.9.).")
+    assert report.text.endswith("Kiitos kaudesta! Nähdään radalla keväällä.")
+    assert [b for b, _ in report.bars] == ["kesä", "heinä", "elo", "syys"]
+    assert season_report(days, 2025, COURSE) is None
