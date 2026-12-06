@@ -183,6 +183,10 @@ class Config:
     comp_instagram: bool = False         # kisapäivän automaattiset julkaisut myös Instagramiin (aluksi vain Discord)
     visitor_sheet_id: str = ""           # kävijälaskurin Google-taulukko (visitors.py), tyhjä = ei kävijäraportteja
     visitor_sheet_gid: str = "87451547"  # välilehden gid (COLLECTORHUB-DATA)
+    google_calendars: str = ""           # kisakalenterit "koti=<id>,pdga=<id>,isot=<id>" (docs/KALENTERI.md)
+    google_service_account_file: str = "data/google-palvelutili.json"   # palvelutilin avain, ei repoon
+    big_names: tuple[str, ...] = ("European Open", "Nokia Open", "Finnish Open")   # isot kisat nimen perusteella
+    calendar_days: int = 180             # kuinka pitkälle eteenpäin kisat viedään kalenteriin
     visitor_report_hour: int = 10        # kävijäraportit ma (viikko) ja kuun 1. (kuukausi) tähän aikaan, -1 = ei
     comp_evening_hour: int = 21          # PDGA-kisojen illan tulokset tästä alkaen (klo 23 asti), -1 = ei automaattista
 
@@ -271,6 +275,11 @@ class Config:
             visitor_sheet_id=os.environ.get("VISITOR_SHEET_ID", "").strip(),
             visitor_sheet_gid=os.environ.get("VISITOR_SHEET_GID", "").strip() or "87451547",
             visitor_report_hour=_int("VISITOR_REPORT_HOUR", 10),
+            google_calendars=os.environ.get("GOOGLE_CALENDARS", "").strip(),
+            google_service_account_file=os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", "").strip()
+            or "data/google-palvelutili.json",
+            big_names=_list("BIG_NAMES", ("European Open", "Nokia Open", "Finnish Open")),
+            calendar_days=_int("CALENDAR_DAYS", 180),
         )
 
     @property

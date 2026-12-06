@@ -7,3 +7,4 @@ python-dotenv>=1.0
 tzdata
 pillow>=10.1
 imageio-ffmpeg>=0.5
+google-auth[requests]>=2.20   # kisakalenteri: Googlen palvelutilin kirjautuminen (docs/KALENTERI.md)

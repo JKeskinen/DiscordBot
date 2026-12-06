@@ -1,0 +1,63 @@
+# Kisakalenterit nettisivulle
+
+Botti pitää ajan tasalla kolmea julkista Google-kalenteria. Jokainen voi tilata vain ne, joita haluaa seurata:
+
+| Kalenteri | Sisältö |
+|---|---|
+| **koti** | Kotiradan kisat (esim. Ahonkylän viikkarit) |
+| **pdga** | Oman maakunnan PDGA-kisat |
+| **isot** | Isot kisat koko Suomesta: PDGA A-, M-, XM-, ES- ja NT-kisat, SM-kisat ja `BIG_NAMES`-nimet (esim. European Open, Nokia Open) |
+
+Kalenterit näytetään seuran nettisivulla yhdellä upotuksella, jossa katsoja voi valita näkyvät kalenterit. Botti päivittää kalenterit 6 tunnin välein botin omasta tietokannasta, eikä se tee Metrixiin ylimääräisiä hakuja. Käsin lisättyihin tapahtumiin botti ei koske.
+
+## 1. Palvelutili Googleen (kerran)
+
+Botti kirjautuu Googleen palvelutilillä. Salasanaa ei tarvita.
+
+1. Avaa https://console.cloud.google.com ja luo uusi projekti, esim. **LakeusBotti**.
+   - Jos seuran Google-tili (Google for Nonprofits) ei salli avaimen luontia ("Service account key creation is disabled"), tee projekti omalla Gmail-tililläsi. Se toimii yhtä hyvin.
+2. Valitse **APIs & Services → Library**, hae **Google Calendar API** ja valitse **Enable**.
+3. Valitse **IAM & Admin → Service accounts → Create service account**. Anna nimeksi esim. `lakeusbotti-kalenteri`. Rooleja ei tarvita. Valitse **Done**.
+4. Avaa luotu tili ja valitse **Keys → Add key → Create new key → JSON**. Tiedosto latautuu koneellesi.
+5. Siirrä tiedosto botin kansioon nimellä `data/google-palvelutili.json`. Älä koskaan lisää sitä GitHubiin, sillä `data/` on jo `.gitignore`-tiedostossa.
+6. Avaa tiedosto ja kopioi rivin `client_email` osoite (…@….iam.gserviceaccount.com). Tarvitset sitä seuraavassa vaiheessa.
+
+## 2. Kalenterit (kerran)
+
+1. Valitse https://calendar.google.com-sivulla **Muut kalenterit → + → Luo uusi kalenteri**. Tee kolme kalenteria, esim.:
+   - *Lakeus DG – Ahonkylän kisat*
+   - *Lakeus DG – PDGA Etelä-Pohjanmaa*
+   - *Lakeus DG – Isot kisat*
+2. Tee kullekin kalenterille kalenterin asetuksissa nämä:
+   - Valitse **Käyttöoikeudet → Aseta julkisesti saataville** (näytä kaikki tiedot).
+   - Valitse **Jaa tiettyjen henkilöiden kanssa → Lisää henkilöitä**, liitä palvelutilin `client_email` ja anna oikeus **Tee muutoksia tapahtumiin**.
+   - Kopioi kohdasta **Integroi kalenteri** **kalenterin tunnus** (…@group.calendar.google.com).
+3. Lisää tunnukset botin `.env`-tiedostoon:
+
+```
+GOOGLE_CALENDARS=koti=<tunnus>,pdga=<tunnus>,isot=<tunnus>
+GOOGLE_SERVICE_ACCOUNT_FILE=data/google-palvelutili.json
+```
+
+4. Aja `pip install -r requirements.txt` ja käynnistä botti uudelleen. Sitten aja Discordissa komento `/kalenteri paivita`. Vastaus kertoo, montako kisaa kuhunkin kalenteriin meni.
+
+## 3. Nettisivulle (Google Sites tai Metrix)
+
+1. Avaa jonkin kalenterin asetuksista **Integroi kalenteri → Mukauta**.
+2. Valitse vasemmalta kaikki kolme kalenteria. Laita päälle **Kalenteriluettelo**, jotta katsoja voi valita näkyvät kalenterit, ja valitse näkymäksi esim. **Esityslista**. Kopioi HTML-koodi.
+3. Valitse Sitesissa **Lisää → Upota → Upota koodi** ja liitä koodi. Sama iframe toimii myös Metrixin kisakuvauksessa.
+
+## Tilaaminen omaan kalenteriin
+
+Discordin komento `/kalenteri linkki` näyttää kalenterien osoitteet. Avaa osoite ja valitse oikeasta alakulmasta **+ Google-kalenteri**. Toinen tapa on kopioida kalenterin asetuksista **julkinen iCal-osoite** ja lisätä se puhelimen kalenteriin.
+
+## Asetukset
+
+| Asetus | Oletus | Selitys |
+|---|---|---|
+| `GOOGLE_CALENDARS` | tyhjä | `koti=…,pdga=…,isot=…`. Jonkin voi jättää pois. |
+| `GOOGLE_SERVICE_ACCOUNT_FILE` | `data/google-palvelutili.json` | Palvelutilin avain |
+| `BIG_NAMES` | `European Open,Nokia Open,Finnish Open` | Isot kisat nimen perusteella (osa nimestä riittää) |
+| `CALENDAR_DAYS` | `180` | Kuinka pitkälle eteenpäin kisat viedään |
+
+Kotiradan kisa menee aina koti-kalenteriin, vaikka se olisi iso kisa. Iso kisa ei tule kahdesti, eli sitä ei viedä myös pdga-kalenteriin. Jos kisa perutaan tai poistuu Metrixistä, botti poistaa sen kalenterista, jos se ei ole vielä alkanut. Koodi on tiedostoissa `lakeusbot/calendar_sync.py`, `lakeusbot/services/gcal.py` ja `lakeusbot/cogs/calendar.py`.
