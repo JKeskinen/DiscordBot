@@ -590,7 +590,7 @@ class Social(commands.Cog):
             return
         # tervehdykset ja kävijäraportit kelikanavalle, muut tuloskanavalle
         channel = "social" if fmt_ in ("keli", "juhla", "kavijat_viikko", "kavijat_kk", "kavijat_kausi") else "results"
-        await self._deliver(interaction, stories, target, feed=fmt_ == "viikkari", channel=channel)
+        await self._deliver(interaction, stories, target, feed=fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi"), channel=channel)
         if fmt_ == "keli" and self.forecast_error:
             await interaction.followup.send(
                 f"Huom: sääennustetta ei saatu, joten videossa ei ole säätä eikä sääefektejä. Syy: {self.forecast_error}",
