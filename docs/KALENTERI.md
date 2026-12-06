@@ -41,11 +41,30 @@ GOOGLE_SERVICE_ACCOUNT_FILE=data/google-palvelutili.json
 
 4. Aja `pip install -r requirements.txt` ja käynnistä botti uudelleen. Sitten aja Discordissa komento `/kalenteri paivita`. Vastaus kertoo, montako kisaa kuhunkin kalenteriin meni.
 
-## 3. Nettisivulle (Google Sites tai Metrix)
+## 3. Nettisivulle: oma kalenterisivu hakutoiminnolla
 
-1. Avaa jonkin kalenterin asetuksista **Integroi kalenteri → Mukauta**.
-2. Valitse vasemmalta kaikki kolme kalenteria. Laita päälle **Kalenteriluettelo**, jotta katsoja voi valita näkyvät kalenterit, ja valitse näkymäksi esim. **Esityslista**. Kopioi HTML-koodi.
-3. Valitse Sitesissa **Lisää → Upota → Upota koodi** ja liitä koodi. Sama iframe toimii myös Metrixin kisakuvauksessa.
+`docs/kalenteri.html` on seuran tyylinen (tumma ja kulta) kalenterisivu GitHub Pagesissa: https://jkeskinen.github.io/DiscordBot/kalenteri.html. Sivulla on:
+- hakukenttä, jolla kisan ajankohdan löytää nimellä tai paikalla (haku näyttää myös menneet kisat)
+- kalenterien valinta (Ahonkylä, PDGA lähialue, Isot kisat)
+- lista- ja kuukausinäkymä
+- tilauslinkit omaan Google-kalenteriin
+
+Sivu toimii myös puhelimessa. Ilman asetuksia sivu näyttää esimerkkikisoja.
+
+1. Luo API-avain samassa Google Cloud -projektissa: **APIs & Services → Credentials → Create credentials → API key**.
+2. Rajaa avain avaamalla se:
+   - Valitse **API restrictions → Restrict key → Google Calendar API**.
+   - Valitse **Application restrictions → Websites** ja lisää `https://jkeskinen.github.io/*`.
+
+   Avain näkyy sivun koodissa, mikä on normaalia julkisille kalentereille: rajattuna sillä voi vain lukea julkisia kalentereita tältä sivulta.
+3. Lisää tiedoston `docs/kalenteri.html` alussa olevaan ASETUKSET-kohtaan `API_AVAIN` sekä kolmen kalenterin `id`:t. Ne ovat samat tunnukset kuin `.env`-tiedoston `GOOGLE_CALENDARS`-asetuksessa.
+4. Lisää sivu Sitesiin valitsemalla **Lisää → Upota → Upota koodi**. Sama iframe toimii myös Metrixin kisakuvauksessa:
+
+```
+<iframe src="https://jkeskinen.github.io/DiscordBot/kalenteri.html" width="100%" height="1400" frameborder="0"></iframe>
+```
+
+Jos haluat mieluummin Googlen oman upotuksen (ei hakua), valitse kalenterin asetuksista **Integroi kalenteri → Mukauta**. Valitse kaikki kolme kalenteria, laita **Kalenteriluettelo** päälle ja kopioi HTML.
 
 ## Tilaaminen omaan kalenteriin
 
