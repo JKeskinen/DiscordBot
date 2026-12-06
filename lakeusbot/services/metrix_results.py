@@ -95,6 +95,9 @@ def parse_results_json(text: str) -> CompetitionResults | None:
         name=html.unescape(comp.get("Name") or ""),
         rows=rows,
         handicap=_parse_handicap(comp.get("WeeklyHC") or []),
+        date=str(comp.get("Date") or ""),
+        time=str(comp.get("Time") or ""),
+        course=html.unescape(str(comp.get("CourseName") or "")).replace("&rarr;", "→"),
     )
 
 

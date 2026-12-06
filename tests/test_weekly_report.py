@@ -151,3 +151,24 @@ def test_host_in_story_image():
     lines = _podium_lines(class_reports(RESULTS), host_story_lines([Host("POP Pankki Lakeus", 3)]))
     assert lines[-2:] == [("win", "Kiitos väyläisännälle!", ""), ("win", "POP Pankki Lakeus (väylä 3)", "")]
     assert _podium_lines(class_reports(RESULTS))[-1][0] == "player"
+
+
+def test_pick_weekly_by_day_or_link():
+    from lakeusbot.cogs.social import parse_day, row_from_results
+    from lakeusbot.services.metrix_results import parse_results_json
+
+    now = datetime(2026, 12, 6, 12, tzinfo=TZ)
+    assert parse_day("20.9.2026", now) == datetime(2026, 9, 20, tzinfo=TZ)
+    assert parse_day("20.9.", now) == datetime(2026, 9, 20, tzinfo=TZ)
+    assert parse_day("24.12.", now) == datetime(2025, 12, 24, tzinfo=TZ)       # tulevaa päivää ei ole pelattu
+    assert parse_day("3796390", now) is None and parse_day("31.2.2026", now) is None
+
+    import json
+    res = parse_results_json(json.dumps({"Competition": {
+        "ID": 3796390, "Name": NAME, "Date": "2026-09-20", "Time": "14:00:00",
+        "CourseName": "Ahonkylä Disc Golf &rarr; NEW 2026",
+        "Results": [{"Name": "Aleksi Koivisto", "ClassName": "Gold RPA", "Sum": 58, "Diff": -3, "Place": 1,
+                     "PlayerResults": [{"Result": "3"}]}]}}))
+    row = row_from_results(res, TZ)
+    assert row.start_at == datetime(2026, 9, 20, 14, tzinfo=TZ) and row.url == "https://discgolfmetrix.com/3796390"
+    assert row.course == "Ahonkylä Disc Golf → NEW 2026"

@@ -50,6 +50,7 @@ import asyncio
 import dataclasses
 import io
 import logging
+import re
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING
 
@@ -91,6 +92,40 @@ if TYPE_CHECKING:
     from ..models import CompetitionResults
 
 log = logging.getLogger(__name__)
+
+
+def parse_day(text: str, now: datetime) -> datetime | None:
+    """"20.9.2026", "20.9.26" tai "20.9." -> päivän alku (vuosi oletuksena kuluva tai edellinen). Muuten None."""
+    m = re.fullmatch(r"\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})?\s*", text)
+    if not m:
+        return None
+    day, month = int(m.group(1)), int(m.group(2))
+    year = int(m.group(3)) if m.group(3) else now.year
+    if year < 100:
+        year += 2000
+    try:
+        when = datetime(year, month, day, tzinfo=now.tzinfo)
+    except ValueError:
+        return None
+    if not m.group(3) and when > now:      # "20.9." joulukuussa = tämä vuosi, tammikuussa = viime vuosi
+        when = when.replace(year=year - 1)
+    return when
+
+
+def row_from_results(res: "CompetitionResults", tz) -> "CompRow":
+    """Kisan tiedot pelkistä tuloksista (kun kisaa ei ole botin tietokannassa)."""
+    from ..db import CompRow
+
+    start = None
+    if res.date:
+        try:
+            start = datetime.fromisoformat(f"{res.date}T{res.time or '00:00:00'}").replace(tzinfo=tz)
+        except ValueError:
+            start = None
+    return CompRow(id=res.competition_id, name=res.name, url=f"https://discgolfmetrix.com/{res.competition_id}",
+                   tier="", kind=Kind.VIIKKOKISA, series="", start_at=start, end_at=None, date_raw=res.date,
+                   course=res.course, region="", city="", players=len(res.rows), registration_status="",
+                   reg_opens_at=None, reg_closes_at=None, max_players=None, registered=None, tjing_url="")
 
 OVERRIDE_KEY = "course.override"        # "" = automaattinen, "open", "closed:<syy>"
 LAST_GREETING_KEY = "greeting.last_date"
@@ -304,14 +339,40 @@ class Social(commands.Cog):
         blocks = build_week(week, results)
         return await asyncio.to_thread(club_week_story, self.brand, blocks, winners(blocks), now.date()), ""
 
+    async def weekly_by_id(self, comp_id: str) -> tuple["CompRow", "CompetitionResults"] | None:
+        """Kisa numeron tai linkin perusteella: ensin tietokannasta, muuten Metrixin tulosrajapinnasta."""
+        numbers = re.findall(r"\d{5,}", comp_id)
+        if not numbers:
+            return None
+        cid = numbers[-1]
+        row, res = await self.db.get_competition(cid), await self.db.get_results(cid)
+        if res is None:
+            try:
+                res = await fetch_results(self.bot.http_client, cid)
+            except Exception as exc:
+                log.warning("Viikkarin %s tulokset eivät auenneet Metrixistä: %s", cid, exc)
+                return None
+        if res is None:
+            return None
+        return (row or row_from_results(res, self.bot.config.timezone)), res
+
     def is_home_weekly(self, row: "CompRow") -> bool:
         return row.kind in (Kind.VIIKKOKISA, Kind.PARIKISA) and course_matches(row.course, self.bot.config.home_course)
 
     async def latest_home_weekly(self, comp_id: str | None = None) -> tuple["CompRow", "CompetitionResults"] | None:
-        """Annettu kisa tai viimeisin kotiradan viikkari, jolla on tulokset (30 päivän ajalta)."""
+        """Annettu kisa tai viimeisin kotiradan viikkari, jolla on tulokset (30 päivän ajalta).
+
+        `comp_id` voi olla Metrixin kisan numero tai linkki (esim. https://discgolfmetrix.com/3796390)
+        tai pelipäivä (esim. 20.9.2026 tai 20.9.). Jos kisaa ei ole botin tietokannassa, tulokset
+        haetaan kerran Metrixistä (vain tämä yksi kisa).
+        """
         if comp_id:
-            row, res = await self.db.get_competition(comp_id), await self.db.get_results(comp_id)
-            return (row, res) if row and res else None
+            day = parse_day(comp_id, self.bot.now())
+            if day is not None:
+                found = [(r, res) for r, res in await self.db.results_between(day, day + timedelta(days=1), None)
+                         if self.is_home_weekly(r)]
+                return found[-1] if found else None
+            return await self.weekly_by_id(comp_id)
         now = self.bot.now()
         found = [(r, res) for r, res in await self.db.results_between(now - timedelta(days=30), now, None)
                  if self.is_home_weekly(r)]
@@ -352,8 +413,8 @@ class Social(commands.Cog):
 
     async def next_home_weekly(self, row: "CompRow") -> datetime | None:
         """Seuraavan kotiradan viikkarin alkamisaika (tulevat 3 viikkoa), jos se on tiedossa."""
-        if row.start_at is None:
-            return None
+        if row.start_at is None or row.start_at < self.bot.now() - timedelta(days=7):
+            return None              # vanhan kisan raportissa (esim. testi) ei seuraavaa viikkaria
         for other in await self.home_competitions(21):
             if (other.id != row.id and other.start_at and self.is_home_weekly(other)
                     and other.start_at.date() > row.start_at.date()):
@@ -477,7 +538,7 @@ class Social(commands.Cog):
         formaatti="Mikä tarina tehdään",
         kohde="Minne: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat",
         paivia="kisat: montako päivää eteenpäin (oletus 14)",
-        kisa="viikkari: kisan numero Metrixissä (oletus viimeisin kotiradan viikkari)",
+        kisa="viikkari: kisan numero tai linkki Metrixissä, tai pelipäivä (esim. 20.9.2026). Oletus viimeisin",
         otsikko="tapahtuma: esim. Ahonkylän talkoot",
         aika="tapahtuma: esim. la 12.12. klo 10",
         paikka="tapahtuma: oletus kotirata",
@@ -540,7 +601,8 @@ class Social(commands.Cog):
         if fmt_ == "viikkari":
             found = await self.latest_home_weekly(kisa.strip() if kisa else None)
             if found is None:
-                return [], "Kotiradan viikkarin tuloksia ei löytynyt (30 päivän ajalta)."
+                return [], ("Viikkarin tuloksia ei löytynyt. Anna kisan numero tai linkki Metrixistä, tai pelipäivä "
+                            "(esim. 20.9.2026). Ilman valintaa haetaan viimeisin kotiradan viikkari 30 päivän ajalta.")
             return [await self.build_weekly(*found)], ""
         if fmt_ == "aktiivisuus":
             comp_day = self.bot.get_cog("CompetitionDay")
