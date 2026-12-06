@@ -159,6 +159,7 @@ class Config:
     club_photos_winter: str = ""         # talvikuvat (marras–maaliskuu); tyhjä = CLUB_PHOTOS ympäri vuoden
     course_logo: str = ""                # radan logo (PNG): videon puolivälissä seuran logo vaihtuu siihen
     story_photos: str = ""               # tarinatyypin oma kuva: "aktiivisuus=…,kisat=…,tulokset=…"
+    holiday_photos: str = "data/juhlat"  # juhlapäivien kuvat: <kansio>/<avain>.jpg (holidays.py)
     photo_sun: str = ""                  # auringon paikka kuvissa valonsäteille: "kuva.jpg=0.76,0.38;..."
     story_template: str = ""             # oma tarinapohja (PNG 1080×1920, logo mukana)
     club_video: str = ""                 # taustavideo kelitervehdykseen (MP4), ohittaa taustakuvat
@@ -234,6 +235,7 @@ class Config:
             club_photos_winter=os.environ.get("CLUB_PHOTOS_WINTER", "").strip(),
             photo_sun=os.environ.get("PHOTO_SUN", "").strip(),
             story_photos=os.environ.get("STORY_PHOTOS", "").strip(),
+            holiday_photos=os.environ.get("HOLIDAY_PHOTOS", "").strip() or "data/juhlat",
             course_logo=os.environ.get("COURSE_LOGO", "").strip(),
             story_template=os.environ.get("STORY_TEMPLATE", "").strip(),
             club_video=os.environ.get("CLUB_VIDEO", "").strip(),

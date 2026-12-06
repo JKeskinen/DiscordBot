@@ -33,7 +33,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -668,11 +668,14 @@ def _rows_frames(brand: Brand, layer: Image.Image, bands: list[tuple[int, int]],
 
 
 def _rows_story(brand: Brand, title: str, subtitle: str, count: int, make_lines, today: date | None,
-                name: str, caption: str, animate: bool = True) -> Story:
-    """Tulostarina animoituna videona (MP4, ilman ffmpegiä GIF) tai kuvana (animate=False)."""
+                name: str, caption: str, animate: bool = True, kind: str = "") -> Story:
+    """Tulostarina animoituna videona (MP4, ilman ffmpegiä GIF) tai kuvana (animate=False).
+
+    `kind` = STORY_PHOTOS-tyyppi, jonka kuvaa käytetään (oletus tarinan nimen mukaan).
+    """
     if not animate:
         return Story(_render_rows(brand, title, subtitle, count, make_lines, today), f"{name}.png", caption)
-    kind = STORY_PHOTO_KINDS.get(name, "tulokset")
+    kind = kind or STORY_PHOTO_KINDS.get(name, "tulokset")
     photo = None if brand.template or brand.video else _story_photo(brand, kind, today)
     if photo:
         # Sama video kuin kelitervehdyksessä (seuran kesä- tai talvikuva, valo, sumennus); vain tekstit vaihtuvat.
@@ -716,6 +719,26 @@ def club_week_story(brand: Brand, blocks: list["CompetitionBlock"], won: list[st
                     animate: bool = True) -> Story:
     return _rows_story(brand, WEEK_TITLE, "", len(blocks), lambda n: _week_lines(blocks[:n], won), today,
                        "viikon-tulokset", club_week_caption(brand, blocks, won), animate)
+
+
+# ------------------------------------------------------------------ #
+# Juhlapäivän tervehdys (holidays.py)
+# ------------------------------------------------------------------ #
+def holiday_story(brand: Brand, title: str, subtitle: str, lines: tuple[str, ...], key: str, caption: str,
+                  photos: tuple[str, ...] = (), today: date | None = None, animate: bool = True) -> Story:
+    """Juhlatervehdys samalla videolla kuin muut tarinat: kuva, logo, otsikko ja tervehdys.
+
+    `photos` = juhlan omat kuvat (data/juhlat/<key>.jpg); ilman niitä vuodenajan kuva.
+    Alaotsikko (esim. "Suomi 109") näytetään isona otsikon alla.
+    """
+    if photos:
+        brand = replace(brand, story_photos=brand.story_photos + tuple((f"juhla-{key}", p) for p in photos))
+
+    def make_lines(_n: int) -> list[tuple[str, str, str]]:
+        out: list[tuple[str, str, str]] = [("cheer", subtitle, ""), ("gap", "", "")] if subtitle else []
+        return out + [("win", line, "") for line in lines]
+
+    return _rows_story(brand, title, "", 1, make_lines, today, f"juhla-{key}", caption, animate, kind=f"juhla-{key}")
 
 
 # ------------------------------------------------------------------ #

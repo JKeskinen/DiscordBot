@@ -373,7 +373,7 @@ def test_julkaisu_command_tree():
     from lakeusbot.cogs.competition_day import CompetitionDay
     from lakeusbot.cogs.social import FORMAT_CHOICES, TARGET_CHOICES, Social
 
-    assert {c.value for c in FORMAT_CHOICES} == {"aktiivisuus", "tulokset", "viikko", "viikkari", "kisat", "keli", "tapahtuma"}
+    assert {c.value for c in FORMAT_CHOICES} == {"aktiivisuus", "tulokset", "viikko", "viikkari", "kisat", "keli", "juhla", "tapahtuma"}
     assert [c.value for c in TARGET_CHOICES] == ["esikatselu", "discord", "instagram", "molemmat"]
     names = {c.name for c in Social.__cog_app_commands__} | {c.name for c in CompetitionDay.__cog_app_commands__}
     assert "julkaisu" in names and not names & {"tarina", "testitulokset", "testiaktiivisuusjulkaisu"}
@@ -441,7 +441,7 @@ async def test_greeting_skipped_by_weather_only_once(db, monkeypatch):
 
     from lakeusbot.cogs import social
 
-    now = datetime(2026, 12, 6, 8, 0, tzinfo=TZ)
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)         # tavallinen päivä (6.12. on juhlapäivä)
     cog = social.Social.__new__(social.Social)
     cog.bot, cog.db = SimpleNamespace(now=lambda: now), db
     built = []
@@ -454,6 +454,42 @@ async def test_greeting_skipped_by_weather_only_once(db, monkeypatch):
     assert not await cog.post_greeting_if_nice(now)
     assert not await cog.post_greeting_if_nice(now)
     assert len(built) == 1
+
+
+async def test_holiday_replaces_weather_greeting(db):
+    """Juhlapäivänä julkaistaan juhlatervehdys kelistä riippumatta, eikä kelitervehdystä tehdä."""
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs import social
+
+    now = datetime(2026, 12, 6, 8, 0, tzinfo=TZ)
+    sent = []
+
+    async def send_to(channel, content=None, files=None):
+        sent.append((channel, content))
+        return True
+
+    async def no_weather():
+        raise AssertionError("kelitervehdystä ei pidä tehdä juhlapäivänä")
+
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(now=lambda: now, send_to=send_to,
+                              config=SimpleNamespace(holiday_photos="ei-ole", instagram_auto=False, club_name="Lakeus",
+                                                     club_color="#ffcd00", club_logo="", club_photos="",
+                                                     story_template="", club_video="", source_logos="",
+                                                     club_photos_winter="", photo_sun="", story_photos="",
+                                                     course_logo=""))
+    cog.db = db
+    cog.build_greeting = no_weather
+    story = await cog.build_holiday(now.date())
+    cog.build_holiday = lambda day: _done(story)
+    assert await cog.post_greeting_if_nice(now)
+    assert sent[0][0] == "social" and sent[0][1].startswith("Hyvää itsenäisyyspäivää.\nSuomi 109v")
+    assert "#" not in sent[0][1]
+
+
+async def _done(value):
+    return value
 
 
 async def test_http_session_uses_system_trust_store():

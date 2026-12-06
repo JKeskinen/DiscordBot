@@ -7,6 +7,7 @@
         viikkari      kotiradan viikkarin tulokset (luokittain top 3), [kisa], oletus viimeisin
         kisat         tulevat kisat kotiradalla, [paivia]
         keli          animoitu kelitervehdys (video)
+        juhla         juhlapäivän tervehdys (tänään, tai esikatseluna seuraava juhlapäivä)
         tapahtuma     seuran oma tapahtuma, esim. talkoot: otsikko, aika, [paikka], [kuvaus]
       kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat
     /rata tila                     onko kotirata auki, ja mistä tieto tulee
@@ -28,6 +29,10 @@ auringonlasku ja viimeinen aloitusaika (services/sun.py).
 
 Kotiradan viikkarin tulokset julkaistaan automaattisesti heti, kun ne löytyvät (jobs.py):
 tarinana ja tavallisena julkaisuna (Reel-video), jos INSTAGRAM_AUTO_PUBLISH=true.
+
+Juhlapäivinä (holidays.py: uusi vuosi, vappu, juhannus, itsenäisyyspäivä, joulu ja muut pyhät)
+aamun tervehdys on juhlatervehdys kelitervehdyksen sijaan, kelistä riippumatta. Kuvat
+kansiosta HOLIDAY_PHOTOS (oletus data/juhlat), esim. data/juhlat/itsenaisyyspaiva.jpg.
 
 Viikon tulokset -tarina tehdään automaattisesti sunnuntaisin klo CLUB_WEEK_HOUR
 (oletus 20) ja julkaistaan samoin kuin kelitervehdys, jos viikolla on tuloksia.
@@ -56,6 +61,7 @@ from ..services.http import FetchError
 from ..services.instagram import InstagramClient, InstagramError
 from ..services.metrix_activity import ACTIVITY_URL, build_week, parse_activity, played_between, week_start, winners
 from ..services.metrix_results import fetch_results
+from ..holidays import caption as holiday_caption, holiday_for, holiday_photos, next_holiday
 from ..models import Kind
 from ..services.sun import daylight_note, sunset
 from ..services.weather import Forecast, fetch_forecast, forecast_url
@@ -67,6 +73,7 @@ from ..stories import (
     weekly_results_story,
     greeting_texts,
     greeting_video,
+    holiday_story,
     still_video,
     upcoming_story,
 )
@@ -92,6 +99,7 @@ FORMAT_CHOICES = [
     app_commands.Choice(name="Viikkari: kotiradan viikkarin tulokset (luokittain top 3)", value="viikkari"),
     app_commands.Choice(name="Kisat: tulevat kisat kotiradalla", value="kisat"),
     app_commands.Choice(name="Keli: animoitu kelitervehdys", value="keli"),
+    app_commands.Choice(name="Juhla: juhlapäivän tervehdys (tänään tai seuraava juhlapäivä)", value="juhla"),
     app_commands.Choice(name="Tapahtuma: seuran oma tapahtuma (talkoot, kisailta)", value="tapahtuma"),
 ]
 TARGET_CHOICES = [
@@ -226,6 +234,22 @@ class Social(commands.Cog):
         g = dataclasses.replace(g, sources=tuple(sources))
         story = await asyncio.to_thread(greeting_video, self.brand, g)
         return story, g.nice
+
+    async def build_holiday(self, day=None, upcoming: bool = False) -> Story | None:
+        """Juhlapäivän tervehdys päivälle `day` (oletus tänään). None, jos päivä ei ole juhlapäivä.
+
+        `upcoming=True`: jos päivä ei ole juhlapäivä, tehdään seuraavan juhlapäivän tervehdys (esikatselu).
+        """
+        day = day or self.bot.now().date()
+        holiday = holiday_for(day)
+        if holiday is None:
+            if not upcoming:
+                return None
+            day, holiday = next_holiday(day)
+        photos = holiday_photos(self.bot.config.holiday_photos, holiday.key)
+        text = holiday_caption(holiday, day, self.brand.hashtag)
+        return await asyncio.to_thread(holiday_story, self.brand, holiday.title, holiday.subtitle(day), holiday.lines,
+                                       holiday.key, text, photos, day)
 
     async def build_club_week(self, now: datetime | None = None, since: datetime | None = None) -> Story | None:
         """Tämän viikon (ma–nyt) tulokset seuran jäseniltä. None, jos tuloksia ei ole tai syöte ei aukea."""
@@ -364,7 +388,7 @@ class Social(commands.Cog):
         if not stories:
             await interaction.followup.send(error, ephemeral=True)
             return
-        channel = "social" if fmt_ == "keli" else "results"     # kelitervehdys kelikanavalle, muut tuloskanavalle
+        channel = "social" if fmt_ in ("keli", "juhla") else "results"   # tervehdykset kelikanavalle, muut tuloskanavalle
         await self._deliver(interaction, stories, target, feed=fmt_ == "viikkari", channel=channel)
         if fmt_ == "keli" and self.forecast_error:
             await interaction.followup.send(
@@ -391,6 +415,8 @@ class Social(commands.Cog):
         if fmt_ == "keli":
             story, _ = await self.build_greeting()
             return [story], ""
+        if fmt_ == "juhla":
+            return [await self.build_holiday(upcoming=True)], ""
         if fmt_ == "viikko":
             story, reason = await self.club_week()
             return ([story], "") if story else ([], reason)
@@ -502,14 +528,19 @@ class Social(commands.Cog):
     async def post_greeting_if_nice(self, now: datetime | None = None) -> bool:
         """Julkaisee kelitervehdyksen, jos keli on komia eikä tänään ole vielä julkaistu.
 
+        Juhlapäivänä julkaistaan juhlatervehdys (holidays.py) kelitervehdyksen sijaan.
+
         Instagram-tunnusten kanssa (ja INSTAGRAM_AUTO_PUBLISH=true) video julkaistaan
         suoraan Instagramiin tarinana. Lisäksi se lähetetään Discordin somekanavalle,
         jos sellainen on asetettu (/asetukset kanava social).
         """
-        today = (now or self.bot.now()).date().isoformat()
+        day = (now or self.bot.now()).date()
+        today = day.isoformat()
         if today in (await self.db.get_setting(LAST_GREETING_KEY), await self.db.get_setting(SKIPPED_GREETING_KEY)):
             return False
-        story, nice = await self.build_greeting()
+        # Juhlapäivänä juhlatervehdys kelitervehdyksen sijaan, kelistä riippumatta.
+        holiday = await self.build_holiday(day)
+        story, nice = (holiday, True) if holiday is not None else await self.build_greeting()
         if not nice:
             log.info("Kelitervehdys ohitettu tänään: liian kylmä, ukkosta tai kova tuuli")
             await self.db.set_setting(SKIPPED_GREETING_KEY, today)
