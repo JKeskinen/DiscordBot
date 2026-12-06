@@ -151,12 +151,48 @@ class Forecast:
             and (self.wind is None or self.wind < 10)
         )
 
+    def window(self, start: int, end: int) -> "Forecast":
+        """Yhteenveto vain tunneilta start…end (esim. valoisa aika, jolloin heitetään).
+
+        Tuntiennuste ja päivän kulku säilyvät koko päivältä. Jos väliltä ei ole tietoja, palauttaa itsensä.
+        """
+        if not any(start <= h.hour <= end for h in self.hours):
+            return self
+        return _aggregate(self.place, self.hours, start, end)
+
+    @property
+    def day_course(self) -> str:
+        """Päivän kulku sanoina, esim. "Aamupäivällä ja päivällä on aurinkoista, illasta alkaa satamaan."
+
+        Vuorokauden osat (DAY_PARTS), joiden sää on sama, yhdistetään. Osan sää on sen huonoin tunti.
+        """
+        segments: list[tuple[str, list[int]]] = []      # (sää, osien indeksit)
+        for i, (_, _, start, end) in enumerate(DAY_PARTS):
+            symbol = _worst_symbol([h.symbol for h in self.hours if start <= h.hour < end and h.symbol is not None])
+            if symbol is None:
+                continue
+            cond = _condition(symbol)
+            if segments and segments[-1][0] == cond:
+                segments[-1][1].append(i)
+            else:
+                segments.append((cond, [i]))
+        if not segments:
+            return ""
+        if len(segments) == 1:
+            return _ALL_DAY[segments[0][0]] if len(segments[0][1]) > 1 else ""
+        cond, idx = segments[0]
+        names = [DAY_PARTS[idx[0]][0]] + [DAY_PARTS[i][0].lower() for i in idx[1:]]
+        first = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " ja " + names[-1]
+        out = [f"{first} {_FIRST[cond]}"]
+        out += [_LATER[c].format(DAY_PARTS[ix[0]][1]) for c, ix in segments[1:]]
+        return ", ".join(out) + "."
+
     @property
     def summary(self) -> str:
         parts = []
         if self.temperature is not None:
             parts.append(f"{self.temperature:+.0f} °C")
-        if self.description:
+        if self.description and not self.day_course:      # päivän kulku kertoo sään tarkemmin
             parts.append(self.description)
         if self.wind is not None:
             parts.append(f"tuulta {self.wind:.0f} m/s")
@@ -205,20 +241,52 @@ def parse_forecast(xml_text: str, place: str, day: datetime, tz: ZoneInfo) -> Fo
         if 9 <= when.hour <= 18:                               # päivän yhteenveto vain päivänvalotunneilta
             values.setdefault(name, []).append(value)
 
-    fc = Forecast(place=place, hours=[by_hour[k] for k in sorted(by_hour)])
-    if temps := values.get("Temperature"):
-        fc.temperature = max(temps)
-    if winds := values.get("WindSpeedMS"):
-        fc.wind = max(winds)
-    fc.precipitation = sum(values.get("Precipitation1h", []))
-    if symbols := values.get("WeatherSymbol3"):
-        # Sadesymbolit ovat suurempia lukuja kuin poutasymbolit, joten max = päivän huonoin sää
-        # (paitsi utu/sumu 91–92, jotka ohitetaan, jos muuta on tarjolla).
-        ints = [int(s) for s in symbols]
-        wet = [s for s in ints if s not in DRY_SYMBOLS]
-        clear = [s for s in ints if s < 90]
-        fc.symbol = max(wet or clear or ints)
+    return _aggregate(place, [by_hour[k] for k in sorted(by_hour)], 9, 18)
+
+
+def _worst_symbol(ints: list[int]) -> int | None:
+    """Huonoin sää: sadesymbolit ovat suurempia lukuja kuin poutasymbolit (utu/sumu 91–92 ohitetaan,
+    jos muuta on tarjolla)."""
+    if not ints:
+        return None
+    wet = [s for s in ints if s not in DRY_SYMBOLS]
+    clear = [s for s in ints if s < 90]
+    return max(wet or clear or ints)
+
+
+def _aggregate(place: str, hours: list[Hour], start: int, end: int) -> Forecast:
+    """Yhteenveto tunneilta start…end (molemmat mukana). Tuntiennuste `hours` säilyy koko päivältä."""
+    span = [h for h in hours if start <= h.hour <= end]
+    fc = Forecast(place=place, hours=list(hours))
+    temps = [h.temperature for h in span if h.temperature is not None]
+    winds = [h.wind for h in span if h.wind is not None]
+    fc.temperature = max(temps) if temps else None
+    fc.wind = max(winds) if winds else None
+    fc.precipitation = sum(h.precipitation for h in span)
+    fc.symbol = _worst_symbol([h.symbol for h in span if h.symbol is not None])
     return fc
+
+
+# Päivän kulku: vuorokauden osat (alkutunti, loppu ilman), adessiivi ja elatiivi
+DAY_PARTS = (("Aamupäivällä", "aamupäivästä", 9, 12), ("Päivällä", "päivästä", 12, 15),
+             ("Iltapäivällä", "iltapäivästä", 15, 18), ("Illalla", "illasta", 18, 24))
+
+
+def _condition(symbol: int) -> str:
+    if symbol in (1, 2):
+        return "aurinko"
+    if symbol in (3, 91, 92):
+        return "pilvi"
+    return {2: "sade", 3: "sade", 4: "lumi", 5: "lumi", 6: "ukkonen", 7: "räntä", 8: "räntä"}.get(symbol // 10, "pilvi")
+
+
+# (ensimmäinen jakso: "Aamupäivällä on aurinkoista", myöhempi: "illasta alkaa satamaan")
+_FIRST = {"aurinko": "on aurinkoista", "pilvi": "on pilvistä", "sade": "sataa", "lumi": "sataa lunta",
+          "räntä": "sataa räntää", "ukkonen": "ukkostaa"}
+_LATER = {"aurinko": "{} alkaen aurinkoista", "pilvi": "{} alkaen pilvistä", "sade": "{} alkaa satamaan",
+          "lumi": "{} alkaa sataa lunta", "räntä": "{} alkaa sataa räntää", "ukkonen": "{} alkaen ukkosta"}
+_ALL_DAY = {"aurinko": "Aurinkoista koko päivän.", "pilvi": "Pilvistä koko päivän.", "sade": "Sadetta koko päivän.",
+            "lumi": "Lumisadetta koko päivän.", "räntä": "Räntää koko päivän.", "ukkonen": "Ukkosta koko päivän."}
 
 
 async def fetch_forecast(http: HttpClient, place: str, day: datetime, tz: ZoneInfo,

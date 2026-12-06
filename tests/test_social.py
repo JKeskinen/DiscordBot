@@ -234,7 +234,8 @@ def test_parse_forecast(now):
     # Vain klo 9–18: 21:n sadetta ja 7:n pakkasta ei lasketa
     assert fc.temperature == 7.2 and fc.wind == 6.1
     assert fc.symbol == 3 and fc.is_dry and fc.is_nice(5) and not fc.is_nice(8)
-    assert fc.summary == "+7 °C, pilvistä, tuulta 6 m/s"
+    assert fc.summary == "+7 °C, tuulta 6 m/s"
+    assert fc.day_course
 
 
 def test_fgr_status():
@@ -267,7 +268,7 @@ def test_forecast_hours(now):
     g = stories.greeting_texts("Ahonkylä", False, fc, None, ["Honkakylä"])
     assert g.hours == tuple(hours)
     _, layers = stories._greeting_layers(BRAND, g)
-    assert len(layers) == 5                                   # otsikko, ala, sää, lähiradat, tuntiennuste
+    assert len(layers) == 6                                   # otsikko, ala, sää, päivän kulku, lähiradat, tuntiennuste
 
 
 def test_source_logos(tmp_path):
@@ -463,3 +464,31 @@ async def test_http_session_uses_system_trust_store():
     assert isinstance(ssl_context(), ssl.SSLContext)
     async with new_session() as session:
         assert session.connector is not None
+
+
+def _day(symbols: dict[int, int]) -> Forecast:
+    from lakeusbot.services.weather import Hour
+
+    return Forecast("x", hours=[Hour(h, 2.0, 3.0, s, 0.5 if s not in (1, 2, 3) else 0.0) for h, s in sorted(symbols.items())])
+
+
+def test_day_course_texts():
+    sunny_evening_rain = _day({9: 1, 11: 2, 12: 1, 14: 1, 15: 2, 17: 1, 18: 31, 20: 32})
+    assert sunny_evening_rain.day_course == "Aamupäivällä, päivällä ja iltapäivällä on aurinkoista, illasta alkaa satamaan."
+    assert _day({9: 1, 13: 1, 16: 2, 19: 1}).day_course == "Aurinkoista koko päivän."
+    assert _day({9: 3, 13: 1, 16: 1}).day_course == "Aamupäivällä on pilvistä, päivästä alkaen aurinkoista."
+    assert _day({9: 31, 13: 3, 16: 3}).day_course == "Aamupäivällä sataa, päivästä alkaen pilvistä."
+    assert _day({13: 42, 19: 2}).day_course == "Päivällä sataa lunta, illasta alkaen aurinkoista."
+    assert _day({10: 1}).day_course == ""
+
+
+def test_play_window_ignores_rain_after_dark():
+    """Iltasade pimeän tultua ei muuta kelin tasoa eikä efektiä; valoisan ajan sade muuttaa."""
+    day = _day({9: 1, 12: 1, 15: 2, 18: 31, 20: 32})
+    play = day.window(9, 15)
+    assert play.symbol == 2 and play.level() == "loistava" and play.day_course.endswith("illasta alkaa satamaan.")
+    g = stories.greeting_texts("Ahonkylä", True, play, None, [])
+    assert g.sky != "sade" and "sontsa" not in g.sub and g.day
+    rainy = _day({9: 1, 12: 31, 15: 2}).window(9, 15)
+    assert rainy.level() == "sade"
+    assert day.window(22, 23) is day
