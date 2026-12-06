@@ -52,3 +52,18 @@ def test_holiday_story_image():
     story = stories.holiday_story(stories.Brand("Lakeus Disc Golf"), h.title, "Suomi 109v", h.lines, h.key, "x",
                                   animate=False)
     assert story.filename == "juhla-itsenaisyyspaiva.png" and story.data[:4] == b"\x89PNG"
+
+
+def test_photo_credit_in_story_and_caption(tmp_path):
+    Image.new("RGB", (600, 1000), (30, 60, 90)).save(tmp_path / "itsenaisyyspaiva.jpg")
+    (tmp_path / "itsenaisyyspaiva.txt").write_text("Kuva: Joakim Honkasalo / Unsplash\n", encoding="utf-8")
+    assert stories.photo_credit(str(tmp_path / "itsenaisyyspaiva.jpg")) == "Kuva: Joakim Honkasalo / Unsplash"
+    h = holidays.HOLIDAYS["itsenaisyyspaiva"]
+    text = holidays.caption(h, date(2026, 12, 6), "#lakeus")
+    photos = holidays.holiday_photos(str(tmp_path), h.key)
+    story = stories.holiday_story(stories.Brand("Lakeus"), h.title, "Suomi 109v", h.lines, h.key, text, photos,
+                                  animate=False)
+    assert story.caption.endswith("Kuva: Joakim Honkasalo / Unsplash\n\n#lakeus")
+    img = Image.open(__import__("io").BytesIO(story.data)).convert("L")
+    row = [img.getpixel((x, stories.FOOTER_Y + 12)) for x in range(300, 780)]
+    assert max(row) > 200                                   # teksti näkyy alareunassa

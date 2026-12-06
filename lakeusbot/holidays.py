@@ -9,7 +9,9 @@ Muokkaus: tekstit ovat HOLIDAYS-listassa. Uuden juhlapäivän saa lisäämällä
 listaan ja päivän laskennan funktioon `holiday_dates`.
 
 Kuvat: data/juhlat/<avain>.jpg (tai .png/.webp), tai kansio data/juhlat/<avain>/,
-jolloin kuva arvotaan. Avain on HOLIDAYS-listan ensimmäinen kenttä, esim.
+jolloin kuva arvotaan. Kuvan oikeuksien omistaja kirjoitetaan samannimiseen
+tekstitiedostoon, esim. data/juhlat/itsenaisyyspaiva.txt: "Kuva: Joakim Honkasalo / Unsplash".
+Se näytetään tarinan alareunassa ja saatetekstissä (myös Discordissa). Avain on HOLIDAYS-listan ensimmäinen kenttä, esim.
 data/juhlat/itsenaisyyspaiva.jpg. Ilman omaa kuvaa käytetään seuran vuodenajan kuvaa.
 Kansion voi vaihtaa .env-asetuksella HOLIDAY_PHOTOS.
 """
