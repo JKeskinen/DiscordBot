@@ -1,11 +1,12 @@
 # Kisakalenterit nettisivulle
 
-Botti pitää ajan tasalla kolmea julkista Google-kalenteria. Jokainen voi tilata vain ne, joita haluaa seurata:
+Botti pitää ajan tasalla neljää julkista Google-kalenteria. Jokainen voi tilata vain ne, joita haluaa seurata:
 
 | Kalenteri | Sisältö |
 |---|---|
 | **koti** | Kotiradan kisat (esim. Ahonkylän viikkarit) |
 | **pdga** | Oman maakunnan PDGA-kisat |
+| **viikkarit** | Oman maakunnan muiden ratojen viikko- ja parikisat |
 | **isot** | Isot kisat koko Suomesta: PDGA A-, M-, XM-, ES- ja NT-kisat, SM-kisat ja `BIG_NAMES`-nimet (esim. European Open, Nokia Open) |
 
 Kalenterit näytetään seuran nettisivulla yhdellä upotuksella, jossa katsoja voi valita näkyvät kalenterit. Botti päivittää kalenterit 6 tunnin välein botin omasta tietokannasta, eikä se tee Metrixiin ylimääräisiä hakuja. Käsin lisättyihin tapahtumiin botti ei koske.
@@ -24,10 +25,11 @@ Botti kirjautuu Googleen palvelutilillä. Salasanaa ei tarvita.
 
 ## 2. Kalenterit (kerran)
 
-1. Valitse https://calendar.google.com-sivulla **Muut kalenterit → + → Luo uusi kalenteri**. Tee kolme kalenteria, esim.:
+1. Valitse https://calendar.google.com-sivulla **Muut kalenterit → + → Luo uusi kalenteri**. Tee neljä kalenteria, esim.:
    - *Lakeus DG – Ahonkylän kisat*
    - *Lakeus DG – PDGA Etelä-Pohjanmaa*
    - *Lakeus DG – Isot kisat*
+   - *Lakeus DG – Viikkarit Etelä-Pohjanmaa*
 2. Tee kullekin kalenterille kalenterin asetuksissa nämä:
    - Valitse **Käyttöoikeudet → Aseta julkisesti saataville** (näytä kaikki tiedot).
    - Valitse **Jaa tiettyjen henkilöiden kanssa → Lisää henkilöitä**, liitä palvelutilin `client_email` ja anna oikeus **Tee muutoksia tapahtumiin**.
@@ -35,7 +37,7 @@ Botti kirjautuu Googleen palvelutilillä. Salasanaa ei tarvita.
 3. Lisää tunnukset botin `.env`-tiedostoon:
 
 ```
-GOOGLE_CALENDARS=koti=<tunnus>,pdga=<tunnus>,isot=<tunnus>
+GOOGLE_CALENDARS=koti=<tunnus>,pdga=<tunnus>,isot=<tunnus>,viikkarit=<tunnus>
 GOOGLE_SERVICE_ACCOUNT_FILE=data/google-palvelutili.json
 ```
 
@@ -57,14 +59,14 @@ Sivu toimii myös puhelimessa. Ilman asetuksia sivu näyttää esimerkkikisoja.
    - Valitse **Application restrictions → Websites** ja lisää `https://jkeskinen.github.io/*`.
 
    Avain näkyy sivun koodissa, mikä on normaalia julkisille kalentereille: rajattuna sillä voi vain lukea julkisia kalentereita tältä sivulta.
-3. Lisää tiedoston `docs/kalenteri.html` alussa olevaan ASETUKSET-kohtaan `API_AVAIN` sekä kolmen kalenterin `id`:t. Ne ovat samat tunnukset kuin `.env`-tiedoston `GOOGLE_CALENDARS`-asetuksessa.
+3. Lisää tiedoston `docs/kalenteri.html` alussa olevaan ASETUKSET-kohtaan `API_AVAIN` sekä kalenterien `id`:t. Ne ovat samat tunnukset kuin `.env`-tiedoston `GOOGLE_CALENDARS`-asetuksessa.
 4. Lisää sivu Sitesiin valitsemalla **Lisää → Upota → Upota koodi**. Sama iframe toimii myös Metrixin kisakuvauksessa:
 
 ```
 <iframe src="https://jkeskinen.github.io/DiscordBot/kalenteri.html" width="100%" height="1400" frameborder="0"></iframe>
 ```
 
-Jos haluat mieluummin Googlen oman upotuksen (ei hakua), valitse kalenterin asetuksista **Integroi kalenteri → Mukauta**. Valitse kaikki kolme kalenteria, laita **Kalenteriluettelo** päälle ja kopioi HTML.
+Jos haluat mieluummin Googlen oman upotuksen (ei hakua), valitse kalenterin asetuksista **Integroi kalenteri → Mukauta**. Valitse kaikki kalenterit, laita **Kalenteriluettelo** päälle ja kopioi HTML.
 
 ## Tilaaminen omaan kalenteriin
 

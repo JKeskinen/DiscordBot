@@ -4,14 +4,16 @@ Botti pitää julkista Google-kalenteria ajan tasalla botin tietokannan kisoista
 näytetään seuran Google Sites -sivulla tavallisella kalenterilohkolla (Lisää → Kalenteri),
 ja kuka tahansa voi tilata sen omaan kalenteriinsa. Käyttöönotto: docs/KALENTERI.md.
 
-Kisat jaetaan kolmeen erilliseen kalenteriin, jotta jokainen voi tilata vain haluamansa
-(GOOGLE_CALENDARS=koti=<tunnus>,pdga=<tunnus>,isot=<tunnus>; jonkin voi jättää pois):
+Kisat jaetaan erillisiin kalentereihin, jotta jokainen voi tilata vain haluamansa
+(GOOGLE_CALENDARS=koti=<tunnus>,pdga=<tunnus>,isot=<tunnus>,viikkarit=<tunnus>; jonkin voi jättää pois):
     koti   kotiradan kisat (HOME_COURSE, esim. Ahonkylän viikkarit)
     pdga   oman maakunnan (HOME_REGION) PDGA-kisat
     isot   isot kisat koko Suomesta: PDGA A-, M-, XM-, ES- ja NT-kisat sekä SM-kisat
            ja nimetyt isot kisat (BIG_NAMES, esim. European Open, Nokia Open)
-Kisa menee yhteen kalenteriin: kotiradan kisa kotiin, iso kisa isoihin, muu PDGA-kisa pdga:han.
-Sites-sivun kalenterilohkoon lisätään kaikki kolme; katsoja voi valita näkyvät kalenterit.
+    viikkarit  oman maakunnan muiden ratojen viikko- ja parikisat
+Kisa menee yhteen kalenteriin: kotiradan kisa kotiin, iso kisa isoihin, muu PDGA-kisa pdga:han
+ja maakunnan viikkari viikkareihin. Nettisivun kalenterisivu (docs/kalenteri.html) näyttää
+kaikki, ja katsoja voi valita näkyvät kalenterit.
 
 Botti merkitsee omat tapahtumansa (yksityinen lisätieto lakeusbot=1), joten kalenteriin voi
 lisätä käsin myös omia tapahtumia: botti ei koske niihin. Tapahtuman tunnus on "lakeus" +
@@ -47,7 +49,8 @@ def is_home(row: "CompRow", home_course: str) -> bool:
     return bool(key) and key in (row.course or "").lower()
 
 
-CATEGORIES = {"koti": "Kotirata", "pdga": "PDGA-kisat lähialueella", "isot": "Isot kisat"}
+CATEGORIES = {"koti": "Kotirata", "pdga": "PDGA-kisat lähialueella", "isot": "Isot kisat",
+              "viikkarit": "Viikkarit lähialueella"}
 BIG_TIERS = {"A", "M", "XM", "ES", "NT", "XA", "XB"}     # PDGA-tasot, jotka ovat "isoja"
 BIG_NAMES = ("European Open", "Nokia Open", "Finnish Open")
 _SM_RE = re.compile(r"(^|[^0-9A-Za-zÄÖÅäöå])SM([^0-9A-Za-zÄÖÅäöå]|$)|SM-|suomen mestaruu", re.I)
@@ -67,7 +70,7 @@ def is_big(row: "CompRow", names: tuple[str, ...] = BIG_NAMES) -> bool:
 
 
 def category(row: "CompRow", home_course: str, home_region: str, names: tuple[str, ...] = BIG_NAMES) -> str | None:
-    """Mihin kalenteriin kisa kuuluu: "koti", "isot", "pdga" tai None (ei mihinkään)."""
+    """Mihin kalenteriin kisa kuuluu: "koti", "isot", "pdga", "viikkarit" tai None (ei mihinkään)."""
     if not row.start_at or not event_id(row.id).removeprefix(EVENT_PREFIX):
         return None
     if is_home(row, home_course):
@@ -76,12 +79,14 @@ def category(row: "CompRow", home_course: str, home_region: str, names: tuple[st
         return "isot"
     if row.kind == Kind.PDGA and row.region == home_region:
         return "pdga"
+    if row.kind in (Kind.VIIKKOKISA, Kind.PARIKISA) and row.region == home_region:
+        return "viikkarit"
     return None
 
 
 def split(rows: list["CompRow"], home_course: str, home_region: str,
           names: tuple[str, ...] = BIG_NAMES) -> dict[str, list["CompRow"]]:
-    """Kisat kalentereittain {"koti": [...], "pdga": [...], "isot": [...]}."""
+    """Kisat kalentereittain {"koti": [...], "pdga": [...], "isot": [...], "viikkarit": [...]}."""
     out: dict[str, list["CompRow"]] = {key: [] for key in CATEGORIES}
     for row in rows:
         key = category(row, home_course, home_region, names)

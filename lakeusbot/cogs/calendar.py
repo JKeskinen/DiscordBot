@@ -3,7 +3,7 @@
     /kalenteri linkki       kalenterien osoitteet (katso tai tilaa omaan kalenteriin)
     /kalenteri paivita      päivitä kalenterit heti (ylläpitäjä)
 
-Kolme erillistä kalenteria (kotirata, lähialueen PDGA-kisat, isot kisat), jotta jokainen voi
+Erilliset kalenterit (kotirata, lähialueen PDGA-kisat ja viikkarit, isot kisat), jotta jokainen voi
 tilata vain haluamansa. Kalenterit päivitetään automaattisesti 6 tunnin välein botin
 tietokannasta (ei uusia hakuja Metrixiin). Asetukset .env-tiedostossa: GOOGLE_CALENDARS,
 GOOGLE_SERVICE_ACCOUNT_FILE, BIG_NAMES ja CALENDAR_DAYS. Ohje: docs/KALENTERI.md.

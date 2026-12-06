@@ -39,6 +39,7 @@ def test_categories():
     assert category(comp("4", "Nokia Open 2027", tier="B - PDGA", region="Pirkanmaa"), HOME, REGION) == "isot"
     assert category(comp("5", "Seinäjoki Cup", tier="C - PDGA"), HOME, REGION) == "pdga"
     assert category(comp("6", "Tampereen viikkari", Kind.VIIKKOKISA, "Weekly", region="Pirkanmaa"), HOME, REGION) is None
+    assert category(comp("8", "Törnävän viikkari", Kind.VIIKKOKISA, "Weekly"), HOME, REGION) == "viikkarit"
     assert category(comp("7", "Smash Cup", tier="C - PDGA", region="Uusimaa"), HOME, REGION) is None   # "Smash" ei ole SM
     assert tier_letter("XM - PDGA") == "XM" and tier_letter("") == ""
     groups = split([comp("5", "Seinäjoki Cup"), comp("2", "Lakeus Open", tier="A - PDGA")], HOME, REGION)
