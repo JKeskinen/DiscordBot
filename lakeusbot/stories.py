@@ -33,7 +33,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -629,10 +629,21 @@ def _rows_layer(brand: Brand, title: str, subtitle: str, count: int, make_lines,
     return img, bands
 
 
-def _render_rows(brand: Brand, title: str, subtitle: str, count: int, make_lines, today: date | None) -> bytes:
+def _with_credit(rows: tuple[Image.Image, list[tuple[int, int]]], credit: str
+                 ) -> tuple[Image.Image, list[tuple[int, int]]]:
+    """Kuvan oikeuksien omistaja pienellä tekstillä alareunaan (esim. "Kuva: Etunimi Sukunimi / Unsplash")."""
+    layer, bands = rows
+    if credit:
+        _footer(ImageDraw.Draw(layer), credit)
+        bands = bands + [(FOOTER_Y - 4, FOOTER_Y + 34)]
+    return layer, bands
+
+
+def _render_rows(brand: Brand, title: str, subtitle: str, count: int, make_lines, today: date | None,
+                 credit: str = "") -> bytes:
     """Tulostarina kuvana (PNG)."""
     img = _week_background(brand, today).convert("RGBA")
-    layer, _ = _rows_layer(brand, title, subtitle, count, make_lines)
+    layer, _ = _with_credit(_rows_layer(brand, title, subtitle, count, make_lines), credit)
     img.alpha_composite(layer)
     return _png(img.convert("RGB"))
 
@@ -668,21 +679,25 @@ def _rows_frames(brand: Brand, layer: Image.Image, bands: list[tuple[int, int]],
 
 
 def _rows_story(brand: Brand, title: str, subtitle: str, count: int, make_lines, today: date | None,
-                name: str, caption: str, animate: bool = True) -> Story:
-    """Tulostarina animoituna videona (MP4, ilman ffmpegiä GIF) tai kuvana (animate=False)."""
+                name: str, caption: str, animate: bool = True, kind: str = "", credit: str = "") -> Story:
+    """Tulostarina animoituna videona (MP4, ilman ffmpegiä GIF) tai kuvana (animate=False).
+
+    `kind` = STORY_PHOTOS-tyyppi, jonka kuvaa käytetään (oletus tarinan nimen mukaan).
+    `credit` = kuvan oikeuksien omistaja, näytetään pienellä alareunassa.
+    """
     if not animate:
-        return Story(_render_rows(brand, title, subtitle, count, make_lines, today), f"{name}.png", caption)
-    kind = STORY_PHOTO_KINDS.get(name, "tulokset")
+        return Story(_render_rows(brand, title, subtitle, count, make_lines, today, credit), f"{name}.png", caption)
+    kind = kind or STORY_PHOTO_KINDS.get(name, "tulokset")
     photo = None if brand.template or brand.video else _story_photo(brand, kind, today)
     if photo:
         # Sama video kuin kelitervehdyksessä (seuran kesä- tai talvikuva, valo, sumennus); vain tekstit vaihtuvat.
         logo, course = _header_logo(brand, PHOTO_LOGO_WIDTH), _course_logo(brand, PHOTO_LOGO_WIDTH)
         top = PHOTO_LOGO_Y + max(logo.height if logo is not None else 80, course.height if course is not None else 0) + 50
-        rows = _rows_layer(brand, title, subtitle, count, make_lines, top=top)
+        rows = _with_credit(_rows_layer(brand, title, subtitle, count, make_lines, top=top), credit)
         frames = _photo_greeting_frames(brand, Greeting("", ""), photo, VIDEO_SECONDS, VIDEO_FPS, rows=rows)
         data, ext = encode_video(frames, crf=VIDEO_CRF)
     else:
-        layer, bands = _rows_layer(brand, title, subtitle, count, make_lines)
+        layer, bands = _with_credit(_rows_layer(brand, title, subtitle, count, make_lines), credit)
         data, ext = encode_video(_rows_frames(brand, layer, bands, today), fps=ROWS_FPS, crf=VIDEO_CRF)
     return Story(data, f"{name}.{ext}", caption)
 
@@ -716,6 +731,58 @@ def club_week_story(brand: Brand, blocks: list["CompetitionBlock"], won: list[st
                     animate: bool = True) -> Story:
     return _rows_story(brand, WEEK_TITLE, "", len(blocks), lambda n: _week_lines(blocks[:n], won), today,
                        "viikon-tulokset", club_week_caption(brand, blocks, won), animate)
+
+
+# ------------------------------------------------------------------ #
+# Juhlapäivän tervehdys (holidays.py)
+# ------------------------------------------------------------------ #
+CREDITS_FILE = "kuvaajat.txt"
+
+
+def photo_credit(photo: str) -> str:
+    """Kuvan oikeuksien omistaja kuvakansion tiedostosta kuvaajat.txt.
+
+    Tiedostossa on rivi kuvaa kohden: `tiedostonimi = teksti`, esim.
+    `itsenaisyyspaiva.jpg = Kuva: Joakim Honkasalo / Unsplash`. #-alkuiset rivit ovat
+    kommentteja. Tyhjä, jos kuvaa ei ole tiedostossa (esim. seuran omat kuvat).
+    """
+    path = Path(photo)
+    for folder in (path.parent, path.parent.parent):    # kuvakansio, tai sen yläkansio (data/juhlat/juhannus/a.jpg)
+        credits = folder / CREDITS_FILE
+        try:
+            text = credits.read_text(encoding="utf-8-sig") if credits.is_file() else ""
+        except (OSError, UnicodeDecodeError):
+            continue
+        for line in text.splitlines():
+            name, sep, value = line.partition("=")
+            if sep and not line.lstrip().startswith("#") and name.strip().lower() == path.name.lower():
+                return value.strip()
+    return ""
+
+
+def holiday_story(brand: Brand, title: str, subtitle: str, lines: tuple[str, ...], key: str, caption: str,
+                  photos: tuple[str, ...] = (), today: date | None = None, animate: bool = True) -> Story:
+    """Juhlatervehdys samalla videolla kuin muut tarinat: kuva, logo, otsikko ja tervehdys.
+
+    `photos` = juhlan omat kuvat (data/juhlat/<key>.jpg); ilman niitä vuodenajan kuva. Kuvan
+    oikeuksien omistaja (kuvaajat.txt) näytetään tarinan alareunassa ja lisätään saatetekstiin.
+    Alaotsikko (esim. "Suomi 109v") näytetään isona otsikon alla.
+    """
+    credit = ""
+    if photos:
+        photo = random.choice(photos)
+        credit = photo_credit(photo)
+        brand = replace(brand, story_photos=brand.story_photos + ((f"juhla-{key}", photo),))
+        if credit:
+            body, sep, tags = caption.rpartition("\n\n#")
+            caption = f"{body}\n\n{credit}{sep}{tags}" if sep else f"{caption}\n\n{credit}"
+
+    def make_lines(_n: int) -> list[tuple[str, str, str]]:
+        out: list[tuple[str, str, str]] = [("cheer", subtitle, ""), ("gap", "", "")] if subtitle else []
+        return out + [("win", line, "") for line in lines]
+
+    return _rows_story(brand, title, "", 1, make_lines, today, f"juhla-{key}", caption, animate, kind=f"juhla-{key}",
+                       credit=credit)
 
 
 # ------------------------------------------------------------------ #

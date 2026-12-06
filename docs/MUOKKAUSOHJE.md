@@ -101,6 +101,23 @@ Kokeile muutosta ilman Discordia:
 python -c "from lakeusbot import stories; from lakeusbot.services.weather import Forecast; g = stories.greeting_texts('Ahonkylä', True, Forecast('x', 8, 3, 0, 1), 5, []); open('keli.mp4', 'wb').write(stories.greeting_video(stories.Brand('Lakeus Disc Golf'), g).data)"
 ```
 
+## Juhlapäivien tervehdykset ja kuvaajat
+
+Juhlapäivän aamuna botti julkaisee kelitervehdyksen sijaan juhlatervehdyksen
+(Instagram-tarina ja #keli-ja-rata). Tarkemmat tiedot:
+
+- **Tekstit ja päivät:** `lakeusbot/holidays.py`, lista `HOLIDAYS`. Päivien laskenta on
+  funktiossa `holiday_dates`.
+- **Kuvat:** kansio `data/juhlat/` (asetus `HOLIDAY_PHOTOS`). Kuva nimetään juhlan avaimella,
+  esimerkiksi `itsenaisyyspaiva.jpg`, `jouluaatto.jpg`, `uusivuosi.jpg`, `juhannus.jpg` tai `vappu.jpg`.
+  Ilman omaa kuvaa käytetään seuran vuodenajan kuvaa.
+- **Kuvaajat (oikeuksien omistajat):** `data/juhlat/kuvaajat.txt`. Tiedostossa on rivi jokaista kuvaa
+  kohden, ja teksti näkyy tarinan alareunassa ja saatetekstissä. Mallitiedosto on
+  `docs/juhlat-kuvaajat.txt`, ja sen voi kopioida sellaisenaan kansioon `data/juhlat/kuvaajat.txt`.
+  Kun lisäät uuden kuvan netistä, lisää aina myös sen kuvaaja tähän tiedostoon.
+
+Esikatselu: `/julkaisu tarina formaatti:juhla` näyttää tämän päivän tai seuraavan juhlan tervehdyksen.
+
 ## Kun Metrix muuttaa sivujaan
 
 Jos kisoja tai tietoja ei enää löydy, sivun rakenne on todennäköisesti muuttunut.
