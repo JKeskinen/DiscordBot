@@ -857,7 +857,7 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
     from .weather_fx import sky_for_symbol
 
     level = forecast.level(limits) if forecast is not None else None
-    nice = level is not None
+    nice = level is not None or forecast is None       # ilman ennustetta tervehdys tehdään ilman säätietoja
     course = course or "Kotirata"
     weather = forecast.summary if forecast is not None else ""
     sky = sky_for_symbol(forecast.symbol) if forecast is not None else ""

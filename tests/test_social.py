@@ -396,3 +396,60 @@ def test_course_logo_crossfade(tmp_path, monkeypatch):
     early, late = frames[8].getpixel((540, y)), frames[-1].getpixel((540, y))     # 4 s ja 8,5 s
     assert early[0] > 150 and early[1] < 100                                       # seuran logo (punainen)
     assert late[1] > 150 and late[0] < 100                                         # radan logo (vihreä)
+
+
+def test_greeting_without_forecast_is_still_posted():
+    """Jos säätä ei saada, tervehdys tehdään silti (ilman säätietoja), ei ohiteta kuin huonolla kelillä."""
+    g = stories.greeting_texts("Ahonkylä", False, None, None, ["Honkakylä"], reason="talvikausi")
+    assert g.nice and g.weather == ""
+
+
+async def test_daily_greeting_catches_up_and_retries(db):
+    """Tervehdys tehdään klo GREETING_HOUR … +3 h ensimmäisellä tarkistuksella, ja vain kerran päivässä."""
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs import social
+
+    clock = {"now": datetime(2026, 12, 6, 7, 45, tzinfo=TZ)}
+    bot = SimpleNamespace(db=db, config=SimpleNamespace(greeting_hour=8), now=lambda: clock["now"])
+    cog = social.Social.__new__(social.Social)
+    cog.bot, cog.db = bot, db
+    calls: list[datetime] = []
+    results = iter([RuntimeError("verkko"), True])
+
+    async def fake_post(now=None):
+        calls.append(now)
+        r = next(results)
+        if isinstance(r, Exception):
+            raise r
+        await db.set_setting(social.LAST_GREETING_KEY, now.date().isoformat())
+        return r
+
+    cog.post_greeting_if_nice = fake_post
+    await social.Social.daily_greeting.coro(cog)          # klo 7.45: liian aikaisin
+    clock["now"] = datetime(2026, 12, 6, 9, 30, tzinfo=TZ)  # botti käynnistyi vasta 9.30
+    await social.Social.daily_greeting.coro(cog)          # epäonnistuu
+    await social.Social.daily_greeting.coro(cog)          # yritetään uudelleen ja onnistuu
+    clock["now"] = datetime(2026, 12, 6, 11, 0, tzinfo=TZ)
+    await social.Social.daily_greeting.coro(cog)          # ikkuna ohi
+    assert len(calls) == 2
+
+
+async def test_greeting_skipped_by_weather_only_once(db, monkeypatch):
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs import social
+
+    now = datetime(2026, 12, 6, 8, 0, tzinfo=TZ)
+    cog = social.Social.__new__(social.Social)
+    cog.bot, cog.db = SimpleNamespace(now=lambda: now), db
+    built = []
+
+    async def fake_build():
+        built.append(1)
+        return None, False
+
+    cog.build_greeting = fake_build
+    assert not await cog.post_greeting_if_nice(now)
+    assert not await cog.post_greeting_if_nice(now)
+    assert len(built) == 1
