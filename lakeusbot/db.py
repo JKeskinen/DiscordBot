@@ -156,6 +156,36 @@ CREATE TABLE IF NOT EXISTS flight_numbers (
     speed REAL, glide REAL, turn REAL, fade REAL
 );
 
+-- Löytökiekot (cogs/found_discs.py). Kuvat ovat Discord-viestissä (message_id), ei tietokannassa.
+CREATE TABLE IF NOT EXISTS found_discs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    text          TEXT NOT NULL,       -- alkuperäinen kuvaus (voi sisältää puhelinnumeron)
+    manufacturer  TEXT NOT NULL DEFAULT '',
+    model         TEXT NOT NULL DEFAULT '',
+    color         TEXT NOT NULL DEFAULT '',
+    name          TEXT NOT NULL DEFAULT '',
+    hole          INTEGER,
+    reporter_id   TEXT,
+    channel_id    TEXT,
+    message_id    TEXT,
+    found_at      INTEGER NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'open',   -- open | returned
+    closed_at     INTEGER,
+    claimed_by    TEXT,                -- viimeisin "Tämä on minun" -painaja
+    reminded      INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS lost_discs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id       TEXT NOT NULL,
+    text          TEXT NOT NULL,
+    manufacturer  TEXT NOT NULL DEFAULT '',
+    model         TEXT NOT NULL DEFAULT '',
+    color         TEXT NOT NULL DEFAULT '',
+    name          TEXT NOT NULL DEFAULT '',
+    created_at    INTEGER NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'open'    -- open | closed
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -769,3 +799,97 @@ class Database:
             (model.strip().lower(), speed, glide, turn, fade),
         )
         await self.db.commit()
+
+    # ------------------------------------------------------------------ #
+    # Löytökiekot ja kadonneet kiekot (cogs/found_discs.py)
+    # ------------------------------------------------------------------ #
+    async def disc_catalog(self) -> list[tuple[str, str]]:
+        """Kaikki (valmistaja, malli) -parit PDGA:n kiekkolistasta kuvausten tulkintaan."""
+        async with self.db.execute("SELECT DISTINCT manufacturer, model FROM discs") as cur:
+            return [(r[0], r[1]) for r in await cur.fetchall()]
+
+    async def add_found_disc(self, info, reporter_id: int | str | None, now: datetime) -> int:
+        """Tallentaa löytökiekon (info = found_discs.DiscInfo). Palauttaa numeron."""
+        cur = await self.db.execute(
+            "INSERT INTO found_discs(text, manufacturer, model, color, name, hole, reporter_id, found_at)"
+            " VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+            (info.text, info.manufacturer, info.model, info.color, info.name, info.hole,
+             str(reporter_id) if reporter_id else None, _ts(now)),
+        )
+        await self.db.commit()
+        return cur.lastrowid
+
+    async def set_found_message(self, disc_id: int, channel_id: int, message_id: int) -> None:
+        await self.db.execute("UPDATE found_discs SET channel_id = ?, message_id = ? WHERE id = ?",
+                              (str(channel_id), str(message_id), disc_id))
+        await self.db.commit()
+
+    _FOUND_COLS = "id, text, manufacturer, model, color, name, hole, reporter_id, channel_id, message_id, found_at, status, claimed_by"
+
+    def _found(self, r: tuple) -> dict:
+        keys = [k.strip() for k in self._FOUND_COLS.split(",")]
+        row = dict(zip(keys, r))
+        row["found_at"] = self._dt(row["found_at"])
+        return row
+
+    async def get_found_disc(self, disc_id: int) -> dict | None:
+        async with self.db.execute(f"SELECT {self._FOUND_COLS} FROM found_discs WHERE id = ?", (disc_id,)) as cur:
+            r = await cur.fetchone()
+        return self._found(r) if r else None
+
+    async def found_discs(self, status: str = "open", limit: int = 500) -> list[dict]:
+        """Löytökiekot uusin ensin."""
+        async with self.db.execute(
+            f"SELECT {self._FOUND_COLS} FROM found_discs WHERE status = ? ORDER BY id DESC LIMIT ?", (status, limit)
+        ) as cur:
+            return [self._found(r) for r in await cur.fetchall()]
+
+    async def close_found_disc(self, disc_id: int, now: datetime) -> bool:
+        cur = await self.db.execute(
+            "UPDATE found_discs SET status = 'returned', closed_at = ? WHERE id = ? AND status = 'open'", (_ts(now), disc_id)
+        )
+        await self.db.commit()
+        return cur.rowcount > 0
+
+    async def claim_found_disc(self, disc_id: int, user_id: int | str) -> None:
+        await self.db.execute("UPDATE found_discs SET claimed_by = ? WHERE id = ?", (str(user_id), disc_id))
+        await self.db.commit()
+
+    async def old_found_discs(self, before: datetime) -> list[dict]:
+        """Avoimet löytökiekot, jotka on löydetty ennen `before` ja joista ei ole vielä muistutettu."""
+        async with self.db.execute(
+            f"SELECT {self._FOUND_COLS} FROM found_discs WHERE status = 'open' AND reminded = 0 AND found_at < ? ORDER BY id",
+            (_ts(before),),
+        ) as cur:
+            return [self._found(r) for r in await cur.fetchall()]
+
+    async def mark_found_reminded(self, ids: list[int]) -> None:
+        await self.db.executemany("UPDATE found_discs SET reminded = 1 WHERE id = ?", [(i,) for i in ids])
+        await self.db.commit()
+
+    async def add_lost_disc(self, user_id: int | str, info, now: datetime) -> int:
+        cur = await self.db.execute(
+            "INSERT INTO lost_discs(user_id, text, manufacturer, model, color, name, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)",
+            (str(user_id), info.text, info.manufacturer, info.model, info.color, info.name, _ts(now)),
+        )
+        await self.db.commit()
+        return cur.lastrowid
+
+    async def lost_discs(self, user_id: int | str | None = None) -> list[dict]:
+        """Avoimet kadonneiden kiekkojen ilmoitukset (kaikki tai yhden käyttäjän)."""
+        sql = "SELECT id, user_id, text, manufacturer, model, color, name, created_at FROM lost_discs WHERE status = 'open'"
+        params: tuple = ()
+        if user_id is not None:
+            sql += " AND user_id = ?"
+            params = (str(user_id),)
+        async with self.db.execute(sql + " ORDER BY id", params) as cur:
+            rows = await cur.fetchall()
+        keys = ("id", "user_id", "text", "manufacturer", "model", "color", "name", "created_at")
+        return [dict(zip(keys, r)) for r in rows]
+
+    async def close_lost_disc(self, lost_id: int, user_id: int | str) -> bool:
+        cur = await self.db.execute(
+            "UPDATE lost_discs SET status = 'closed' WHERE id = ? AND user_id = ? AND status = 'open'", (lost_id, str(user_id))
+        )
+        await self.db.commit()
+        return cur.rowcount > 0

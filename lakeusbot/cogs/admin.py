@@ -42,6 +42,9 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/rata tila", "onko kotirata auki"),
         ("/laskuri", "kotiradan kävijälaskurin tilanne"),
         ("/kalenteri linkki", "seuran kisakalenteri (tilaa omaan kalenteriin)"),
+        ("/löytökiekot", "löydetyt kiekot, joita ei ole vielä palautettu"),
+        ("/löysin", "ilmoita löytämäsi kiekko (kuva ja kuvaus)"),
+        ("/kadonnut ilmoita", "oma kadonnut kiekko talteen, saat viestin jos se löytyy"),
     ]),
     ("👤 Pelaajat", [
         ("/pdga profiili", "PDGA-profiili; /pdga linkita tallentaa oman numerosi"),
