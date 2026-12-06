@@ -166,7 +166,7 @@ julkaistaan seuran sivulle, ja sieltä sen jakaa ryhmään käsin: avaa julkaisu
   (kisan kuvauksen rivi `ISÄNTÄ: VÄYLÄ 3 - …`, ilman isäntää ei kiitosriviä) ja seuraava viikkari.
   Käsin: `/julkaisu tarina formaatti:Viikkari kohde:Instagram ja Facebook-sivu`.
   Tietyn viikkarin saa valinnalla `kisa:`: Metrixin kisan numero tai linkki (esim.
-  `kisa:https://discgolfmetrix.com/3796390`) tai pelipäivä (esim. `kisa:20.9.2026`). Ilman `kohde`-valintaa
+  `kisa:https://discgolfmetrix.com/3796390`) tai pelipäivä (esim. `kisa:20.9.2026`). `kohde:Vain Facebook-sivu` julkaisee vain sivulle (tarina ja julkaisu), ei Instagramiin. Ilman `kohde`-valintaa
   tulee esikatselu vain sinulle.
 - **Kaikki tarinat** menevät Instagramin lisäksi Facebook-sivun tarinoiksi, kun `FACEBOOK_PAGE_ID`
   on asetettu ja `FACEBOOK_AUTO_PUBLISH=true` (käsin julkaistut aina, kun sivu on asetettu).

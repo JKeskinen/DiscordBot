@@ -149,6 +149,7 @@ TARGET_CHOICES = [
     app_commands.Choice(name="Esikatselu vain minulle", value="esikatselu"),
     app_commands.Choice(name="Discordin tuloskanava", value="discord"),
     app_commands.Choice(name="Instagram ja Facebook-sivu", value="instagram"),
+    app_commands.Choice(name="Vain Facebook-sivu (ei Instagramiin)", value="facebook"),
     app_commands.Choice(name="Discord, Instagram ja Facebook-sivu", value="molemmat"),
 ]
 
@@ -478,16 +479,17 @@ class Social(commands.Cog):
         content = f"Saateteksti Instagramiin:\n```\n{caption}\n```"
         return content, discord.File(io.BytesIO(story.data), filename=story.filename)
 
-    async def publish_story(self, story: Story, auto: bool = True, feed: bool = False) -> tuple[bool, list[str]]:
+    async def publish_story(self, story: Story, auto: bool = True, feed: bool = False,
+                            instagram: bool = True, facebook: bool = True) -> tuple[bool, list[str]]:
         """Tarina Instagramiin ja seuran Facebook-sivulle. Palauttaa (onnistuiko jokin, viestit).
 
         `auto` = automaattinen julkaisu: vain palveluihin, joiden *_AUTO_PUBLISH on päällä.
         `feed` = lisäksi tavallisena julkaisuna: Instagramiin Reel, Facebook-sivulle kuva ja teksti.
-        Yhden palvelun virhe ei estä toista.
+        Yhden palvelun virhe ei estä toista. `instagram`/`facebook` = False jättää palvelun pois.
         """
         cfg = self.bot.config
         ok, notes = False, []
-        if (cfg.instagram_auto or not auto) and self.instagram.configured:
+        if instagram and (cfg.instagram_auto or not auto) and self.instagram.configured:
             try:
                 await self.publish_instagram(story)
                 if feed:
@@ -497,7 +499,7 @@ class Social(commands.Cog):
             except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
                 log.warning("Instagram-julkaisu epäonnistui (%s): %s", story.filename, exc)
                 notes.append(f"Instagram-julkaisu epäonnistui: {exc}")
-        if (cfg.facebook_auto or not auto) and self.facebook.configured:
+        if facebook and (cfg.facebook_auto or not auto) and self.facebook.configured:
             try:
                 await self.facebook.publish_story(story.data, story.filename)
                 if feed:
@@ -536,7 +538,7 @@ class Social(commands.Cog):
     @julkaisu.command(name="tarina", description="Tee tarina (kuva tai video): esikatselu, Discord ja/tai Instagram")
     @app_commands.describe(
         formaatti="Mikä tarina tehdään",
-        kohde="Minne: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat",
+        kohde="Minne: esikatselu vain sinulle (oletus), Discord, Instagram ja Facebook, vain Facebook tai kaikki",
         paivia="kisat: montako päivää eteenpäin (oletus 14)",
         kisa="viikkari: kisan numero tai linkki Metrixissä, tai pelipäivä (esim. 20.9.2026). Oletus viimeisin",
         otsikko="tapahtuma: esim. Ahonkylän talkoot",
@@ -631,6 +633,13 @@ class Social(commands.Cog):
             label = CHANNEL_KEYS[channel].split(" (")[0]
             notes.append(f"✅ Julkaistu Discordiin ({label})." if all(sent) else
                          f"⚠️ Discord-julkaisu ei onnistunut: aseta kanava (/asetukset kanava → {label}).")
+        if target == "facebook":
+            if not self.facebook.configured:
+                notes.append("Facebook-sivua ei ole asetettu (FACEBOOK_PAGE_ID), joten mitään ei julkaistu.")
+            else:
+                for story in stories:
+                    _, msgs = await self.publish_story(story, auto=False, feed=feed, instagram=False)
+                    notes += msgs
         if target in ("instagram", "molemmat"):
             if not self.can_publish(auto=False):
                 notes.append("Instagram- ja Facebook-tunnuksia ei ole asetettu, joten someen ei julkaistu (docs/INSTAGRAM.md).")
