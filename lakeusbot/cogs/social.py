@@ -58,7 +58,7 @@ from ..services.metrix_activity import ACTIVITY_URL, build_week, parse_activity,
 from ..services.metrix_results import fetch_results
 from ..models import Kind
 from ..services.sun import daylight_note
-from ..services.weather import Forecast, fetch_forecast
+from ..services.weather import Forecast, fetch_forecast, forecast_url
 from ..stories import (
     Brand,
     Story,
@@ -108,6 +108,8 @@ def course_matches(course: str, home: str) -> bool:
 
 
 class Social(commands.Cog):
+    forecast_error = ""     # viimeisimmän sääennustehaun virhe (näytetään esikatselussa)
+
     def __init__(self, bot: "LakeusBot"):
         self.bot = bot
         self.db = bot.db
@@ -159,11 +161,18 @@ class Social(commands.Cog):
         """Päivän ennuste kotiradan koordinaateilla (jos tiedossa), muuten WEATHER_PLACE-paikkakunnalle."""
         cfg = self.bot.config
         latlon = (course.lat, course.lng) if course is not None and course.lat and course.lng else None
+        self.forecast_error = ""
         try:
-            return await fetch_forecast(self.bot.http_client, cfg.weather_place, self.bot.now(), cfg.timezone, latlon)
+            fc = await fetch_forecast(self.bot.http_client, cfg.weather_place, self.bot.now(), cfg.timezone, latlon)
         except Exception as exc:  # noqa: BLE001 - säätä ei saatu: tervehdys tehdään ilman sitä
-            log.warning("Sääennustetta ei saatu: %s", exc)
+            self.forecast_error = f"{type(exc).__name__}: {exc}"[:300]
+            log.warning("Sääennustetta ei saatu (%s): %s", forecast_url(cfg.weather_place, latlon), self.forecast_error)
             return None
+        if fc.temperature is None and fc.symbol is None:
+            self.forecast_error = f"Ilmatieteen laitokselta ei saatu tämän päivän klo 9–18 ennustetta (illalla se on jo ohi; sijainti {latlon or cfg.weather_place})"
+            log.warning("Sääennuste tyhjä: %s", forecast_url(cfg.weather_place, latlon))
+            return None
+        return fc
 
     async def nearby(self, home) -> list[str]:
         cfg = self.bot.config
@@ -350,6 +359,10 @@ class Social(commands.Cog):
             return
         channel = "social" if fmt_ == "keli" else "results"     # kelitervehdys kelikanavalle, muut tuloskanavalle
         await self._deliver(interaction, stories, target, feed=fmt_ == "viikkari", channel=channel)
+        if fmt_ == "keli" and self.forecast_error:
+            await interaction.followup.send(
+                f"Huom: sääennustetta ei saatu, joten videossa ei ole säätä eikä sääefektejä. Syy: {self.forecast_error}",
+                ephemeral=True)
 
     @julkaisu.command(name="instagramtesti", description="Tarkista Instagram-yhteys ja julkaisuoikeus (ei julkaise mitään)")
     async def julkaisu_instagramtesti(self, interaction: discord.Interaction) -> None:
