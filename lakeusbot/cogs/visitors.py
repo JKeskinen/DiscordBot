@@ -1,0 +1,228 @@
+"""Kotiradan kävijät: viikko- ja kuukausiraportti sekä /laskuri.
+
+    /laskuri                       kävijälaskurin tilanne viimeisimmän tiedon mukaan (vain sinulle)
+    /julkaisu tarina formaatti:Kävijät (viikko|kuukausi)   raportin testaus (cogs/social.py)
+
+Automaattiset raportit (klo VISITOR_REPORT_HOUR, oletus 10):
+- maanantaisin edellisen viikon (ma–su) raportti
+- kuun 1. päivänä edellisen kuukauden laajempi raportti
+
+Raportti julkaistaan tarinana Instagramiin ja Facebook-sivulle (samat *_AUTO_PUBLISH-asetukset
+kuin muissa tarinoissa) ja Discordin Keli ja rata -kanavalle (/asetukset kanava → Keli ja rata).
+Kuukausiraportti julkaistaan lisäksi Facebook-sivulle tavallisena julkaisuna (kuva ja teksti).
+
+Jos jakson viimeisen päivän tieto ei ole vielä taulukossa, odotetaan ja yritetään vartin välein
+kahden tunnin ajan. Sen jälkeen raportti tehdään niillä tiedoilla, jotka on. Alle 20 kävijän
+jaksosta (esim. talvella) ei tehdä raporttia.
+
+Tiedot ja tekstit: visitors.py. Kuva: stories.py (visitors_story).
+"""
+from __future__ import annotations
+
+import asyncio
+import io
+import logging
+from datetime import date, datetime
+from typing import TYPE_CHECKING
+
+import discord
+from discord import app_commands
+from discord.ext import commands, tasks
+
+from .competition_day import discord_text, discord_text_full
+from ..stories import Story, visitors_story
+from ..visitors import (
+    Day,
+    VisitorError,
+    fetch_days,
+    month_range,
+    month_report,
+    previous_month,
+    previous_week,
+    status_text,
+    week_report,
+    week_start,
+)
+
+if TYPE_CHECKING:
+    from ..bot import LakeusBot
+    from .social import Social
+
+log = logging.getLogger(__name__)
+
+LAST_WEEK_KEY = "visitors.last_week"      # viimeksi raportoidun viikon maanantai (ISO-päivä)
+LAST_MONTH_KEY = "visitors.last_month"    # viimeksi raportoitu kuukausi, esim. "2026-07"
+REPORT_WINDOW_HOURS = 3                   # raporttia yritetään klo VISITOR_REPORT_HOUR … +3 h
+WAIT_DATA_HOURS = 2                       # ... ja odotetaan jakson viimeistä päivää näin kauan
+
+
+class Visitors(commands.Cog):
+    def __init__(self, bot: "LakeusBot"):
+        self.bot = bot
+        self.db = bot.db
+        hour = bot.config.visitor_report_hour
+        if bot.config.visitor_sheet_id and hour is not None and 0 <= hour <= 23:
+            self.report_tick.start()
+
+    async def cog_unload(self) -> None:
+        self.report_tick.cancel()
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.bot.config.visitor_sheet_id)
+
+    @property
+    def social(self) -> "Social | None":
+        return self.bot.get_cog("Social")
+
+    async def days(self) -> list[Day]:
+        """Kaikki päivät taulukosta (haetaan aina tuoreena). Heittää VisitorError."""
+        cfg = self.bot.config
+        return await fetch_days(self.bot.http_client, cfg.visitor_sheet_id, cfg.visitor_sheet_gid)
+
+    def _story(self, report, today: date) -> Story:
+        brand = self.social.brand if self.social else None
+        if brand is None:
+            raise RuntimeError("Social-osa puuttuu, tarinaa ei voi tehdä")
+        return visitors_story(brand, report, today)
+
+    # -------------------------------------------------------------- #
+    # Tarinat (myös /julkaisu tarina -testiin)
+    # -------------------------------------------------------------- #
+    async def week_story(self, start: date | None = None, days: list[Day] | None = None) -> tuple[Story | None, str]:
+        """Viikon raportti tarinana. Ilman `start`-päivää edellinen viikko, tai jos siltä ei ole
+        tietoja (esim. talvella), viimeisin viikko, jolta tietoja on. Palauttaa (tarina, syy)."""
+        days = days if days is not None else await self.days()
+        today = self.bot.now().date()
+        if start is None:
+            start, _ = previous_week(today)
+            if week_report(days, start, self.bot.config.home_course) is None:
+                # viimeisin viikko, jolla oli tarpeeksi kävijöitä
+                weeks = sorted({week_start(d.day) for d in days}, reverse=True)
+                start = next((w for w in weeks if week_report(days, w) is not None), start)
+        report = week_report(days, start, self.bot.config.home_course)
+        if report is None:
+            return None, f"Viikolla {start.isocalendar()[1]} kävijöitä oli alle 20, joten raporttia ei tehty."
+        return await asyncio.to_thread(self._story, report, today), ""
+
+    async def month_story(self, year: int | None = None, month: int | None = None,
+                          days: list[Day] | None = None) -> tuple[Story | None, str]:
+        """Kuukauden raportti tarinana. Ilman kuukautta edellinen kuukausi, tai viimeisin, jolta on tietoja."""
+        days = days if days is not None else await self.days()
+        today = self.bot.now().date()
+        if year is None or month is None:
+            year, month = previous_month(today)
+            if month_report(days, year, month, self.bot.config.home_course) is None:
+                months = sorted({(d.day.year, d.day.month) for d in days}, reverse=True)
+                year, month = next((m for m in months if month_report(days, *m) is not None), (year, month))
+        report = month_report(days, year, month, self.bot.config.home_course)
+        if report is None:
+            return None, f"Kuukaudelta {month}/{year} kävijöitä oli alle 20, joten raporttia ei tehty."
+        return await asyncio.to_thread(self._story, report, today), ""
+
+    # -------------------------------------------------------------- #
+    # Automaattiset raportit
+    # -------------------------------------------------------------- #
+    @tasks.loop(minutes=15)
+    async def report_tick(self) -> None:
+        now = self.bot.now()
+        hour = self.bot.config.visitor_report_hour
+        if not hour <= now.hour < hour + REPORT_WINDOW_HOURS or not (now.weekday() == 0 or now.day == 1):
+            return
+        try:
+            days = await self.days()
+        except VisitorError as exc:
+            log.warning("Kävijäraportti: %s", exc)
+            return
+        late = now.hour >= hour + WAIT_DATA_HOURS       # ei odoteta enää puuttuvaa päivää
+        try:
+            if now.weekday() == 0:
+                await self.post_week(now, days, late)
+            if now.day == 1:
+                await self.post_month(now, days, late)
+        except Exception:
+            log.exception("Kävijäraportti epäonnistui, yritetään uudelleen vartin päästä")
+
+    async def post_week(self, now: datetime, days: list[Day], late: bool = True) -> bool:
+        """Edellisen viikon raportti (kerran viikossa)."""
+        start, end = previous_week(now.date())
+        if await self.db.get_setting(LAST_WEEK_KEY) == start.isoformat():
+            return False
+        if days and days[-1].day < end and not late:
+            log.info("Kävijäraportti odottaa viikon viimeisen päivän tietoa (%s)", end)
+            return False
+        report = week_report(days, start, self.bot.config.home_course)
+        if report is None:
+            log.info("Kävijäraportti ohitettu: viikolla %s alle 20 kävijää", start)
+            await self.db.set_setting(LAST_WEEK_KEY, start.isoformat())
+            return False
+        story = await asyncio.to_thread(self._story, report, now.date())
+        done = await self._publish(story, page_post=False)
+        if done:
+            await self.db.set_setting(LAST_WEEK_KEY, start.isoformat())
+        return done
+
+    async def post_month(self, now: datetime, days: list[Day], late: bool = True) -> bool:
+        """Edellisen kuukauden raportti (kerran kuussa), myös Facebook-sivun julkaisuksi."""
+        year, month = previous_month(now.date())
+        key = f"{year}-{month:02d}"
+        if await self.db.get_setting(LAST_MONTH_KEY) == key:
+            return False
+        _, end = month_range(year, month)
+        if days and days[-1].day < end and not late:
+            log.info("Kuukausiraportti odottaa kuun viimeisen päivän tietoa")
+            return False
+        report = month_report(days, year, month, self.bot.config.home_course)
+        if report is None:
+            log.info("Kuukausiraportti ohitettu: %s alle 20 kävijää", key)
+            await self.db.set_setting(LAST_MONTH_KEY, key)
+            return False
+        story = await asyncio.to_thread(self._story, report, now.date())
+        done = await self._publish(story, page_post=True)
+        if done:
+            await self.db.set_setting(LAST_MONTH_KEY, key)
+        return done
+
+    async def _publish(self, story: Story, page_post: bool) -> bool:
+        """Tarina Instagramiin ja Facebook-sivulle, kuva ja teksti Discordin Keli ja rata -kanavalle.
+
+        `page_post` = lisäksi Facebook-sivulle tavallisena julkaisuna (kuva ja teksti).
+        """
+        done = False
+        social = self.social
+        if social is not None and social.can_publish():
+            done, _ = await social.publish_story(story)
+            cfg = self.bot.config
+            if page_post and cfg.facebook_auto and social.facebook.configured:
+                try:
+                    await social.facebook.publish_photo_post(story.still or story.data, discord_text_full(story.caption))
+                    done = True
+                except Exception as exc:  # noqa: BLE001 - tarina on jo julkaistu, julkaisun virhe vain lokiin
+                    log.warning("Kuukausiraportin Facebook-julkaisu epäonnistui: %s", exc)
+        file = discord.File(io.BytesIO(story.data), filename=story.filename)
+        if await self.bot.send_to("social", content=discord_text(story.caption), files=[file]):
+            done = True
+        return done
+
+    @report_tick.before_loop
+    async def _wait_ready(self) -> None:
+        await self.bot.wait_until_ready()
+
+    # -------------------------------------------------------------- #
+    # /laskuri
+    # -------------------------------------------------------------- #
+    @app_commands.command(name="laskuri", description="Kotiradan kävijälaskurin tilanne viimeisimmän tiedon mukaan")
+    async def laskuri(self, interaction: discord.Interaction) -> None:
+        if not self.configured:
+            await interaction.response.send_message("Kävijälaskuria ei ole asetettu (VISITOR_SHEET_ID).", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            text = status_text(await self.days(), self.bot.config.home_course)
+        except VisitorError as exc:
+            text = f"Kävijälaskurin tietoja ei saatu: {exc}"
+        await interaction.followup.send(text, ephemeral=True)
+
+
+async def setup(bot: "LakeusBot") -> None:
+    await bot.add_cog(Visitors(bot))

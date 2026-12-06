@@ -373,7 +373,8 @@ def test_julkaisu_command_tree():
     from lakeusbot.cogs.competition_day import CompetitionDay
     from lakeusbot.cogs.social import FORMAT_CHOICES, TARGET_CHOICES, Social
 
-    assert {c.value for c in FORMAT_CHOICES} == {"aktiivisuus", "tulokset", "viikko", "viikkari", "kisat", "keli", "juhla", "tapahtuma"}
+    assert {c.value for c in FORMAT_CHOICES} == {"aktiivisuus", "tulokset", "viikko", "viikkari", "kisat", "keli", "juhla", "tapahtuma",
+                                                     "kavijat_viikko", "kavijat_kk"}
     assert [c.value for c in TARGET_CHOICES] == ["esikatselu", "discord", "instagram", "facebook", "molemmat"]
     names = {c.name for c in Social.__cog_app_commands__} | {c.name for c in CompetitionDay.__cog_app_commands__}
     assert "julkaisu" in names and not names & {"tarina", "testitulokset", "testiaktiivisuusjulkaisu"}

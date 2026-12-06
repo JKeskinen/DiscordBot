@@ -35,6 +35,7 @@ EXTENSIONS = [
     "lakeusbot.cogs.club",
     "lakeusbot.cogs.welcome",
     "lakeusbot.cogs.competition_day",
+    "lakeusbot.cogs.visitors",
     "lakeusbot.jobs",
 ]
 
@@ -43,7 +44,7 @@ CHANNEL_KEYS = {
     "pdga": "PDGA-kisat (teksti)",
     "weekly": "Viikko- ja parikisat (teksti, myös viikkareiden tulokset)",
     "results": "Tulokset ja kisat (videot: jäsenten tulokset, Onnea kisaan, viikkarit)",
-    "social": "Keli ja rata (kelitervehdysvideo)",
+    "social": "Keli ja rata (kelitervehdysvideo, kävijäraportit)",
     "home": "Kotiradan kilpailut (uudet viikkarit ja ilmoittautumiset)",
     "spots": "Paikat vähissä",
     "discs": "Uudet kiekot",

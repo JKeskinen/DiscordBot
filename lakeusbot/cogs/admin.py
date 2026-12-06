@@ -40,6 +40,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/seura jasenet", "seuratut seuran pelaajat"),
         ("/seura pisteet", "seuran sisäinen pistekisa (viikko, kuukausi tai kausi)"),
         ("/rata tila", "onko kotirata auki"),
+        ("/laskuri", "kotiradan kävijälaskurin tilanne"),
     ]),
     ("👤 Pelaajat", [
         ("/pdga profiili", "PDGA-profiili; /pdga linkita tallentaa oman numerosi"),

@@ -38,6 +38,7 @@ komennot ja niiden valinnat.
 | `/seura tilasto` · `/seura jasenet` | Seuran pelaajien palkintosijat ja seuratut pelaajat |
 | `/seura pisteet` · `/pistetilanne` | Seuran pistekisa: viikko, kuukausi tai kausi |
 | `/rata tila` | Onko kotirata auki |
+| `/laskuri` | Kotiradan kävijälaskurin tilanne: viimeisin päivä, viikko, kuukausi, kausi ja ennätyspäivä |
 | `/pdga profiili` · `/pdga linkita` · `/pdga poista` | PDGA-profiili ja oman numeron tallennus |
 | `/metrix profiili` · `/metrix linkita` · `/metrix poista` | Metrix-rating ja oman numeron tallennus |
 | `/edut` | Seuran jäsenedut ja alennuskoodit (vain CLUB-roolilla; rooli tulee automaattisesti seuran Metrix-jäsenille, jotka ovat linkittäneet numeronsa) |
@@ -104,6 +105,8 @@ komennolla `/asetukset kanava` → *Keli ja rata*.
 | Oman maakunnan viikkarien palkintosijat (teksti) | Viikko- ja parikisat | tunnin välein pelattujen kisojen jälkeen |
 | Kotiradan viikkarin raportti ja tulosvideo (myös Instagramiin ja Facebook-sivulle, `INSTAGRAM_AUTO_PUBLISH` / `FACEBOOK_AUTO_PUBLISH`) | Tulokset ja kisat | samoin |
 | Viikon tulokset seuran jäseniltä (video) | Tulokset ja kisat | sunnuntaina klo 20 (`CLUB_WEEK_HOUR`) |
+| Kotiradan kävijät: viikkoraportti (kuva, myös Instagram- ja Facebook-tarinaksi) | Keli ja rata | maanantaina klo 10 (`VISITOR_REPORT_HOUR`) edelliseltä viikolta |
+| Kotiradan kävijät: kuukausiraportti (kuva, tarinat ja Facebook-sivun julkaisu) | Keli ja rata | kuun 1. päivänä klo 10 edelliseltä kuukaudelta |
 | Uudet PDGA-hyväksytyt kiekot | Uudet kiekot | kerran vuorokaudessa |
 | Aamukooste: PDGA-kisat 30 pv eteenpäin | PDGA-kisat | joka aamu klo 7 (`DAILY_DIGEST_HOUR`) |
 | Aamukooste: oman maakunnan viikkarit viikon loppuun | Viikko- ja parikisat | samoin |
