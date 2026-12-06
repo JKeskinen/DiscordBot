@@ -81,3 +81,36 @@ async def test_social_publishes_to_both_even_if_instagram_fails(monkeypatch):
     ok, notes = await cog.publish_story(story, feed=True)
     assert ok and calls == [("tarina", "viikkarin-tulokset.mp4"), ("julkaisu", b"png", "Raportti")]
     assert any("Instagram-julkaisu epäonnistui" in n for n in notes)
+
+
+async def test_facebook_only(monkeypatch):
+    """Kohde "Vain Facebook-sivu": Instagramiin ei julkaista."""
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs import social
+    from lakeusbot.stories import Story
+
+    calls = []
+
+    class IG:
+        configured = True
+
+        async def publish_story_video(self, video):
+            calls.append("instagram")
+
+    class FB:
+        configured = True
+
+        async def publish_story(self, data, filename):
+            calls.append("fb-tarina")
+
+        async def publish_photo_post(self, image, message):
+            calls.append("fb-julkaisu")
+
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(config=SimpleNamespace(instagram_auto=True, facebook_auto=True))
+    monkeypatch.setattr(social.Social, "instagram", property(lambda self: IG()))
+    monkeypatch.setattr(social.Social, "facebook", property(lambda self: FB()))
+    ok, _ = await cog.publish_story(Story(b"mp4", "v.mp4", "Raportti", still=b"png"), auto=False, feed=True,
+                                    instagram=False)
+    assert ok and calls == ["fb-tarina", "fb-julkaisu"]
