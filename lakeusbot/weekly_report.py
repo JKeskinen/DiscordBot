@@ -76,10 +76,32 @@ class Host:
 
 
 # "ISÄNTÄ: VÄYLÄ 3 - POP PANKKI LAKEUS", "Väyläisäntä: väylä 7 – Yritys Oy", "ISÄNNÄT:"
-_HOST_LABEL_RE = re.compile(r"\b(?:väylä)?(?:isäntä|isännät|isäntänä|isäntinä)\b\s*:?", re.I)
+# Kuvauksen otsikko "ISÄNTÄ:" tai "ISÄNNÄT:". "ISÄNTÄNÄ:" ei kelpaa: se on kisojen nimissä, ja kisasivun
+# sivupalkissa on sarjan muiden viikkarien nimet (niiden isännät ovat kauden isäntiä, ks. season_hosts).
+_HOST_LABEL_RE = re.compile(r"\b(?:väylä)?(?:isäntä|isännät)\b\s*:", re.I)
 _HOLE_RE = re.compile(r"^\s*väylä\s*(\d{1,2})\s*[-–:.,]?\s*(.+?)\s*$", re.I)
 # Kisan nimen loppu: "Ahonkylän viikkarit #11 ISÄNTÄNÄ: POP PANKKI LAKEUS"
 _NAME_HOST_RE = re.compile(r"\s*[-–|,]?\s*\b(?:isäntänä|isäntinä|isäntä)\b\s*:?\s*(.*)$", re.I)
+# Sivupalkin rivi: "Ahonkylän viikkarit #5 ISÄNTÄNÄ: IDEAPARK 7/14/26 18:00"
+_LIST_HOST_RE = re.compile(r"#\s*\d+\s+(?:isäntänä|isäntinä)\s*:?\s*(.+?)(?:\s+\d{1,2}/\d{1,2}/\d{2,4}.*)?$", re.I)
+
+
+def season_hosts(lines: list[str], exclude: list[Host] | None = None) -> list[str]:
+    """Kauden isännät viikkarien nimistä, esim. "Ahonkylän viikkarit #5 ISÄNTÄNÄ: IDEAPARK 7/14/26 18:00".
+
+    `lines` = kisasivun rivit (sivupalkissa on sarjan viikkarit) ja/tai tietokannan kisojen nimet.
+    Palauttaa siistityt nimet ensiesiintymisjärjestyksessä, ilman `exclude`-isäntiä (viikon isäntä).
+    """
+    skip = {h.name.lower() for h in exclude or []}
+    out: list[str] = []
+    for line in lines:
+        m = _LIST_HOST_RE.search(line.strip())
+        if not m:
+            continue
+        name = pretty_name(m.group(1).strip(" -–:"))
+        if name and len(name) <= MAX_HOST_LEN and name.lower() not in skip and name.lower() not in map(str.lower, out):
+            out.append(name)
+    return out
 
 
 def parse_hosts(description: str = "", competition_name: str = "") -> list[Host]:
@@ -138,7 +160,8 @@ def pretty_name(name: str) -> str:
     name = " ".join(name.split())
     if any(c.islower() for c in name):
         return name
-    forms = {"OY": "Oy", "OYJ": "Oyj", "AB": "Ab", "RY": "ry", "KY": "Ky", "TMI": "Tmi"}
+    forms = {"OY": "Oy", "OYJ": "Oyj", "AB": "Ab", "RY": "ry", "KY": "Ky", "TMI": "Tmi",
+             "KUNTA": "kunta", "KAUPUNKI": "kaupunki", "SEURAKUNTA": "seurakunta"}
 
     def word(w: str) -> str:
         if w in forms:
@@ -146,7 +169,7 @@ def pretty_name(name: str) -> str:
         letters = [c for c in w if c.isalpha()]
         if 0 < len(letters) <= 3:
             return w
-        return "-".join(p[:1].upper() + p[1:].lower() for p in w.split("-"))
+        return "-".join("/".join(q[:1].upper() + q[1:].lower() for q in p.split("/")) for p in w.split("-"))
 
     return " ".join(word(w) for w in name.split(" "))
 
@@ -316,7 +339,7 @@ def players_text(n: int) -> str:
 
 def build_report(results: "CompetitionResults", when: datetime | None = None, url: str = "",
                  hosts: list[Host] | None = None, weather: "Observation | None" = None,
-                 next_when: datetime | None = None, name: str = "") -> str:
+                 next_when: datetime | None = None, name: str = "", season: list[str] | None = None) -> str:
     """Viikkariraportti tekstinä (ilman emojeja ja hashtageja)."""
     title = clean_title(name or results.name)
     head = f"{title} {date_text(when)} – tulokset" if when else f"{title} – tulokset"
@@ -336,6 +359,8 @@ def build_report(results: "CompetitionResults", when: datetime | None = None, ur
         else:
             names = ", ".join(h.text for h in hosts[:-1]) + f" ja {hosts[-1].text}"
             lines += ["", f"Viikkarin isäntinä toimivat {names}. Kiitos tuesta!"]
+    if season:
+        lines += ["", "Menossa mukana:", ", ".join(season)]
     tail = []
     if url:
         tail.append(f"Täydet tulokset: {url}")

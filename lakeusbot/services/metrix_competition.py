@@ -114,5 +114,9 @@ def page_lines(text: str) -> str:
         tag.decompose()
     for br in soup.find_all("br"):
         br.replace_with("\n")
+    # Lihavoinnit ym. eivät saa katkaista riviä: "VÄYLÄ 3 - POP <b>PANKKI</b> LAKEUS" on yksi rivi.
+    for tag in soup.find_all(["b", "strong", "em", "i", "u", "span", "font", "a", "small"]):
+        tag.unwrap()
+    soup = BeautifulSoup(str(soup), "html.parser")
     raw = soup.get_text("\n")
     return "\n".join(line.strip() for line in raw.splitlines())
