@@ -18,7 +18,7 @@ from discord.ext import commands
 
 from .config import Config
 from .db import Database
-from .services.http import HttpClient
+from .services.http import HttpClient, new_session
 from .services.metrix_login import MetrixAccount
 from .services.pdga_api import PdgaApi
 
@@ -74,7 +74,7 @@ class LakeusBot(commands.Bot):
     async def setup_hook(self) -> None:
         """Ajetaan kerran ennen kuin botti yhdistää Discordiin."""
         await self.db.open()
-        self._session = aiohttp.ClientSession()
+        self._session = new_session()
         self.http_client = HttpClient(self._session)
         self.metrix = MetrixAccount(
             self.http_client, email=self.config.metrix_email, password=self.config.metrix_password, cookie=self.config.metrix_cookie

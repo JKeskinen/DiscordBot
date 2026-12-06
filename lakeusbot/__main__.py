@@ -14,13 +14,12 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-import aiohttp
 
 from .bot import LakeusBot
 from .config import Config
 from .db import Database
 from .services import metrix_lists, pdga_cache, pdga_discs
-from .services.http import HttpClient
+from .services.http import HttpClient, new_session
 
 
 def setup_logging(log_dir: Path) -> None:
@@ -43,7 +42,7 @@ async def scrape_only(config: Config) -> None:
     db = Database(config.db_path, config.timezone)
     await db.open()
     try:
-        async with aiohttp.ClientSession() as session:
+        async with new_session() as session:
             http = HttpClient(session)
             now = datetime.now(config.timezone)
 

@@ -165,7 +165,8 @@ class Social(commands.Cog):
         try:
             fc = await fetch_forecast(self.bot.http_client, cfg.weather_place, self.bot.now(), cfg.timezone, latlon)
         except Exception as exc:  # noqa: BLE001 - säätä ei saatu: tervehdys tehdään ilman sitä
-            self.forecast_error = f"{type(exc).__name__}: {exc}"[:300]
+            url = forecast_url(cfg.weather_place, latlon)
+            self.forecast_error = str(exc).removeprefix(f"{url}: ")[:500] or type(exc).__name__   # osoite vain lokiin
             log.warning("Sääennustetta ei saatu (%s): %s", forecast_url(cfg.weather_place, latlon), self.forecast_error)
             return None
         if fc.temperature is None and fc.symbol is None:
