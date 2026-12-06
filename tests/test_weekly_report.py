@@ -200,4 +200,16 @@ def test_week_host_and_season_hosts_from_metrix_page():
     assert season == ["Ideapark", "Lännen/Palon Katsastus", "Grillisepät"]
     text = build_report(RESULTS, hosts=hosts, season=season)
     assert "Viikkarin isäntänä toimi POP Pankki Lakeus (väylä 3). Kiitos tuesta!" in text
-    assert "Kiitos myös kauden muille isännille: Ideapark, Lännen/Palon Katsastus, Grillisepät." in text
+    assert "Menossa mukana:\nIdeapark, Lännen/Palon Katsastus, Grillisepät" in text
+
+
+def test_season_names_not_split():
+    from PIL import Image, ImageDraw
+
+    from lakeusbot.stories import _font, _wrap_names
+
+    d = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+    names = ["Ideapark", "Stark Seinäjoki", "Juha Ylinen", "Lännen/Palon Katsastus", "Lakka", "Ilmajoen kunta"]
+    lines = _wrap_names(d, names, _font(32), 500)
+    assert len(lines) > 1 and any("Lännen/Palon Katsastus" in line for line in lines)
+    assert sum(line.count(" · ") + 1 for line in lines) == len(names)

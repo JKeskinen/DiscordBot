@@ -360,7 +360,7 @@ def build_report(results: "CompetitionResults", when: datetime | None = None, ur
             names = ", ".join(h.text for h in hosts[:-1]) + f" ja {hosts[-1].text}"
             lines += ["", f"Viikkarin isäntinä toimivat {names}. Kiitos tuesta!"]
     if season:
-        lines.append(f"Kiitos myös kauden muille isännille: {', '.join(season)}.")
+        lines += ["", "Menossa mukana:", ", ".join(season)]
     tail = []
     if url:
         tail.append(f"Täydet tulokset: {url}")

@@ -558,6 +558,23 @@ def _week_lines(blocks: list["CompetitionBlock"], won: list[str]) -> list[tuple[
 
 WEEK_ROW_HEIGHTS = {"comp": 64, "info": 46, "player": 52, "gap": 24, "cheer": 70, "win": 56, "host": 70, "season": 42}
 SEASON_CHARS = 44                           # kauden isäntien lista rivitetään noin näin pitkiksi riveiksi
+SEASON_LINES = 4                            # ... enintään näin monelle riville
+NAME_SEP = "\x1f"                           # nimien erotin: rivitys vain nimien välistä, ei nimen keskeltä
+
+
+def _wrap_names(draw: ImageDraw.ImageDraw, names: list[str], font, max_width: float,
+                max_lines: int = SEASON_LINES, sep: str = " · ") -> list[str]:
+    """Rivittää nimet kokonaisina: "Lännen/Palon Katsastus" ei katkea kahdelle riville."""
+    lines: list[str] = []
+    for name in names:
+        if lines and draw.textlength(lines[-1] + sep + name, font=font) <= max_width:
+            lines[-1] += sep + name
+        else:
+            lines.append(name)
+    if len(lines) > max_lines:
+        lines = lines[:max_lines]
+        lines[-1] = _fit(draw, lines[-1] + " …", font, max_width)
+    return [_fit(draw, line, font, max_width) for line in lines]
 HOST_FONT = 54                              # väyläisännän nimi viikkarin tulostarinassa (isompi kuin tulosrivit)
 
 
@@ -567,7 +584,7 @@ WRAP_CHARS = 30                             # tätä pidemmät tsemppi- ja onnit
 def _week_height(lines: list[tuple[str, str, str]]) -> int:
     def rows(kind: str, text: str) -> int:
         if kind == "season":
-            return min(4, -(-len(text) // SEASON_CHARS))
+            return min(SEASON_LINES, -(-len(text.replace(NAME_SEP, " · ")) // SEASON_CHARS))
         return 2 if kind in ("cheer", "win", "host") and len(text) > WRAP_CHARS else 1
     return sum(WEEK_ROW_HEIGHTS[kind] * rows(kind, left) for kind, left, _ in lines)
 
@@ -618,8 +635,8 @@ def _rows_layer(brand: Brand, title: str, subtitle: str, count: int, make_lines,
             continue
         f = fonts[kind]
         top = y
-        if kind == "season":         # kauden muut isännät pienellä, keskitettynä ja rivitettynä
-            for part in _wrap(d, left, f, width, 4):
+        if kind == "season":         # kauden muut isännät pienellä, keskitettynä, nimet kokonaisina
+            for part in _wrap_names(d, left.split(NAME_SEP), f, width):
                 _center(d, y, part, f, TEXT)
                 y += round(42 * scale)
         elif kind in ("cheer", "win", "host"):
@@ -809,8 +826,8 @@ def _podium_lines(podiums: list["ClassReport"], thanks: list[str] | None = None,
         lines.append(("gap", "", ""))
     if thanks:   # "Kiitos väyläisännälle!" ja isäntien nimet isommalla fontilla
         lines += [("gap", "", ""), ("win", thanks[0], "")] + [("host", text, "") for text in thanks[1:]]
-    if season:   # kauden muut isännät pienemmällä
-        lines += [("gap", "", ""), ("season", "Kauden muut isännät: " + " · ".join(season), "")]
+    if season:   # "Menossa mukana:" omalla rivillään ja kauden muut isännät pienemmällä sen alla
+        lines += [("gap", "", ""), ("win", "Menossa mukana:", ""), ("season", NAME_SEP.join(season), "")]
     if thanks or season:
         return lines
     return lines[:-1] if lines else lines
