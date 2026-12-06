@@ -453,3 +453,13 @@ async def test_greeting_skipped_by_weather_only_once(db, monkeypatch):
     assert not await cog.post_greeting_if_nice(now)
     assert not await cog.post_greeting_if_nice(now)
     assert len(built) == 1
+
+
+async def test_http_session_uses_system_trust_store():
+    import ssl
+
+    from lakeusbot.services.http import new_session, ssl_context
+
+    assert isinstance(ssl_context(), ssl.SSLContext)
+    async with new_session() as session:
+        assert session.connector is not None

@@ -9,12 +9,32 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import ssl
 
 import aiohttp
 
 log = logging.getLogger(__name__)
 
 USER_AGENT = "Mozilla/5.0 (compatible; LakeusBotti/2.0; +https://github.com/JKeskinen/DiscordBot)"
+
+
+def ssl_context() -> ssl.SSLContext:
+    """TLS-varmenteiden tarkistus käyttöjärjestelmän omalla varmennevarastolla (truststore).
+
+    Pythonin oma tarkistus ei Windowsissa hae puuttuvia välivarmenteita, joten osa palvelimista
+    (esim. Ilmatieteen laitoksen opendata.fmi.fi) antoi "Cannot connect to host", vaikka selain ja
+    curl toimivat. truststore käyttää samaa tarkistusta kuin selain. Ilman sitä käytetään oletusta.
+    """
+    try:
+        import truststore
+    except ImportError:
+        return ssl.create_default_context()
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
+def new_session(**kwargs) -> aiohttp.ClientSession:
+    """aiohttp-istunto, joka tarkistaa varmenteet käyttöjärjestelmän varmennevarastolla."""
+    return aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=ssl_context()), **kwargs)
 
 
 class FetchError(Exception):

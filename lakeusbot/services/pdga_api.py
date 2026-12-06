@@ -22,7 +22,7 @@ from typing import Any
 
 import aiohttp
 
-from .http import USER_AGENT, FetchError
+from .http import USER_AGENT, FetchError, new_session
 
 log = logging.getLogger(__name__)
 
@@ -58,7 +58,7 @@ class PdgaApi:
 
     def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or getattr(self._session, "closed", False):
-            self._session = aiohttp.ClientSession(
+            self._session = new_session(
                 headers={"User-Agent": USER_AGENT, "Accept": "application/json"}, timeout=self._timeout
             )
         return self._session
