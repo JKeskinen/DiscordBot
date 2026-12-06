@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from .services.competition_day import DayCompetition, ResultBlock
     from .services.metrix_activity import CompetitionBlock
     from .services.weather import Forecast, WeatherLimits
+    from .visitors import Report
     from .weekly_report import ClassReport
 
 RGB = tuple[int, int, int]
@@ -1644,3 +1645,62 @@ def greeting_video(brand: Brand, g: Greeting) -> Story:
     """Animoitu kelitervehdys MP4-videona (tai GIF, jos ffmpeg puuttuu)."""
     data, ext = encode_video(greeting_frames(brand, g), crf=VIDEO_CRF)
     return Story(data, f"keli.{ext}", greeting_caption(brand, g))
+
+
+# ------------------------------------------------------------------ #
+# Kotiradan kävijät (visitors.py): viikko- ja kuukausiraportti
+# ------------------------------------------------------------------ #
+VISITOR_CHART_H = 330          # pylväiden enimmäiskorkeus
+
+
+def render_visitors(brand: Brand, report: "Report", today: date | None = None) -> bytes:
+    """Kävijäraportti kuvana: otsikko, iso kävijämäärä, kultaiset pylväät ja muutama rivi."""
+    from .visitors import num
+
+    img = _decorate(_week_background(brand, today), brand)
+    d = ImageDraw.Draw(img)
+    width = WIDTH - 2 * MARGIN
+    y = _header_bottom(brand) + 10
+    for line in _wrap(d, report.title, _font(58, True), width, 2):
+        _center(d, y, line, _font(58, True), TEXT)
+        y += 70
+    _center(d, y, num(report.visitors), _font(150, True), brand.accent)
+    y += 175
+    for line in _wrap(d, report.sub, _font(40), width, 2):
+        _center(d, y, line, _font(40), TEXT)
+        y += 50
+    # Pylväät: arvo yläpuolella, nimi alla
+    y += 20
+    bars = report.bars or [("", 0)]
+    top = max((v for _, v in bars), default=0) or 1
+    slot = width / len(bars)
+    bar_w = min(90, slot * 0.62)
+    base = y + VISITOR_CHART_H + 50
+    value_font = _font(30 if len(bars) <= 7 else 26, True)
+    label_font = _font(32 if len(bars) <= 7 else 26)
+    for i, (label, value) in enumerate(bars):
+        cx = MARGIN + slot * (i + 0.5)
+        h = max(6, round(VISITOR_CHART_H * value / top)) if value > 0 else 4
+        d.rounded_rectangle([cx - bar_w / 2, base - h, cx + bar_w / 2, base], radius=10, fill=brand.accent)
+        val = num(value)
+        _text(d, (cx - d.textlength(val, font=value_font) / 2, base - h - 44), val, value_font, TEXT)
+        _text(d, (cx - d.textlength(label, font=label_font) / 2, base + 14), label, label_font, TEXT)
+    y = base + 80
+    step = 50 if len(report.lines) <= 5 else 44            # kuukausiraportissa rivejä on enemmän
+    font = _font(36 if len(report.lines) <= 5 else 33)
+    for line in report.lines:
+        record = line.endswith("ennätys!")                # uusi ennätys kultaisella
+        f = _font(40, True) if record else font
+        _center(d, y, _fit(d, line, f, width), f, brand.accent if record else TEXT)
+        y += step
+    _center(d, y + 16, _fit(d, report.thanks, _font(44, True), width), _font(44, True), brand.accent)
+    return _png(img.convert("RGB"))
+
+
+def visitors_caption(brand: Brand, report: "Report") -> str:
+    return f"{report.text}\n\n#frisbeegolf #discgolf {brand.hashtag}"
+
+
+def visitors_story(brand: Brand, report: "Report", today: date | None = None) -> Story:
+    data = render_visitors(brand, report, today)
+    return Story(data, report.filename, visitors_caption(brand, report), still=data)

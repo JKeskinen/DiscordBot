@@ -181,6 +181,9 @@ class Config:
     greeting_hour: int = 8               # kelitervehdyksen kellonaika, -1 = ei automaattista tervehdystä
     comp_morning_hour: int = 9           # kisapäivän "Onnea kisaan!" -tsemppi tähän aikaan, -1 = ei automaattista
     comp_instagram: bool = False         # kisapäivän automaattiset julkaisut myös Instagramiin (aluksi vain Discord)
+    visitor_sheet_id: str = ""           # kävijälaskurin Google-taulukko (visitors.py), tyhjä = ei kävijäraportteja
+    visitor_sheet_gid: str = "87451547"  # välilehden gid (COLLECTORHUB-DATA)
+    visitor_report_hour: int = 10        # kävijäraportit ma (viikko) ja kuun 1. (kuukausi) tähän aikaan, -1 = ei
     comp_evening_hour: int = 21          # PDGA-kisojen illan tulokset tästä alkaen (klo 23 asti), -1 = ei automaattista
 
     @classmethod
@@ -265,6 +268,9 @@ class Config:
             comp_morning_hour=_int("COMP_MORNING_HOUR", 9),
             comp_evening_hour=_int("COMP_EVENING_HOUR", 21),
             comp_instagram=_bool("COMP_INSTAGRAM", False),
+            visitor_sheet_id=os.environ.get("VISITOR_SHEET_ID", "").strip(),
+            visitor_sheet_gid=os.environ.get("VISITOR_SHEET_GID", "").strip() or "87451547",
+            visitor_report_hour=_int("VISITOR_REPORT_HOUR", 10),
         )
 
     @property

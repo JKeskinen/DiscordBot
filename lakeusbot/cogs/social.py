@@ -9,6 +9,8 @@
         keli          animoitu kelitervehdys (video)
         juhla         juhlapäivän tervehdys (tänään, tai esikatseluna seuraava juhlapäivä)
         tapahtuma     seuran oma tapahtuma, esim. talkoot: otsikko, aika, [paikka], [kuvaus]
+        kavijat_viikko / kavijat_kk   kotiradan kävijäraportti (cogs/visitors.py): edellinen viikko
+                      tai kuukausi, tai viimeisin, jolta laskurissa on tietoja
       kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat
     /rata tila                     onko kotirata auki, ja mistä tieto tulee
     /rata kiinni [syy]             ylläpitäjä merkitsee radan kiinni (ohittaa automaattisen tiedon)
@@ -72,6 +74,7 @@ from ..holidays import caption as holiday_caption, holiday_for, holiday_photos, 
 from ..models import Kind
 from ..services.sun import daylight_note, sunset
 from ..services.weather import Forecast, Observation, fetch_forecast, fetch_observation, forecast_url
+from ..visitors import VisitorError
 from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
 from ..stories import (
     Brand,
@@ -144,6 +147,8 @@ FORMAT_CHOICES = [
     app_commands.Choice(name="Keli: animoitu kelitervehdys", value="keli"),
     app_commands.Choice(name="Juhla: juhlapäivän tervehdys (tänään tai seuraava juhlapäivä)", value="juhla"),
     app_commands.Choice(name="Tapahtuma: seuran oma tapahtuma (talkoot, kisailta)", value="tapahtuma"),
+    app_commands.Choice(name="Kävijät viikko: kotiradan kävijälaskurin viikkoraportti", value="kavijat_viikko"),
+    app_commands.Choice(name="Kävijät kuukausi: kotiradan kävijälaskurin kuukausiraportti", value="kavijat_kk"),
 ]
 TARGET_CHOICES = [
     app_commands.Choice(name="Esikatselu vain minulle", value="esikatselu"),
@@ -582,7 +587,8 @@ class Social(commands.Cog):
         if not stories:
             await interaction.followup.send(error, ephemeral=True)
             return
-        channel = "social" if fmt_ in ("keli", "juhla") else "results"   # tervehdykset kelikanavalle, muut tuloskanavalle
+        # tervehdykset ja kävijäraportit kelikanavalle, muut tuloskanavalle
+        channel = "social" if fmt_ in ("keli", "juhla", "kavijat_viikko", "kavijat_kk") else "results"
         await self._deliver(interaction, stories, target, feed=fmt_ == "viikkari", channel=channel)
         if fmt_ == "keli" and self.forecast_error:
             await interaction.followup.send(
@@ -624,6 +630,15 @@ class Social(commands.Cog):
                 return [], ("Viikkarin tuloksia ei löytynyt. Anna kisan numero tai linkki Metrixistä, tai pelipäivä "
                             "(esim. 20.9.2026). Ilman valintaa haetaan viimeisin kotiradan viikkari 30 päivän ajalta.")
             return [await self.build_weekly(*found)], ""
+        if fmt_ in ("kavijat_viikko", "kavijat_kk"):
+            visitors = self.bot.get_cog("Visitors")
+            if visitors is None or not visitors.configured:
+                return [], "Kävijälaskuria ei ole asetettu (.env: VISITOR_SHEET_ID)."
+            try:
+                story, reason = await (visitors.week_story() if fmt_ == "kavijat_viikko" else visitors.month_story())
+            except VisitorError as exc:
+                return [], str(exc)
+            return ([story], "") if story else ([], reason)
         if fmt_ == "aktiivisuus":
             comp_day = self.bot.get_cog("CompetitionDay")
             acts = await comp_day.activities() if comp_day else None
