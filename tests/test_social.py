@@ -530,3 +530,99 @@ def test_play_window_ignores_rain_after_dark():
     rainy = _day({9: 1, 12: 31, 15: 2}).window(9, 15)
     assert rainy.level() == "sade"
     assert day.window(22, 23) is day
+
+
+async def test_greeting_not_repeated_when_later_step_crashes(db, monkeypatch):
+    """Jos tervehdys meni jo Instagramiin mutta myöhempi vaihe kaatuu, sitä ei julkaista uudelleen.
+
+    Aiemmin päivä merkittiin tehdyksi vasta lopuksi, joten kaatuminen julkaisun jälkeen
+    toisti saman tervehdyksen vartin välein klo 8–11.
+    """
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs import social
+    from lakeusbot.stories import Story
+
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    published = []
+
+    async def fake_build():
+        return Story(b"mp4", "keli.mp4", "Komia keli"), True
+
+    async def fake_holiday(day=None, upcoming=False):
+        return None
+
+    async def fake_publish(story, **kw):
+        published.append(story.filename)
+        return True, []
+
+    async def crashing_send(*a, **kw):
+        raise RuntimeError("Discord kaatui")
+
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(now=lambda: now, send_to=crashing_send)
+    cog.db = db
+    cog.build_greeting, cog.build_holiday, cog.publish_story = fake_build, fake_holiday, fake_publish
+    cog.can_publish = lambda auto=True: True
+    for _ in range(3):
+        await cog.post_greeting_if_nice(now)
+    assert published == ["keli.mp4"]
+
+
+async def test_greeting_retried_when_nothing_published(db):
+    """Jos tervehdys ei mennyt minnekään, yritetään uudelleen seuraavalla tarkistuksella."""
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs import social
+    from lakeusbot.stories import Story
+
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    tries = []
+
+    async def fake_build():
+        tries.append(1)
+        return Story(b"mp4", "keli.mp4", "Komia keli"), True
+
+    async def fake_holiday(day=None, upcoming=False):
+        return None
+
+    async def no_channel(*a, **kw):
+        return False
+
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(now=lambda: now, send_to=no_channel)
+    cog.db = db
+    cog.build_greeting, cog.build_holiday = fake_build, fake_holiday
+    cog.can_publish = lambda auto=True: False
+    assert not await cog.post_greeting_if_nice(now)
+    assert not await cog.post_greeting_if_nice(now)
+    assert len(tries) == 2
+
+
+async def test_unexpected_instagram_error_does_not_escape(monkeypatch):
+    """Odottamaton virhe (esim. aikakatkaisu) Instagramissa ei kaada julkaisua eikä estä Facebookia."""
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs import social
+    from lakeusbot.stories import Story
+
+    calls = []
+
+    class IG:
+        configured = True
+
+        async def publish_story_video(self, video):
+            raise TimeoutError()
+
+    class FB:
+        configured = True
+
+        async def publish_story(self, data, filename):
+            calls.append(filename)
+
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(config=SimpleNamespace(instagram_auto=True, facebook_auto=True))
+    monkeypatch.setattr(social.Social, "instagram", property(lambda self: IG()))
+    monkeypatch.setattr(social.Social, "facebook", property(lambda self: FB()))
+    ok, notes = await cog.publish_story(Story(b"mp4", "keli.mp4", "Komia keli"))
+    assert ok and calls == ["keli.mp4"]
