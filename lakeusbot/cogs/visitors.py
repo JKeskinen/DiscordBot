@@ -176,10 +176,8 @@ class Visitors(commands.Cog):
             await self.db.set_setting(LAST_WEEK_KEY, start.isoformat())
             return False
         story = await asyncio.to_thread(self._story, report, now.date())
-        done = await self._publish(story, page_post=False)
-        if done:
-            await self.db.set_setting(LAST_WEEK_KEY, start.isoformat())
-        return done
+        await self.db.set_setting(LAST_WEEK_KEY, start.isoformat())   # ennen julkaisua: ei uusintaa, ei tuplia
+        return await self._publish_once(story, page_post=False, what="Kävijöiden viikkoraportti")
 
     async def post_month(self, now: datetime, days: list[Day], late: bool = True) -> bool:
         """Edellisen kuukauden raportti (kerran kuussa), myös Facebook-sivun julkaisuksi."""
@@ -197,9 +195,22 @@ class Visitors(commands.Cog):
             await self.db.set_setting(LAST_MONTH_KEY, key)
             return False
         story = await asyncio.to_thread(self._story, report, now.date())
-        done = await self._publish(story, page_post=True)
-        if done:
-            await self.db.set_setting(LAST_MONTH_KEY, key)
+        await self.db.set_setting(LAST_MONTH_KEY, key)   # ennen julkaisua: ei uusintaa, ei tuplia
+        return await self._publish_once(story, page_post=True, what="Kävijöiden kuukausiraportti")
+
+    async def _publish_once(self, story: Story, page_post: bool, what: str) -> bool:
+        """Julkaisee kerran. Epäonnistumisesta ilmoitetaan ylläpidolle, uutta yritystä ei tehdä."""
+        try:
+            done = await self._publish(story, page_post=page_post)
+        except Exception:
+            log.exception("%s: julkaisu kaatui", what)
+            done = False
+        if not done:
+            try:
+                await self.bot.send_to("admin", content=f"{what} ei mennyt läpi, eikä sitä yritetä uudelleen. "
+                                                        "Julkaise tarvittaessa käsin: /julkaisu formaatti:Kävijät.")
+            except Exception:
+                log.warning("%s: ylläpidon ilmoitus epäonnistui", what)
         return done
 
     async def _publish(self, story: Story, page_post: bool) -> bool:

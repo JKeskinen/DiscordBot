@@ -145,7 +145,7 @@ SKIPPED_GREETING_KEY = "greeting.skipped_date"   # päivä, jolloin sää esti t
 WEEKLY_WEATHER_HOURS = 2                # viikkarin sää: havainnot kisan alusta näin monta tuntia
 PLAY_START_HOUR, PLAY_END_HOUR = 9, 21   # heittoaika kelin tasoa varten: klo 9 – auringonlasku (enintään 21)
 GREETING_WINDOW_HOURS = 3   # tervehdys tehdään klo GREETING_HOUR … +3 h, jos se ei ole vielä mennyt
-GREETING_TRY_KEY = "greeting.try"   # viimeisin yritys (päivä:tunti): enintään yksi yritys tunnissa
+GREETING_TRY_KEY = "greeting.try"   # päivä, jona tervehdystä on jo yritetty: yksi yritys päivässä
 LAST_CLUB_WEEK_KEY = "club_week.last_date"
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
 FORMAT_CHOICES = [
@@ -771,24 +771,27 @@ class Social(commands.Cog):
     # -------------------------------------------------------------- #
     # Aamun kelitervehdys
     # -------------------------------------------------------------- #
-    # Yritetään klo GREETING_HOUR alkaen GREETING_WINDOW_HOURS tunnin ajan, mutta enintään KERRAN
-    # TUNNISSA (sää ja someen julkaisu eivät saa kysellä vartin välein). Onnistuneen julkaisun tai
-    # ohitetun päivän jälkeen ei haeta mitään. Näin tervehdys tulee myös, jos botti käynnistyy vasta
-    # klo 8 jälkeen tai ensimmäinen yritys epäonnistuu (esim. hetkellinen verkkokatko).
+    # YKSI YRITYS PÄIVÄSSÄ: klo GREETING_HOUR, tai ensimmäisellä tarkistuksella GREETING_WINDOW_HOURS
+    # tunnin sisällä, jos botti käynnistyy vasta klo 8 jälkeen. Epäonnistunutta julkaisua ei yritetä
+    # uudelleen, koska uusinta voi tuottaa tuplajulkaisuja (somepalvelu on voinut ottaa julkaisun
+    # vastaan, vaikka vastaus epäonnistui). Epäonnistumisesta ilmoitetaan ylläpidon kanavalle, ja
+    # tervehdyksen voi julkaista käsin: /julkaisu formaatti:Keli.
     @tasks.loop(minutes=15)
     async def daily_greeting(self) -> None:
         now = self.bot.now()
         hour = self.bot.config.greeting_hour
         if hour is None or not hour <= now.hour < hour + GREETING_WINDOW_HOURS:
             return
-        slot = f"{now.date().isoformat()}:{now.hour}"
-        if await self.db.get_setting(GREETING_TRY_KEY) == slot:
+        today = now.date().isoformat()
+        if await self.db.get_setting(GREETING_TRY_KEY) == today:
             return
-        await self.db.set_setting(GREETING_TRY_KEY, slot)
+        await self.db.set_setting(GREETING_TRY_KEY, today)
         try:
             await self.post_greeting_if_nice(now)
-        except Exception:
-            log.exception("Kelitervehdys epäonnistui, yritetään uudelleen tunnin päästä")
+        except Exception as exc:
+            log.exception("Kelitervehdys epäonnistui; ei yritetä uudelleen tänään")
+            await self._tell_admin(f"Kelitervehdys epäonnistui tänään eikä sitä yritetä uudelleen: {exc}. "
+                                   "Julkaise tarvittaessa käsin: /julkaisu formaatti:Keli.")
 
     async def post_greeting_if_nice(self, now: datetime | None = None) -> bool:
         """Julkaisee kelitervehdyksen, jos keli on komia eikä tänään ole vielä julkaistu.
@@ -813,7 +816,7 @@ class Social(commands.Cog):
         # Päivä merkitään tehdyksi ENNEN julkaisua. Aiemmin merkintä tehtiin vasta lopuksi, joten jos
         # julkaisu meni Instagramiin mutta jokin myöhempi vaihe kaatui (esim. Facebookin aikakatkaisu),
         # sama tervehdys julkaistiin uudelleen jokaisella yrityksellä klo 8–11. Kaksoisjulkaisu on pahempi
-        # kuin väliin jäänyt tervehdys, joten uusi yritys tehdään vain, jos mitään ei julkaistu.
+        # kuin väliin jäänyt tervehdys, joten uutta yritystä ei tehdä.
         await self.db.set_setting(LAST_GREETING_KEY, today)
         done = False
         try:
@@ -824,10 +827,18 @@ class Social(commands.Cog):
                 done = True
         except Exception:
             log.exception("Kelitervehdyksen julkaisu kaatui kesken; ei yritetä uudelleen tänään")
-            return done
+            done = False
         if not done:
-            await self.db.set_setting(LAST_GREETING_KEY, "")   # mitään ei mennyt läpi: uusi yritys tunnin päästä
+            await self._tell_admin("Kelitervehdyksen julkaisu epäonnistui tänään, eikä sitä yritetä uudelleen. "
+                                   "Julkaise tarvittaessa käsin: /julkaisu formaatti:Keli.")
         return done
+
+    async def _tell_admin(self, text: str) -> None:
+        """Ilmoitus ylläpidon kanavalle. Ei kaada mitään, jos kanavaa ei ole tai Discord ei vastaa."""
+        try:
+            await self.bot.send_to("admin", content=text)
+        except Exception:
+            log.warning("Ylläpidon ilmoitus epäonnistui: %s", text)
 
     # -------------------------------------------------------------- #
     # Viikon tulokset sunnuntai-iltana

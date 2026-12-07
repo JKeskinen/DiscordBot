@@ -407,39 +407,36 @@ def test_greeting_without_forecast_is_still_posted():
     assert g.nice and g.weather == ""
 
 
-async def test_daily_greeting_catches_up_and_retries(db):
-    """Tervehdys tehdään klo GREETING_HOUR … +3 h ensimmäisellä tarkistuksella, uusi yritys enintään kerran tunnissa."""
+async def test_daily_greeting_catches_up_once(db):
+    """Tervehdys yritetään kerran päivässä: myöhemmin käynnistynyt botti yrittää ikkunan sisällä,
+    mutta epäonnistunutta yritystä ei toisteta (tuplajulkaisujen riski)."""
     from types import SimpleNamespace
 
     from lakeusbot.cogs import social
 
     clock = {"now": datetime(2026, 12, 6, 7, 45, tzinfo=TZ)}
-    bot = SimpleNamespace(db=db, config=SimpleNamespace(greeting_hour=8), now=lambda: clock["now"])
+    notes = []
+
+    async def send_to(key, content=None, **kw):
+        notes.append(key)
+
+    bot = SimpleNamespace(db=db, config=SimpleNamespace(greeting_hour=8), now=lambda: clock["now"], send_to=send_to)
     cog = social.Social.__new__(social.Social)
     cog.bot, cog.db = bot, db
     calls: list[datetime] = []
-    results = iter([RuntimeError("verkko"), True])
 
     async def fake_post(now=None):
         calls.append(now)
-        r = next(results)
-        if isinstance(r, Exception):
-            raise r
-        await db.set_setting(social.LAST_GREETING_KEY, now.date().isoformat())
-        return r
+        raise RuntimeError("verkko")
 
     cog.post_greeting_if_nice = fake_post
     await social.Social.daily_greeting.coro(cog)          # klo 7.45: liian aikaisin
     clock["now"] = datetime(2026, 12, 6, 9, 30, tzinfo=TZ)  # botti käynnistyi vasta 9.30
-    await social.Social.daily_greeting.coro(cog)          # epäonnistuu
-    clock["now"] = datetime(2026, 12, 6, 9, 45, tzinfo=TZ)
-    await social.Social.daily_greeting.coro(cog)          # sama tunti: ei uutta yritystä (ei vartin välein)
-    clock["now"] = datetime(2026, 12, 6, 10, 0, tzinfo=TZ)
-    await social.Social.daily_greeting.coro(cog)          # seuraava tunti: yritetään uudelleen ja onnistuu
-    await social.Social.daily_greeting.coro(cog)          # jo julkaistu
-    clock["now"] = datetime(2026, 12, 6, 11, 0, tzinfo=TZ)
-    await social.Social.daily_greeting.coro(cog)          # ikkuna ohi
-    assert len(calls) == 2
+    await social.Social.daily_greeting.coro(cog)          # epäonnistuu: ylläpito saa ilmoituksen
+    for hh in (9, 10):
+        clock["now"] = datetime(2026, 12, 6, hh, 45, tzinfo=TZ)
+        await social.Social.daily_greeting.coro(cog)      # ei uutta yritystä
+    assert len(calls) == 1 and notes == ["admin"]
 
 
 async def test_greeting_skipped_by_weather_only_once(db, monkeypatch):
@@ -574,8 +571,8 @@ async def test_greeting_not_repeated_when_later_step_crashes(db, monkeypatch):
     assert published == ["keli.mp4"]
 
 
-async def test_greeting_retried_when_nothing_published(db):
-    """Jos tervehdys ei mennyt minnekään, yritetään uudelleen seuraavalla tarkistuksella."""
+async def test_greeting_not_retried_when_nothing_published(db):
+    """Epäonnistunutta tervehdystä ei yritetä uudelleen (tuplien riski), vaan ylläpito saa ilmoituksen."""
     from types import SimpleNamespace
 
     from lakeusbot.cogs import social
@@ -591,7 +588,10 @@ async def test_greeting_retried_when_nothing_published(db):
     async def fake_holiday(day=None, upcoming=False):
         return None
 
-    async def no_channel(*a, **kw):
+    notes = []
+
+    async def no_channel(key, **kw):
+        notes.append(key)
         return False
 
     cog = social.Social.__new__(social.Social)
@@ -601,7 +601,7 @@ async def test_greeting_retried_when_nothing_published(db):
     cog.can_publish = lambda auto=True: False
     assert not await cog.post_greeting_if_nice(now)
     assert not await cog.post_greeting_if_nice(now)
-    assert len(tries) == 2
+    assert len(tries) == 1 and "admin" in notes
 
 
 async def test_unexpected_instagram_error_does_not_escape(monkeypatch):
