@@ -119,7 +119,7 @@ komennolla `/asetukset` → *Keli ja rata*.
 | "Rekisteröinti aukeaa pian näihin kilpailuihin:" (teksti) | PDGA-kisat tai Viikko- ja parikisat (kotiradan viikkarit myös Kotiradan kilpailut) | klo 10, viikkoa ennen ilmoittautumisen alkua (`REG_SOON_DAYS`) |
 | "Rekisteröityä voit näihin kilpailuihin:" (teksti) | samoin | heti kun ilmoittautuminen aukeaa (tarkistus 15 min välein tietokannasta) |
 | Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | hakupäivien haun jälkeen |
-| Oman maakunnan viikkarien palkintosijat (teksti) | Viikko- ja parikisat | tunnin välein pelattujen kisojen jälkeen |
+| Oman maakunnan viikkarien palkintosijat (teksti) | Viikko- ja parikisat | kerran päivässä klo 21.30 pelattujen kisojen jälkeen |
 | Kotiradan viikkarin raportti ja tulosvideo (myös Instagramiin ja Facebook-sivulle, `INSTAGRAM_AUTO_PUBLISH` / `FACEBOOK_AUTO_PUBLISH`) | Tulokset ja kisat | samoin |
 | Viikon tulokset seuran jäseniltä (video) | Tulokset ja kisat | sunnuntaina klo 20 (`CLUB_WEEK_HOUR`) |
 | Kotiradan kävijät: viikkoraportti (kuva, myös Instagram- ja Facebook-tarinaksi) | Keli ja rata | maanantaina klo 10 (`VISITOR_REPORT_HOUR`) edelliseltä viikolta |

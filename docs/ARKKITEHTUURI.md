@@ -83,7 +83,7 @@ Ilmoittautumisten "aukeaa pian" (viikkoa ennen, `REG_SOON_DAYS`) ja "voit rekist
 oli kiinni hakupäivänä, haku tehdään käynnistyksessä (edellisestä yli 4 päivää).
 
 **Tulokset** (`metrix_results.py`): `api.php?content=result&id=<kisa>` palauttaa JSONin.
-Kun kisa on pelattu 2 tuntia – 3 päivää sitten, tulokset haetaan tunnin välein, kunnes ne löytyvät.
+Kun kisa on pelattu 2 tuntia – 3 päivää sitten, tulokset haetaan kerran päivässä klo 21.30, kunnes ne löytyvät.
 
 **Seuran tulokset** (`jobs._record_club_results`): kun kisan tulokset haetaan, jokaisen
 seuran jäsenen tulos tallennetaan `club_results`-tauluun. Siitä lasketaan pistekisa

@@ -545,7 +545,7 @@ class Database:
         - lähimaakuntien viikko- ja parikisat: aikaisintaan 2 h alkamisen jälkeen
         - PDGA-kisat koko Suomesta: aikaisintaan 6 h viimeisen kisapäivän alun jälkeen,
           jotta monipäiväisen kisan välitulokset eivät tallennu lopullisina
-        Haku toistetaan tunnin välein, kunnes tulokset löytyvät (enintään 5 vrk).
+        Haku tehdään kerran päivässä (jobs.py, RESULTS_HOUR), kunnes tulokset löytyvät (enintään 5 vrk).
         """
         n = int(now.timestamp())
         return await self._comps(

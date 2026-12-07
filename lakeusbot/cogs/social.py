@@ -145,6 +145,7 @@ SKIPPED_GREETING_KEY = "greeting.skipped_date"   # päivä, jolloin sää esti t
 WEEKLY_WEATHER_HOURS = 2                # viikkarin sää: havainnot kisan alusta näin monta tuntia
 PLAY_START_HOUR, PLAY_END_HOUR = 9, 21   # heittoaika kelin tasoa varten: klo 9 – auringonlasku (enintään 21)
 GREETING_WINDOW_HOURS = 3   # tervehdys tehdään klo GREETING_HOUR … +3 h, jos se ei ole vielä mennyt
+GREETING_TRY_KEY = "greeting.try"   # viimeisin yritys (päivä:tunti): enintään yksi yritys tunnissa
 LAST_CLUB_WEEK_KEY = "club_week.last_date"
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
 FORMAT_CHOICES = [
@@ -770,20 +771,24 @@ class Social(commands.Cog):
     # -------------------------------------------------------------- #
     # Aamun kelitervehdys
     # -------------------------------------------------------------- #
-    # Tarkistetaan vartin välein klo GREETING_HOUR alkaen GREETING_WINDOW_HOURS tunnin ajan. Näin
-    # tervehdys tulee myös, jos botti käynnistyy vasta klo 8 jälkeen tai julkaisu epäonnistuu
-    # ensimmäisellä kerralla (esim. hetkellinen verkkokatko). Kiinteä kellonaika (tasks.loop(time=))
-    # ohitti koko päivän, jos se ei osunut kohdalleen.
+    # Yritetään klo GREETING_HOUR alkaen GREETING_WINDOW_HOURS tunnin ajan, mutta enintään KERRAN
+    # TUNNISSA (sää ja someen julkaisu eivät saa kysellä vartin välein). Onnistuneen julkaisun tai
+    # ohitetun päivän jälkeen ei haeta mitään. Näin tervehdys tulee myös, jos botti käynnistyy vasta
+    # klo 8 jälkeen tai ensimmäinen yritys epäonnistuu (esim. hetkellinen verkkokatko).
     @tasks.loop(minutes=15)
     async def daily_greeting(self) -> None:
         now = self.bot.now()
         hour = self.bot.config.greeting_hour
         if hour is None or not hour <= now.hour < hour + GREETING_WINDOW_HOURS:
             return
+        slot = f"{now.date().isoformat()}:{now.hour}"
+        if await self.db.get_setting(GREETING_TRY_KEY) == slot:
+            return
+        await self.db.set_setting(GREETING_TRY_KEY, slot)
         try:
             await self.post_greeting_if_nice(now)
         except Exception:
-            log.exception("Kelitervehdys epäonnistui, yritetään uudelleen vartin päästä")
+            log.exception("Kelitervehdys epäonnistui, yritetään uudelleen tunnin päästä")
 
     async def post_greeting_if_nice(self, now: datetime | None = None) -> bool:
         """Julkaisee kelitervehdyksen, jos keli on komia eikä tänään ole vielä julkaistu.
@@ -807,7 +812,7 @@ class Social(commands.Cog):
             return False
         # Päivä merkitään tehdyksi ENNEN julkaisua. Aiemmin merkintä tehtiin vasta lopuksi, joten jos
         # julkaisu meni Instagramiin mutta jokin myöhempi vaihe kaatui (esim. Facebookin aikakatkaisu),
-        # sama tervehdys julkaistiin uudelleen vartin välein klo 8–11. Kaksoisjulkaisu on pahempi
+        # sama tervehdys julkaistiin uudelleen jokaisella yrityksellä klo 8–11. Kaksoisjulkaisu on pahempi
         # kuin väliin jäänyt tervehdys, joten uusi yritys tehdään vain, jos mitään ei julkaistu.
         await self.db.set_setting(LAST_GREETING_KEY, today)
         done = False
@@ -821,7 +826,7 @@ class Social(commands.Cog):
             log.exception("Kelitervehdyksen julkaisu kaatui kesken; ei yritetä uudelleen tänään")
             return done
         if not done:
-            await self.db.set_setting(LAST_GREETING_KEY, "")   # mitään ei mennyt läpi: uusi yritys vartin päästä
+            await self.db.set_setting(LAST_GREETING_KEY, "")   # mitään ei mennyt läpi: uusi yritys tunnin päästä
         return done
 
     # -------------------------------------------------------------- #

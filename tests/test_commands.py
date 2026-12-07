@@ -125,3 +125,56 @@ async def test_kisat_time_type_and_class(db, now):
     inter = FakeInteraction()
     await cog.ilmot.callback(cog, inter)
     assert any("Paikat vähissä" in f.name for f in inter.sent[0].fields)
+
+
+# ------------------------------------------------------------------ #
+# Ajastukset: ulkoisia palveluja ei kysellä toistuvasti
+# ------------------------------------------------------------------ #
+async def test_evening_feed_fetched_at_most_twice(db):
+    """Illan tulostarina: syöte haetaan klo 21 ja kerran klo 23, ei 15 min välein."""
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs.competition_day import CompetitionDay
+
+    tz = ZoneInfo("Europe/Helsinki")
+    calls = []
+    cog = CompetitionDay.__new__(CompetitionDay)
+    cog.db = db
+    clock = {"now": None}
+    cog.bot = SimpleNamespace(config=SimpleNamespace(comp_morning_hour=-1, comp_evening_hour=21), now=lambda: clock["now"])
+
+    async def post_evening(now):
+        calls.append(now.strftime("%H:%M"))
+        return False   # kierros kesken: ei julkaistu
+
+    cog.post_evening = post_evening
+    for hh, mm in [(20, 45), (21, 0), (21, 15), (21, 30), (22, 45), (23, 0), (23, 15), (23, 45)]:
+        clock["now"] = datetime(2026, 6, 6, hh, mm, tzinfo=tz)
+        await CompetitionDay.tick.coro(cog)
+    assert calls == ["21:00", "23:00"]
+
+
+async def test_visitor_sheet_read_at_most_twice(db):
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs.visitors import Visitors
+
+    tz = ZoneInfo("Europe/Helsinki")
+    reads = []
+    cog = Visitors.__new__(Visitors)
+    cog.db = db
+    clock = {"now": None}
+    cog.bot = SimpleNamespace(config=SimpleNamespace(visitor_report_hour=10), now=lambda: clock["now"])
+
+    async def days():
+        reads.append(clock["now"].strftime("%H:%M"))
+        return []
+
+    async def post_week(now, days_, late):
+        return False
+
+    cog.days, cog.post_week, cog.post_month = days, post_week, post_week
+    for hh, mm in [(9, 45), (10, 0), (10, 15), (11, 0), (12, 0), (12, 30), (13, 0)]:
+        clock["now"] = datetime(2026, 6, 1, hh, mm, tzinfo=tz)   # maanantai ja kuun 1.
+        await Visitors.report_tick.coro(cog)
+    assert reads == ["10:00", "12:00"]

@@ -9,9 +9,11 @@
 |                      | (ANNOUNCE_HOUR)      | "rekisteröinti aukeaa pian" (REG_SOON_DAYS = 7 pv ennen)  |
 | registration_opened  | 15 min välein        | "Rekisteröityä voit näihin kilpailuihin" heti kun         |
 |                      |                      | ilmoittautuminen aukeaa. Vain tietokannasta, EI verkkoa.  |
-| refresh_results      | 1 h                  | hakee pelattujen viikkareiden ja PDGA-kisojen tulokset,   |
-|                      |                      | kirjaa seuran pelaajien tulokset pistekisaan ja onnittelee|
-|                      |                      | palkintosijoista                                          |
+| refresh_results      | kerran päivässä      | hakee pelattujen viikkareiden ja PDGA-kisojen tulokset,   |
+|                      | klo 21.30            | kirjaa seuran pelaajien tulokset pistekisaan ja onnittelee|
+|                      | (RESULTS_HOUR/MINUTE)| palkintosijoista. Puuttuvia yritetään seuraavana iltana   |
+|                      |                      | uudelleen (enintään 5 vrk).                               |
+| refresh_club_members | kerran päivässä klo 3| seuran Metrix-jäsenlista ja CLUB-roolit                   |
 | refresh_discs        | KERRAN PÄIVÄSSÄ      | kaikki PDGA-haut: kiekkolista (uudet kiekot ja niiden     |
 |                      | (klo PDGA_HOUR)      | kuvat) ja linkitettyjen pelaajien PDGA-profiilit          |
 | daily_digest         | klo 7.00             | aamukooste: tulevat PDGA-kisat ja viikon viikkarit        |
@@ -54,6 +56,7 @@ if TYPE_CHECKING:
     from .bot import LakeusBot
     from .db import CompRow
 
+CLUB_MEMBERS_HOUR = 3   # seuran Metrix-jäsenlista haetaan kerran yössä tähän aikaan
 log = logging.getLogger(__name__)
 
 DETAILS_HORIZON_DAYS = 120       # kuinka pitkälle eteenpäin kisasivuja tarkistetaan
@@ -83,7 +86,8 @@ class Jobs(commands.Cog):
         self.morning_announcements.change_interval(
             time=dtime(cfg.announce_hour, cfg.announce_minute, tzinfo=cfg.timezone)
         )
-        self.refresh_results.change_interval(minutes=cfg.results_interval_min)
+        self.refresh_results.change_interval(time=dtime(cfg.results_hour, cfg.results_minute, tzinfo=cfg.timezone))
+        self.refresh_club_members.change_interval(time=dtime(CLUB_MEMBERS_HOUR, 0, tzinfo=cfg.timezone))
         self.daily_digest.change_interval(time=dtime(cfg.digest_hour, cfg.digest_minute, tzinfo=cfg.timezone))
         self._lists_lock = asyncio.Lock()
         self._club_checked: set[str] = set()   # pelaajat, joiden seura on jo tarkistettu profiilista
@@ -366,7 +370,7 @@ class Jobs(commands.Cog):
         mentions = " ".join(dict.fromkeys(f"<@{discord_ids[p.metrix_id]}>" for p in podiums if p.metrix_id in discord_ids))
         await self.bot.send_to("results", content=mentions or None, embeds=[fmt.congrats_embed(podiums, self.bot.config.club_name)])
 
-    @tasks.loop(minutes=60)
+    @tasks.loop(time=dtime(21, 30))
     async def refresh_results(self) -> None:
         try:
             await self.update_results()
@@ -436,7 +440,7 @@ class Jobs(commands.Cog):
             await club.sync_roles()
         return new
 
-    @tasks.loop(minutes=24 * 60)
+    @tasks.loop(time=dtime(CLUB_MEMBERS_HOUR, 0))
     async def refresh_club_members(self) -> None:
         try:
             await self.update_club_members()
@@ -502,13 +506,10 @@ class Jobs(commands.Cog):
     @refresh_discs.before_loop
     @daily_digest.before_loop
     @refresh_club_members.before_loop
+    @refresh_results.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
 
-    @refresh_results.before_loop
-    async def _wait_ready_and_lists(self) -> None:
-        await self.bot.wait_until_ready()
-        await asyncio.sleep(120)  # annetaan ensimmäisen listahaun valmistua
 
 
 async def setup(bot: "LakeusBot") -> None:

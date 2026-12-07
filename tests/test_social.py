@@ -408,7 +408,7 @@ def test_greeting_without_forecast_is_still_posted():
 
 
 async def test_daily_greeting_catches_up_and_retries(db):
-    """Tervehdys tehdään klo GREETING_HOUR … +3 h ensimmäisellä tarkistuksella, ja vain kerran päivässä."""
+    """Tervehdys tehdään klo GREETING_HOUR … +3 h ensimmäisellä tarkistuksella, uusi yritys enintään kerran tunnissa."""
     from types import SimpleNamespace
 
     from lakeusbot.cogs import social
@@ -432,7 +432,11 @@ async def test_daily_greeting_catches_up_and_retries(db):
     await social.Social.daily_greeting.coro(cog)          # klo 7.45: liian aikaisin
     clock["now"] = datetime(2026, 12, 6, 9, 30, tzinfo=TZ)  # botti käynnistyi vasta 9.30
     await social.Social.daily_greeting.coro(cog)          # epäonnistuu
-    await social.Social.daily_greeting.coro(cog)          # yritetään uudelleen ja onnistuu
+    clock["now"] = datetime(2026, 12, 6, 9, 45, tzinfo=TZ)
+    await social.Social.daily_greeting.coro(cog)          # sama tunti: ei uutta yritystä (ei vartin välein)
+    clock["now"] = datetime(2026, 12, 6, 10, 0, tzinfo=TZ)
+    await social.Social.daily_greeting.coro(cog)          # seuraava tunti: yritetään uudelleen ja onnistuu
+    await social.Social.daily_greeting.coro(cog)          # jo julkaistu
     clock["now"] = datetime(2026, 12, 6, 11, 0, tzinfo=TZ)
     await social.Social.daily_greeting.coro(cog)          # ikkuna ohi
     assert len(calls) == 2

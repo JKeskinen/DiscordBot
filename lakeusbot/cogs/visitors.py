@@ -11,8 +11,8 @@ Raportti julkaistaan tarinana Instagramiin ja Facebook-sivulle (samat *_AUTO_PUB
 kuin muissa tarinoissa) ja Discordin Keli ja rata -kanavalle (/asetukset → Keli ja rata).
 Kuukausiraportti julkaistaan lisäksi Facebook-sivulle tavallisena julkaisuna (kuva ja teksti).
 
-Jos jakson viimeisen päivän tieto ei ole vielä taulukossa, odotetaan ja yritetään vartin välein
-kahden tunnin ajan. Sen jälkeen raportti tehdään niillä tiedoilla, jotka on. Alle 20 kävijän
+Jos jakson viimeisen päivän tieto ei ole vielä taulukossa, yritetään kerran vielä kahden tunnin
+päästä, ja silloin raportti tehdään niillä tiedoilla, jotka on (taulukko luetaan enintään kahdesti). Alle 20 kävijän
 jaksosta (esim. talvella) ei tehdä raporttia.
 
 Tiedot ja tekstit: visitors.py. Kuva: stories.py (visitors_story).
@@ -53,8 +53,8 @@ log = logging.getLogger(__name__)
 
 LAST_WEEK_KEY = "visitors.last_week"      # viimeksi raportoidun viikon maanantai (ISO-päivä)
 LAST_MONTH_KEY = "visitors.last_month"    # viimeksi raportoitu kuukausi, esim. "2026-07"
-REPORT_WINDOW_HOURS = 3                   # raporttia yritetään klo VISITOR_REPORT_HOUR … +3 h
-WAIT_DATA_HOURS = 2                       # ... ja odotetaan jakson viimeistä päivää näin kauan
+WAIT_DATA_HOURS = 2                       # toinen ja viimeinen yritys näin monen tunnin päästä
+REPORT_TRY_KEY = "visitors.report_try"    # viimeisin lukukerta (päivä:tunti): taulukko luetaan enintään kahdesti
 
 
 class Visitors(commands.Cog):
@@ -140,8 +140,14 @@ class Visitors(commands.Cog):
     async def report_tick(self) -> None:
         now = self.bot.now()
         hour = self.bot.config.visitor_report_hour
-        if not hour <= now.hour < hour + REPORT_WINDOW_HOURS or not (now.weekday() == 0 or now.day == 1):
+        if not (now.weekday() == 0 or now.day == 1) or now.hour not in (hour, hour + WAIT_DATA_HOURS):
             return
+        # Taulukko luetaan enintään kahdesti: klo VISITOR_REPORT_HOUR ja, jos jakson viimeinen päivä
+        # puuttui, kerran vielä WAIT_DATA_HOURS tunnin päästä.
+        slot = f"{now.date().isoformat()}:{now.hour}"
+        if await self.db.get_setting(REPORT_TRY_KEY) == slot:
+            return
+        await self.db.set_setting(REPORT_TRY_KEY, slot)
         try:
             days = await self.days()
         except VisitorError as exc:
@@ -154,7 +160,7 @@ class Visitors(commands.Cog):
             if now.day == 1:
                 await self.post_month(now, days, late)
         except Exception:
-            log.exception("Kävijäraportti epäonnistui, yritetään uudelleen vartin päästä")
+            log.exception("Kävijäraportti epäonnistui, yritetään uudelleen kahden tunnin päästä")
 
     async def post_week(self, now: datetime, days: list[Day], late: bool = True) -> bool:
         """Edellisen viikon raportti (kerran viikossa)."""
