@@ -13,6 +13,9 @@
                       edellinen viikko tai kuukausi (tai viimeisin, jolta on tietoja), tai koko kausi
         testi         Instagram- ja Facebook-yhteyden tarkistus (ei julkaise mitään)
       kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat
+    /taustavideo kuva kaytto       ylläpitäjä lisää taustakuvan (kesä, talvi, kisat, tulokset, aktiivisuus);
+                                   botti laskee siitä heti valmiin taustavideon (stories.py), jotta
+                                   julkaisut eivät odota videon laskemista
     /rata                          onko kotirata auki, mistä tieto tulee ja kävijälaskurin tilanne
     /rata aseta:Kiinni [syy]       ylläpitäjä merkitsee radan kiinni (ohittaa automaattisen tiedon)
     /rata aseta:Auki               ylläpitäjä merkitsee radan auki
@@ -55,6 +58,7 @@ import io
 import logging
 import re
 from datetime import datetime, time, timedelta
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import discord
@@ -76,8 +80,13 @@ from ..services.sun import daylight_note, sunset
 from ..services.weather import Forecast, Observation, fetch_forecast, fetch_observation, forecast_url
 from ..visitors import VisitorError
 from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
+from ..weather_fx import SKIES
 from ..stories import (
+    ADDED_PHOTO_KINDS,
     Brand,
+    render_backgrounds,
+    save_added_photo,
+    with_added_photos,
     Story,
     club_week_story,
     event_story,
@@ -159,6 +168,8 @@ TARGET_CHOICES = [
     app_commands.Choice(name="Vain Facebook-sivu (ei Instagramiin)", value="facebook"),
     app_commands.Choice(name="Discord, Instagram ja Facebook-sivu", value="molemmat"),
 ]
+# /taustavideo kaytto:<…> (ylläpitäjä)
+PHOTO_KIND_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in ADDED_PHOTO_KINDS.items()]
 # /rata aseta:<…> (ylläpitäjä)
 COURSE_SET_CHOICES = [
     app_commands.Choice(name="Auki", value="auki"),
@@ -193,8 +204,9 @@ class Social(commands.Cog):
     @property
     def brand(self) -> Brand:
         c = self.bot.config
-        return Brand.from_config(c.club_name, c.club_color, c.club_logo, c.club_photos, c.story_template, c.club_video,
-                                 c.source_logos, c.club_photos_winter, c.photo_sun, c.story_photos, c.course_logo)
+        brand = Brand.from_config(c.club_name, c.club_color, c.club_logo, c.club_photos, c.story_template, c.club_video,
+                                  c.source_logos, c.club_photos_winter, c.photo_sun, c.story_photos, c.course_logo)
+        return with_added_photos(brand)   # /taustavideo-komennolla lisätyt kuvat mukaan
 
     @property
     def instagram(self) -> InstagramClient:
@@ -688,6 +700,38 @@ class Social(commands.Cog):
                     _, msgs = await self.publish_story(story, auto=False, feed=feed)
                     notes += msgs
         await interaction.followup.send("\n".join(notes), ephemeral=True)
+
+    # -------------------------------------------------------------- #
+    # /taustavideo kuva:<kuva> kaytto:<…> (ylläpitäjä)
+    # -------------------------------------------------------------- #
+    @app_commands.command(name="taustavideo", description="Lisää kuva, josta tehdään tarinoiden taustavideo (ylläpitäjä)")
+    @app_commands.describe(kuva="Kuva radalta (jpg tai png)", kaytto="Missä tarinoissa kuvaa käytetään")
+    @app_commands.choices(kaytto=PHOTO_KIND_CHOICES)
+    @app_commands.default_permissions(manage_guild=True)
+    async def taustavideo(self, interaction: discord.Interaction, kuva: discord.Attachment,
+                          kaytto: app_commands.Choice[str]) -> None:
+        """Tallentaa kuvan ja laskee siitä heti valmiin ~9 s taustavideon, jotta julkaisut ovat nopeita."""
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            path = await asyncio.to_thread(save_added_photo, await kuva.read(), kaytto.value)
+        except Exception as exc:   # ei kuva tai tiedosto rikki
+            await interaction.followup.send(f"Kuvaa ei voitu tallentaa: {exc}", ephemeral=True)
+            return
+        # Kelitervehdys käyttää päivän säätä, joten kesä- ja talvikuvista lasketaan kaikki säät.
+        skies = SKIES if kaytto.value in ("kesa", "talvi") else ("puolipilvi",)
+        await interaction.followup.send(
+            f"Kuva tallennettu ({kaytto.name}). Lasken taustavideot ({len(skies)} kpl, noin minuutti/kpl). "
+            "Kuva on käytössä heti, ja valmiit videot nopeuttavat julkaisuja.", ephemeral=True)
+        try:
+            made = await asyncio.to_thread(render_backgrounds, self.brand, path, skies)
+            text = f"Valmis: {made} taustavideota laskettu kuvasta {Path(path).name}."
+        except Exception as exc:
+            log.exception("Taustavideon laskeminen epäonnistui")
+            text = f"Kuva on tallennettu, mutta taustavideon laskeminen epäonnistui: {exc}"
+        try:
+            await interaction.followup.send(text, ephemeral=True)
+        except discord.HTTPException:   # vastausaika (15 min) ehti umpeutua
+            log.info(text)
 
     # -------------------------------------------------------------- #
     # /rata [aseta] [syy]

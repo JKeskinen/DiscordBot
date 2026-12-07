@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+import pytest
 from PIL import Image
 
 from lakeusbot import formatting as fmt
@@ -626,3 +627,22 @@ async def test_unexpected_instagram_error_does_not_escape(monkeypatch):
     monkeypatch.setattr(social.Social, "facebook", property(lambda self: FB()))
     ok, notes = await cog.publish_story(Story(b"mp4", "keli.mp4", "Komia keli"))
     assert ok and calls == ["keli.mp4"]
+
+
+def test_added_photos(tmp_path):
+    """/taustavideo: kuva tallentuu käytön mukaiseen kansioon ja tulee mukaan tarinoiden kuviin."""
+    import io as _io
+
+    from PIL import Image as Img
+
+    buf = _io.BytesIO()
+    Img.new("RGB", (4000, 3000), (10, 120, 40)).save(buf, "PNG")
+    brand = stories.Brand.from_config("Lakeus", "#ffcd00", "")
+    summer = stories.save_added_photo(buf.getvalue(), "kesa", base=tmp_path)
+    result = stories.save_added_photo(buf.getvalue(), "tulokset", base=tmp_path, now=datetime(2026, 12, 7, 12, 0))
+    assert summer.endswith(".jpg") and max(Img.open(summer).size) == stories.ADDED_PHOTO_MAX
+    added = stories.with_added_photos(brand, base=tmp_path)
+    assert added.photos == (summer,) and added.photos_winter == ()
+    assert added.story_photos == (("tulokset", result),)
+    with pytest.raises(Exception):
+        stories.save_added_photo(b"ei kuva", "kesa", base=tmp_path)

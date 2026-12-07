@@ -54,6 +54,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/paivita", "hae tiedot, päivitä kalenterit ja CLUB-roolit tai lähetä aamukooste heti (ylläpitäjä)"),
         ("/asetukset", "valitse ilmoituskanavat (ylläpitäjä)"),
         ("/julkaisu", "tarinat ja yhteystesti: esikatselu, Discord ja/tai Instagram (ylläpitäjä)"),
+        ("/taustavideo", "lisää kuva, josta tehdään tarinoiden taustavideo valmiiksi (ylläpitäjä)"),
         ("/rata aseta", "merkitse kotirata auki tai kiinni (ylläpitäjä)"),
         ("/seura lisaa · /seura poista", "hallitse seuran pelaajia (ylläpitäjä)"),
         ("/lentonumerot", "tallenna kiekon lentonumerot (ylläpitäjä)"),

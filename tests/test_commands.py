@@ -36,7 +36,7 @@ def test_command_tree():
         "seura": ["tilasto", "pisteet", "jasenet", "lisaa", "poista"],
         "pelaaja": ["profiili", "linkita", "poista"],
         "kiekko": [], "lentonumerot": [], "löysin": [], "löytökiekot": [], "kadonnut": ["ilmoita", "löytyi"],
-        "ohje": [], "tila": [], "paivita": [], "asetukset": [], "julkaisu": [], "infopaketti": [],
+        "ohje": [], "tila": [], "paivita": [], "asetukset": [], "julkaisu": [], "taustavideo": [], "infopaketti": [],
     }
 
 
