@@ -34,7 +34,7 @@ komennot ja niiden valinnat.
 | `/kalenteri` | Seuran kisakalenterit (kotirata, lähialueen PDGA-kisat, isot kisat): katso tai tilaa |
 | `/seura pisteet` | Seuran pistekisa: viikko, kuukausi tai kausi |
 | `/seura tilasto` · `/seura jasenet` | Seuran pelaajien palkintosijat ja seuratut pelaajat |
-| `/edut` | Seuran jäsenedut ja alennuskoodit (vain CLUB-roolilla). Rooli tulee seuran Metrix-jäsenille: automaattisesti nimen perusteella (`CLUB_AUTO_MATCH=true`) tai `/pelaaja linkita metrix:`-komennolla. Seurasta lähtenyt menettää roolin seuraavassa päivittäisessä tarkistuksessa |
+| `/edut` | Seuran jäsenedut ja alennuskoodit (vain CLUB-roolilla). Rooli tulee seuran Metrix-jäsenille, jotka ovat linkittäneet numeronsa (`/pelaaja linkita metrix:`). Seurasta lähtenyt menettää roolin seuraavassa päivittäisessä tarkistuksessa |
 | `/rata` | Onko kotirata auki, ja kävijälaskurin tilanne: viimeisin päivä, viikko, kuukausi, kausi ja ennätyspäivä |
 | `/pelaaja profiili` | PDGA-profiili ja Metrix-rating: oma, toisen käyttäjän tai numerolla |
 | `/pelaaja linkita` · `/pelaaja poista` | Tallenna tai poista oma PDGA- ja/tai Metrix-numero |

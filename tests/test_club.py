@@ -35,23 +35,8 @@ async def test_welcome_for():
     assert await club.welcome_for(5) is None
 
 
-def test_match_by_name():
-    from lakeusbot.cogs.club import match_by_name
-
-    metrix = [("1", "Matti Meikäläinen"), ("2", "Liisa Lakeus"), ("3", "Pekka Virtanen"), ("4", "Pekka Virtanen"), ("5", "Ville Vapaa")]
-    discord_members = [
-        ("a", ["", "matti  meikäläinen", "matti99"]),     # näyttönimi täsmää (kirjainkoko ja välit eivät haittaa)
-        ("b", ["Liisa Lakeus", "", "liisa"]),             # palvelinnimi täsmää
-        ("c", ["Pekka Virtanen", "", "pekka"]),           # kaksi samannimistä Metrix-jäsentä: ei arvata
-        ("d", ["Joku Muu", "", "joku"]),                  # ei jäsen
-        ("e", ["Ville Vapaa", "", "v1"]), ("f", ["Ville Vapaa", "", "v2"]),   # kaksi Discord-käyttäjää samalla nimellä
-    ]
-    assert match_by_name(discord_members, metrix, taken=set()) == {"a": "1", "b": "2"}
-    assert match_by_name(discord_members, metrix, taken={"1"}) == {"b": "2"}   # jo jonkun linkittämä numero
-
-
 async def test_sync_roles_removes_non_members(db, now):
-    """CLUB_AUTO_MATCH: nimi tunnistetaan, seurasta lähtenyt ja käsin roolin saanut menettävät roolin."""
+    """Seurasta lähtenyt (ei enää Metrixin jäsenlistalla) menettää roolin, jäsen saa sen."""
     from types import SimpleNamespace
 
     from lakeusbot.cogs.club import MEMBERS_KEY, Club
@@ -84,15 +69,15 @@ async def test_sync_roles_removes_non_members(db, now):
     async def send_to(key, content=None):
         notes.append(content)
 
-    cfg = SimpleNamespace(guild_id=1, club_role="CLUB", metrix_club_id="2047", club_auto_match=True)
+    cfg = SimpleNamespace(guild_id=1, club_role="CLUB", metrix_club_id="2047")
     bot = SimpleNamespace(config=cfg, db=db, get_guild=lambda i: guild, guilds=[guild], send_to=send_to)
+    await db.set_player(1, metrix="10")
     await db.add_club_member("10", "Matti Meikäläinen", now)
     await db.add_club_member("20", "Lähtenyt Pelaaja", now)          # vanha jäsen, ei enää Metrixin listalla
     await db.set_player(2, metrix="20")
     await db.set_setting(MEMBERS_KEY, "10")
 
     added, removed = await Club(bot).sync_roles()
-    assert (added, removed) == (1, 2)
-    assert role in people[1].roles and role not in people[2].roles and role not in people[3].roles
-    assert (await db.get_player(1))[1] == "10"
-    assert any("tunnistettiin nimestä" in n for n in notes)
+    assert (added, removed) == (1, 1)
+    assert role in people[1].roles and role not in people[2].roles
+    assert role in people[3].roles                                     # käsin annettuun rooliin ei kosketa
