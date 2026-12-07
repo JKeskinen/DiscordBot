@@ -56,7 +56,6 @@ import re
 from datetime import datetime, time, timedelta
 from typing import TYPE_CHECKING
 
-import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
@@ -66,7 +65,7 @@ from ..bot import CHANNEL_KEYS
 from ..services.fgr import ATTRIBUTION, CourseStatus, FgrClient
 from ..services.http import FetchError
 from ..services.facebook import FacebookClient
-from ..services.instagram import InstagramClient, InstagramError
+from ..services.instagram import InstagramClient
 from ..services.metrix_competition import page_lines
 from ..services.metrix_activity import ACTIVITY_URL, build_week, parse_activity, played_between, week_start, winners
 from ..services.metrix_results import fetch_results
@@ -520,8 +519,8 @@ class Social(commands.Cog):
                     await self.publish_instagram_feed(story)
                 ok = True
                 notes.append("Julkaistu Instagramiin" + (" tarinana ja tavallisena julkaisuna." if feed else " tarinana."))
-            except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
-                log.warning("Instagram-julkaisu epäonnistui (%s): %s", story.filename, exc)
+            except Exception as exc:     # mikä tahansa virhe (myös aikakatkaisu) ei saa kaataa muita
+                log.warning("Instagram-julkaisu epäonnistui (%s): %r", story.filename, exc)
                 notes.append(f"Instagram-julkaisu epäonnistui: {exc}")
         if facebook and (cfg.facebook_auto or not auto) and self.facebook.configured:
             try:
@@ -531,8 +530,8 @@ class Social(commands.Cog):
                     await self.facebook.publish_photo_post(image, discord_text_full(story.caption))
                 ok = True
                 notes.append("Julkaistu Facebook-sivulle" + (" tarinana ja julkaisuna." if feed else " tarinana."))
-            except (InstagramError, aiohttp.ClientError, RuntimeError) as exc:
-                log.warning("Facebook-julkaisu epäonnistui (%s): %s", story.filename, exc)
+            except Exception as exc:
+                log.warning("Facebook-julkaisu epäonnistui (%s): %r", story.filename, exc)
                 notes.append(f"Facebook-julkaisu epäonnistui: {exc}")
         return ok, notes
 
@@ -759,14 +758,23 @@ class Social(commands.Cog):
             log.info("Kelitervehdys ohitettu tänään: liian kylmä, ukkosta tai kova tuuli")
             await self.db.set_setting(SKIPPED_GREETING_KEY, today)
             return False
+        # Päivä merkitään tehdyksi ENNEN julkaisua. Aiemmin merkintä tehtiin vasta lopuksi, joten jos
+        # julkaisu meni Instagramiin mutta jokin myöhempi vaihe kaatui (esim. Facebookin aikakatkaisu),
+        # sama tervehdys julkaistiin uudelleen vartin välein klo 8–11. Kaksoisjulkaisu on pahempi
+        # kuin väliin jäänyt tervehdys, joten uusi yritys tehdään vain, jos mitään ei julkaistu.
+        await self.db.set_setting(LAST_GREETING_KEY, today)
         done = False
-        if self.can_publish():
-            done, _ = await self.publish_story(story)
-        content, file = self._public_message(story)
-        if await self.bot.send_to("social", content=content, files=[file]):
-            done = True
-        if done:
-            await self.db.set_setting(LAST_GREETING_KEY, today)
+        try:
+            if self.can_publish():
+                done, _ = await self.publish_story(story)
+            content, file = self._public_message(story)
+            if await self.bot.send_to("social", content=content, files=[file]):
+                done = True
+        except Exception:
+            log.exception("Kelitervehdyksen julkaisu kaatui kesken; ei yritetä uudelleen tänään")
+            return done
+        if not done:
+            await self.db.set_setting(LAST_GREETING_KEY, "")   # mitään ei mennyt läpi: uusi yritys vartin päästä
         return done
 
     # -------------------------------------------------------------- #
