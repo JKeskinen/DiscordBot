@@ -1208,6 +1208,23 @@ def _soft_text(lines: list[tuple[str, ImageFont.FreeTypeFont, RGB]], gap: int = 
     return im
 
 
+def _items_block(title: str, names: list[str]) -> Image.Image:
+    """Lista otsikkoineen (esim. "Suuntaa lähiradoille heittämään:" ja radat)."""
+    return _soft_text([(title, _font(34, True), WHITE)] + [(n, _font(34), WHITE) for n in names], gap=12)
+
+
+def _pack_names(probe, names: list[str], font, width: int, sep: str = " · ") -> list[str]:
+    """Pakkaa nimet riveille: samalle riville niin monta kuin mahtuu, erottimena " · "."""
+    lines: list[str] = []
+    for n in names:
+        joined = f"{lines[-1]}{sep}{n}" if lines else n
+        if lines and probe.textlength(joined, font=font) <= width:
+            lines[-1] = joined
+        else:
+            lines.append(n)
+    return lines
+
+
 def _temp_text(t: float | None) -> str:
     return f"{t:+.0f}°".replace("-", "−") if t is not None else ""
 
@@ -1298,9 +1315,13 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
                        PHOTO_TEXT_AT[2] + 0.25))
         y += layers[-1][0].height + 10
     if g.items:
-        lines = [(g.list_title, _font(34, True), WHITE)] + [(_fit(probe, n, _font(34), width), _font(34), WHITE) for n in g.items]
-        layers.append((_soft_text(lines, gap=12), y, PHOTO_TEXT_AT[3]))
-        y += layers[-1][0].height - 12
+        names = [_fit(probe, n, _font(34), width) for n in g.items]
+        block = _items_block(g.list_title, names)
+        if g.hours and y + block.height - 12 + 24 + PANEL_H > FOOTER_Y - 20:
+            # Tuntiennuste ei mahtuisi: lista tiiviimmin (useampi rata samalle riville), jotta ennuste ei putoa pois.
+            block = _items_block(g.list_title, _pack_names(probe, names, _font(34), width))
+        layers.append((block, y, PHOTO_TEXT_AT[3]))
+        y += block.height - 12
     fc_y = y + 24
     hours = tuple(g.hours) if fc_y + PANEL_H <= FOOTER_Y - 20 else ()   # ei mahdu lähteiden yläpuolelle: pois
     panel, cells = _forecast_panel(hours) if hours else (None, [])

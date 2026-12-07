@@ -688,3 +688,19 @@ def test_added_photos(tmp_path):
     assert added.story_photos == (("tulokset", result),)
     with pytest.raises(Exception):
         stories.save_added_photo(b"ei kuva", "kesa", base=tmp_path)
+
+
+def test_pack_names_keeps_forecast_room():
+    """Pitkä lähiratalista pakataan useamman radan riveille, jotta tuntiennuste mahtuu."""
+    from PIL import Image, ImageDraw
+
+    from lakeusbot import stories
+
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    names = ["Ahonkylä Puttirata", "Honkakylä (Seinäjoki)", "Kaupinkangas (Kauhava)", "Simpsiö (Lapua)",
+             "Säläisjärvi (Jurva)"]
+    width = stories.WIDTH - 2 * stories.MARGIN
+    lines = stories._pack_names(probe, names, stories._font(34), width)
+    assert len(lines) < len(names)
+    assert " · ".join(lines) == " · ".join(names)
+    assert all(probe.textlength(t, font=stories._font(34)) <= width for t in lines)
