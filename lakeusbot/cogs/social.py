@@ -30,7 +30,7 @@ Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR (tai heti, j
 kolmen tunnin sisällä siitä), ellei ole liian kylmä,
 ukkosta tai kova tuuli (WEATHER_*-rajat): se julkaistaan Instagramiin (INSTAGRAM_AUTO_PUBLISH)
 ja/tai Discordin kelikanavalle (`/asetukset` → Keli ja rata), jos sellainen on asetettu.
-Teksti valitaan kelin tason mukaan (stories.py: OPEN_TEXTS ja CLOSED_SUBS), ja mukana on
+Teksti valitaan kelin tason mukaan (stories.py: OPEN_TEXTS), ja mukana on
 auringonlasku ja viimeinen aloitusaika (services/sun.py).
 
 Kotiradan viikkarin raportti (weekly_report.py) julkaistaan automaattisesti heti, kun tulokset

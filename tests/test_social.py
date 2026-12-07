@@ -113,7 +113,8 @@ def test_genitive_course_name():
 def test_greeting_texts():
     nice = Forecast("Seinäjoki", temperature=8, wind=3, symbol=1)
     g = stories.greeting_texts("Ahonkylä", False, nice, None, ["Honkakylä"], reason="talvikausi")
-    assert g.nice and g.title == "Ahonkylän rata on talvikaudella suljettu" and g.sub == "mutta keli on loistava kiekoille!"
+    assert g.nice and g.title == "Loistava keli kiekoille!"
+    assert g.list_title == "Ahonkylän rata on talvikaudella suljettu, joten suuntaa lähiradoille heittämään:"
     assert g.items == ("Honkakylä",)
     g = stories.greeting_texts("Ahonkylä", True, nice, None, ["Honkakylä"], next_comp="Viikkari",
                                daylight="Aurinko laskee 15.02, joten aloita heitot 13.02")
