@@ -83,7 +83,7 @@ def build_sources(
     sources = [
         # Suomen Frisbeegolfliiton (club 1) kisat: PDGA-kisat koko Suomesta vuodeksi eteenpäin.
         Source("sfl", {"country_code": country, "clubid": "1", "clubtype": "1"}, pdga_days, pdga_only=True),
-        # Koko Suomen kisat pariksi viikoksi (/viikkarit suomi ja /tulokset suomi).
+        # Koko Suomen kisat pariksi viikoksi (/kisat ja /tulokset alue:Koko Suomi).
         Source("suomi", {"country_code": country}, finland_days, max_pages=40),
     ]
     for region in regions:

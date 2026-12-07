@@ -16,7 +16,7 @@ Radan tila päätellään näin (`course_status`):
     2. listauksen `closed` = true                       -> kiinni
     3. talvikausi ja talvipelattavuus "2" (ei pelattavissa) -> kiinni ("talvikausi")
     4. muuten                                           -> auki
-Ylläpitäjän komento /rata kiinni|auki ohittaa tämän (cogs/social.py).
+Ylläpitäjän komento /rata aseta:Kiinni tai Auki ohittaa tämän (cogs/social.py).
 """
 from __future__ import annotations
 

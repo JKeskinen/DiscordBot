@@ -1,22 +1,21 @@
 """Kisapäivän julkaisut: aamun "Onnea kisaan!" ja illan tulokset.
 
-Automaattisesti Discordin tuloskanavalle (/asetukset kanava → Tulokset ja kisat) ja
+Automaattisesti Discordin tuloskanavalle (/asetukset → Tulokset ja kisat) ja
 Instagramiin tarinana vasta, kun COMP_INSTAGRAM=true (aluksi vain Discord, jotta ulkoasu
 ehditään tarkistaa):
 
     klo COMP_MORNING_HOUR (9)     "Onnea kisaan!": tänään alkavat kisat, joihin seuran jäseniä on
                                   ilmoittautunut (PDGA, viikkarit, parikisat), paikkakunta ja sää
     klo COMP_EVENING_HOUR (21)    päivän tulokset kaikista kisoista, joissa jäseniä pelasi. Jos kierros
-                                  on vielä kesken, odotetaan (tarkistus 15 min välein) klo 23 asti.
+                                  on vielä kesken, syöte haetaan vielä kerran klo 23 (enintään kaksi hakua illassa).
 
 PDGA-kisat ja viikkarit (myös parikisat) tulevat aina omina videoinaan.
 
 Säännöt ja tekstit: services/competition_day.py. Seurapisteet kirjataan lopputuloksesta
 (jobs.py:n pistekisa), mutta ne näkyvät vain Discordissa.
 
-Käsin julkaisu: /julkaisu tarina formaatti:aktiivisuus tai formaatti:tulokset (cogs/social.py).
-
-    /pistetilanne [jakso]                   seuran pistekisan tilanne (kaikille)
+Käsin julkaisu: /julkaisu formaatti:aktiivisuus tai formaatti:tulokset (cogs/social.py).
+Pistekisan tilanne: /seura pisteet (cogs/results.py).
 """
 from __future__ import annotations
 
@@ -28,12 +27,9 @@ from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
 import discord
-from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import formatting as fmt
 from ..models import CompetitionResults
-from ..scoring import period_start, standings
 from ..services.competition_day import (
     ROUND_GAP_DAYS,
     DayCompetition,
@@ -54,8 +50,6 @@ from ..services.metrix_lists import classify
 from ..services.metrix_results import fetch_results
 from ..services.weather import fetch_forecast
 from ..stories import Story, warm_backgrounds, competition_evening_story, competition_morning_story, competition_upcoming_story
-from .results import PERIOD_CHOICES
-from .ui import send_pages
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -65,11 +59,13 @@ log = logging.getLogger(__name__)
 
 MORNING_KEY = "compday.morning"        # päivä, jolta aamun julkaisu on tehty
 EVENING_KEY = "compday.evening"        # päivä, jolta illan julkaisu on tehty
+MORNING_TRY_KEY = "comp_day.morning_try"   # päivä, jona aamun syöte on jo haettu (yksi haku aamussa)
 MORNING_WINDOW_HOURS = 3               # aamun julkaisu vain tämän ajan sisällä (ei myöhään iltapäivällä)
 POINTS_KEY = "compday.points"          # päivä, jolta seurapisteet on päivitetty syötteestä
 WARM_KEY = "compday.backgrounds"       # päivä, jolta taustavideot on laskettu valmiiksi
 POINTS_HOUR = 3                        # pisteet päivitetään kerran päivässä yöllä tästä tunnista alkaen
-LAST_EVENING_HOUR = 23                 # viimeinen tarkistus: julkaistaan, vaikka joku kierros olisi kesken
+LAST_EVENING_HOUR = 23                 # toinen ja viimeinen tarkistus: julkaistaan, vaikka joku kierros olisi kesken
+EVENING_TRY_KEY = "comp_day.evening_try"   # illan viimeisin hakukerta (päivä:ilta|myöhä), ettei syötettä haeta useasti
 DISCORD_LIMIT = 1900
 
 # Emojit ja niiden yhdistelymerkit (Instagramin saatetekstissä on emojeja, Discordissa ei haluta).
@@ -318,11 +314,18 @@ class CompetitionDay(commands.Cog):
         today = now.date().isoformat()
         try:
             m = cfg.comp_morning_hour
-            if m is not None and 0 <= m <= now.hour < m + MORNING_WINDOW_HOURS and await self.db.get_setting(MORNING_KEY) != today:
+            if (m is not None and 0 <= m <= now.hour < m + MORNING_WINDOW_HOURS
+                    and await self.db.get_setting(MORNING_KEY) != today and await self.db.get_setting(MORNING_TRY_KEY) != today):
+                await self.db.set_setting(MORNING_TRY_KEY, today)   # syöte haetaan aamulla vain kerran
                 await self.post_morning(now)
             e = cfg.comp_evening_hour
             if e is not None and 0 <= e <= now.hour and await self.db.get_setting(EVENING_KEY) != today:
-                await self.post_evening(now)
+                # Syöte haetaan enintään kahdesti illassa: klo COMP_EVENING_HOUR ja, jos jokin
+                # kierros oli silloin kesken, kerran vielä klo LAST_EVENING_HOUR.
+                slot = f"{today}:{'myöhä' if now.hour >= LAST_EVENING_HOUR else 'ilta'}"
+                if await self.db.get_setting(EVENING_TRY_KEY) != slot:
+                    await self.db.set_setting(EVENING_TRY_KEY, slot)
+                    await self.post_evening(now)
         except Exception:
             log.exception("Kisapäivän julkaisu epäonnistui")
 
@@ -355,26 +358,6 @@ class CompetitionDay(commands.Cog):
     @tick.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
-
-    # -------------------------------------------------------------- #
-    # Komennot
-    # -------------------------------------------------------------- #
-    @app_commands.command(name="pistetilanne", description="Seuran sisäisen pistekisan tilanne")
-    @app_commands.describe(jakso="Viikko, kuukausi tai koko kausi (oletus: kausi)")
-    @app_commands.choices(jakso=PERIOD_CHOICES)
-    async def pistetilanne(self, interaction: discord.Interaction, jakso: app_commands.Choice[str] | None = None) -> None:
-        since, label = period_start(jakso.value if jakso else "kausi", self.bot.now())
-        table = standings(await self.db.club_results_between(since, None))
-        pages = fmt.paginate(
-            f"{self.bot.config.club_name}: pistekisa, {label}",
-            fmt.standings_lines(table),
-            fmt.RESULTS,
-            empty="Ei vielä pisteitä tällä jaksolla. Pisteet kertyvät seuran jäsenten kisatuloksista.",
-            per_page=15,
-        )
-        for page in pages:
-            page.set_footer(text="Osallistuminen 1 p · voitto +5 · 2. +3 · 3. +2 · PDGA-kisat ×2")
-        await send_pages(interaction, pages)
 
 
 def _feed_row(ev: FinishedEvent) -> "CompRow":

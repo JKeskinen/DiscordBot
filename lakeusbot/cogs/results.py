@@ -75,7 +75,7 @@ class Results(commands.Cog):
             f"Tulokset {period} – {REGION_LABELS[key]}",
             lines,
             fmt.RESULTS,
-            empty="Ei vielä tuloksia. Tulokset haetaan noin tunnin välein kisan päättymisen jälkeen.",
+            empty="Ei vielä tuloksia. Tulokset haetaan kerran päivässä klo 21.30 kisan päättymisen jälkeen.",
             per_page=4,
         )
         await send_pages(interaction, pages)

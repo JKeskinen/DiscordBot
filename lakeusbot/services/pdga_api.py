@@ -3,7 +3,7 @@
 pdga.com-sivut ovat Cloudflare-suojauksen takana, joten botti ei voi lukea
 niitä suoraan. PDGA tarjoaa kuitenkin rajapinnan (https://www.pdga.com/dev/api),
 johon tunnukset haetaan PDGA:lta. Kun `.env`-tiedostossa on
-`PDGA_API_USER` ja `PDGA_API_PASSWORD`, /pdga profiili hakee tiedot API:sta.
+`PDGA_API_USER` ja `PDGA_API_PASSWORD`, /pelaaja profiili hakee tiedot API:sta.
 
 Kulku:
     POST /services/json/user/login  {username, password}  -> session_name, sessid

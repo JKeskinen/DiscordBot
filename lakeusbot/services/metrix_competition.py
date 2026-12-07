@@ -9,7 +9,7 @@ Metrixin kisasivu avautuu ilmoittautumisnäkymään, jossa on:
   "MA3 Mixed Amateur 3" | "... PDGA rating < 900; ..."
 - Summary-taulukko: ilmoittautuneet luokittain, esim. "Mixed Amateur 3:" | 4
 
-Näistä saadaan /paikat-, /ilmot- ja /luokka-komentojen tiedot.
+Näistä saadaan /ilmot-komennon paikat ja /kisat luokka: -haun tiedot.
 """
 from __future__ import annotations
 

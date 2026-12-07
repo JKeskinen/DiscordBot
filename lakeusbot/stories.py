@@ -5,8 +5,8 @@ Tarinan koko on 1080×1920 (9:16). Instagram peittää ylimmät ja alimmat noin
 (`SAFE_TOP`, `SAFE_BOTTOM`).
 
 Tarinat:
-    upcoming_story()    tulevat kisat kotiradalla                        (/julkaisu tarina kisat)
-    event_story()       seuran oma tapahtuma (talkoot, kisailta tms.)    (/julkaisu tarina tapahtuma)
+    upcoming_story()    tulevat kisat kotiradalla                        (/julkaisu kisat)
+    event_story()       seuran oma tapahtuma (talkoot, kisailta tms.)    (/julkaisu tapahtuma)
     greeting_video()    kelitervehdys: rata auki tai kiinni, sää       (/tarina keli)
                         seuran kesä- tai talvikuvalla: sääefektit, animoitu sääkuvake,
                         tuntiennuste ja lähteiden logot (_photo_greeting_frames)
@@ -1490,6 +1490,68 @@ def _render_background(brand: Brand, photo: str, sky: str, seconds: float, fps: 
             dark.putalpha(shade.point(lambda a, k=k: int(a * k)))
             frame.alpha_composite(dark)
         yield frame.convert("RGB")
+
+
+# ------------------------------------------------------------------ #
+# Discordista lisätyt taustakuvat (/taustavideo, ylläpitäjä)
+# ------------------------------------------------------------------ #
+# Ylläpitäjä lähettää kuvan, botti tallentaa sen kansioon data/kuvat/lisatyt/<käyttö>/ ja laskee
+# siitä heti valmiin taustavideon (VIDEO_SECONDS ≈ 9 s). Seuraavat julkaisut lukevat valmiin
+# taustan, joten ne valmistuvat nopeasti. Kuvan saa pois poistamalla tiedoston kansiosta.
+ADDED_PHOTO_KINDS = {
+    "kesa": "Kesä: kelitervehdys huhti–lokakuussa",
+    "talvi": "Talvi: kelitervehdys marras–maaliskuussa",
+    "kisat": "Kisat-tarinat",
+    "tulokset": "Tulokset-tarinat",
+    "aktiivisuus": "Aktiivisuus-tarinat (tulevat kisat)",
+}
+ADDED_PHOTO_MAX = 2400                      # pidempi sivu enintään (puhelimen kuvat ovat isoja)
+
+
+def added_photos_dir() -> Path:
+    return Path(os.environ.get("ADDED_PHOTOS_DIR") or "data/kuvat/lisatyt")
+
+
+def with_added_photos(brand: Brand, base: Path | None = None) -> Brand:
+    """Lisää /taustavideo-komennolla tallennetut kuvat .env-tiedoston kuvien rinnalle."""
+    root = base or added_photos_dir()
+
+    def found(kind: str) -> tuple[str, ...]:
+        return find_photos(str(root / kind)) if (root / kind).is_dir() else ()
+
+    stories_ = tuple((k, f) for k in ("kisat", "tulokset", "aktiivisuus") for f in found(k))
+    return replace(brand, photos=brand.photos + found("kesa"), photos_winter=brand.photos_winter + found("talvi"),
+                   story_photos=brand.story_photos + stories_)
+
+
+def save_added_photo(data: bytes, kind: str, base: Path | None = None, now: datetime | None = None) -> str:
+    """Tallentaa ladatun kuvan JPEG-tiedostoksi oikeaan kansioon. Palauttaa tiedoston polun.
+
+    Kuva käännetään puhelimen asennon mukaan (EXIF) ja pienennetään, jos se on hyvin suuri.
+    Virheellinen tiedosto nostaa poikkeuksen (PIL.UnidentifiedImageError).
+    """
+    from PIL import ImageOps
+
+    if kind not in ADDED_PHOTO_KINDS:
+        raise ValueError(f"Tuntematon käyttö: {kind}")
+    img = ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert("RGB")
+    img.thumbnail((ADDED_PHOTO_MAX, ADDED_PHOTO_MAX), Image.Resampling.LANCZOS)
+    folder = (base or added_photos_dir()) / kind
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{kind}-{(now or datetime.now()):%Y%m%d-%H%M%S}.jpg"
+    img.save(path, "JPEG", quality=92)
+    return str(path)
+
+
+def render_backgrounds(brand: Brand, photo: str, skies: tuple[str, ...]) -> int:
+    """Laskee kuvasta valmiit taustavideot annetuille säille. Palauttaa uusien määrän."""
+    made = 0
+    for sky in skies:
+        if not background_path(brand, photo, sky, VIDEO_SECONDS, VIDEO_FPS).is_file():
+            for _ in background_frames(brand, photo, sky, VIDEO_SECONDS, VIDEO_FPS):
+                pass
+            made += 1
+    return made
 
 
 def warm_backgrounds(brand: Brand, today: date | None = None, skies: tuple[str, ...] = ("puolipilvi",)) -> int:

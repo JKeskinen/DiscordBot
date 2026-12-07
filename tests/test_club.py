@@ -33,3 +33,55 @@ async def test_welcome_for():
     assert text.startswith("Tervetuloa, Juho! Olet seuran Lakeus Disc Golf jäsen")
     member.roles = []
     assert await club.welcome_for(5) is None
+
+
+async def test_sync_roles_removes_non_members(db, now):
+    """Seurasta lähtenyt (ei enää Metrixin jäsenlistalla) menettää roolin, jäsen saa sen."""
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs.club import MEMBERS_KEY, Club
+
+    role = SimpleNamespace(name="CLUB")
+
+    class Member(SimpleNamespace):
+        async def add_roles(self, r, reason=""):
+            self.roles.append(r)
+
+        async def remove_roles(self, r, reason=""):
+            self.roles.remove(r)
+
+        async def edit(self, nick=None, reason=""):
+            self.nick = nick
+
+    people = {
+        1: Member(id=1, nick="mattiboi", global_name=None, name="m", bot=False, roles=[], mention="@m"),
+        2: Member(id=2, nick=None, global_name="Lähtenyt Pelaaja", name="l", bot=False, roles=[role], mention="@l"),
+        3: Member(id=3, nick=None, global_name="Käsin Annettu", name="k", bot=False, roles=[role], mention="@k"),
+    }
+
+    async def fetch_members(limit=None):
+        for m in people.values():
+            yield m
+
+    async def fetch_member(i):
+        return people[i]
+
+    guild = SimpleNamespace(roles=[role], get_member=lambda i: people.get(i), fetch_member=fetch_member, fetch_members=fetch_members)
+    notes = []
+
+    async def send_to(key, content=None):
+        notes.append(content)
+
+    cfg = SimpleNamespace(guild_id=1, club_role="CLUB", metrix_club_id="2047")
+    bot = SimpleNamespace(config=cfg, db=db, get_guild=lambda i: guild, guilds=[guild], send_to=send_to)
+    await db.set_player(1, metrix="10")
+    await db.add_club_member("10", "Matti Meikäläinen", now)
+    await db.add_club_member("20", "Lähtenyt Pelaaja", now)          # vanha jäsen, ei enää Metrixin listalla
+    await db.set_player(2, metrix="20")
+    await db.set_setting(MEMBERS_KEY, "10")
+
+    added, removed = await Club(bot).sync_roles()
+    assert (added, removed) == (1, 1)
+    assert role in people[1].roles and role not in people[2].roles
+    assert role in people[3].roles                                     # käsin annettuun rooliin ei kosketa
+    assert people[1].nick == "Matti Meikäläinen" and people[2].nick is None   # jäsenelle oikea nimi Metrixistä

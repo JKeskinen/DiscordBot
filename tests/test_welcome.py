@@ -6,7 +6,7 @@ from lakeusbot.config import Config
 def test_welcome_text_default_and_custom():
     text = welcome_text("", "<@1>", "Lakeus Disc Golf")
     assert text.startswith("Tervetuloa serverille <@1>!")
-    assert "/metrix linkita <numero>" in text and "/ohje" in text
+    assert "/pelaaja linkita metrix:<numero>" in text and "/ohje" in text
     assert welcome_text("Moi {nimi}, {seura}", "<@1>", "LDG") == "Moi <@1>, LDG"
     assert "{nimi}" in DEFAULT_DM
 

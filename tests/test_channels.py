@@ -1,4 +1,4 @@
-"""Jokaisella /asetukset kanava -avaimella on oletusarvo (myös ilman .env-riviä), ettei /tila kaadu."""
+"""Jokaisella /asetukset -avaimella on oletusarvo (myös ilman .env-riviä), ettei /tila kaadu."""
 import asyncio
 from types import SimpleNamespace
 

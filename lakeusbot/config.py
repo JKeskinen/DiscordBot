@@ -19,7 +19,7 @@ from dotenv import load_dotenv
 
 from .services.weather import WeatherLimits
 
-# Lyhenteet, joita /viikkarit- ja /tulokset-komennot ymmärtävät.
+# Maakuntavalinnat /kisat- ja /tulokset-komennoissa.
 # Arvo on lista Metrixin maakuntanimiä. Tyhjä lista tarkoittaa koko Suomea.
 REGIONS: dict[str, list[str]] = {
     "ep": ["Etelä-Pohjanmaa"],
@@ -103,7 +103,7 @@ class Channels:
     """Kanavat (tai ketjut), joihin botti postaa automaattiset ilmoitukset.
 
     Nämä ovat oletusarvoja. Palvelimen ylläpitäjä voi vaihtaa niitä
-    Discordissa komennolla `/asetukset kanava`, jolloin tietokannan arvo voittaa.
+    Discordissa komennolla `/asetukset`, jolloin tietokannan arvo voittaa.
     """
 
     pdga: int | None = None        # uudet PDGA-kisat
@@ -134,7 +134,8 @@ class Config:
     reg_soon_days: int = 7                # "ilmoittautuminen aukeaa pian" näin monta päivää ennen
     digest_hour: int = 7          # päivittäisen koosteen kellonaika (tunnit)
     digest_minute: int = 0
-    results_interval_min: int = 60
+    results_hour: int = 21                # pelattujen kisojen tulokset kerran päivässä tähän aikaan
+    results_minute: int = 30
     discs_interval_min: int = 24 * 60     # ei käytössä: PDGA-haut tehdään kerran päivässä (pdga_hour)
     pdga_hour: int = 4                    # PDGA:n päivittäinen haku tämän tunnin jälkeen
     # Hakujen laajuus päivinä
@@ -231,7 +232,8 @@ class Config:
             reg_soon_days=_int("REG_SOON_DAYS", 7),
             digest_hour=_int("DAILY_DIGEST_HOUR", 7),
             digest_minute=_int("DAILY_DIGEST_MINUTE", 0),
-            results_interval_min=_int("RESULTS_INTERVAL_MIN", 60),
+            results_hour=_int("RESULTS_HOUR", 21),
+            results_minute=_int("RESULTS_MINUTE", 30),
             discs_interval_min=_int("DISCS_INTERVAL_MIN", 24 * 60),
             pdga_hour=_int("PDGA_HOUR", 4),
             pdga_lookahead_days=_int("PDGA_LOOKAHEAD_DAYS", 365),

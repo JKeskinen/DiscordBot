@@ -1,7 +1,7 @@
 """Nettisivun kisakalenterit: botti päivittää seuran Google-kalentereita.
 
-    /kalenteri linkki       kalenterien osoitteet (katso tai tilaa omaan kalenteriin)
-    /kalenteri paivita      päivitä kalenterit heti (ylläpitäjä)
+    /kalenteri              kalenterien osoitteet (katso tai tilaa omaan kalenteriin)
+    /paivita mita:Nettisivun kisakalenterit   päivitä kalenterit heti (ylläpitäjä, cogs/admin.py)
 
 Erilliset kalenterit (kotirata, lähialueen PDGA-kisat ja viikkarit, isot kisat), jotta jokainen voi
 tilata vain haluamansa. Kalenterit päivitetään automaattisesti 6 tunnin välein botin
@@ -78,10 +78,8 @@ class Calendar(commands.Cog):
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
 
-    kalenteri = app_commands.Group(name="kalenteri", description="Seuran kisakalenterit (nettisivu)")
-
-    @kalenteri.command(name="linkki", description="Kisakalenterien osoitteet: katso tai tilaa omaan kalenteriin")
-    async def linkki(self, interaction: discord.Interaction) -> None:
+    @app_commands.command(name="kalenteri", description="Seuran kisakalenterit: katso tai tilaa omaan kalenteriin")
+    async def kalenteri(self, interaction: discord.Interaction) -> None:
         cals = self.calendars()
         if not cals:
             await interaction.response.send_message("Kalentereita ei ole vielä asetettu.", ephemeral=True)
@@ -90,24 +88,17 @@ class Calendar(commands.Cog):
         lines += [f"{CATEGORIES[key]}: <{cal.public_url}>" for key, cal in cals.items()]
         await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
-    @kalenteri.command(name="paivita", description="Päivitä nettisivun kisakalenterit heti (ylläpitäjä)")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def paivita(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
+    async def refresh_text(self) -> str:
+        """Päivittää kalenterit heti ja palauttaa yhteenvedon (/paivita mita:Nettisivun kisakalenterit)."""
         if not self.configured:
-            await interaction.followup.send(
-                "Kalentereita ei ole asetettu: tarvitaan GOOGLE_CALENDARS ja palvelutilin avain "
-                "(GOOGLE_SERVICE_ACCOUNT_FILE). Ohje: docs/KALENTERI.md", ephemeral=True)
-            return
+            return ("Kalentereita ei ole asetettu: tarvitaan GOOGLE_CALENDARS ja palvelutilin avain "
+                    "(GOOGLE_SERVICE_ACCOUNT_FILE). Ohje: docs/KALENTERI.md")
         try:
             result = await self.sync()
         except CalendarError as exc:
-            await interaction.followup.send(f"Kalenterin päivitys epäonnistui: {exc}", ephemeral=True)
-            return
-        lines = [f"{CATEGORIES[k]}: {total} kisaa, lisätty tai päivitetty {changed}, poistettu {removed}."
-                 for k, (total, changed, removed) in result.items()]
-        await interaction.followup.send("\n".join(lines), ephemeral=True)
-
+            return f"Kalenterin päivitys epäonnistui: {exc}"
+        return "\n".join(f"{CATEGORIES[k]}: {total} kisaa, lisätty tai päivitetty {changed}, poistettu {removed}."
+                         for k, (total, changed, removed) in result.items())
 
 async def setup(bot: "LakeusBot") -> None:
     await bot.add_cog(Calendar(bot))

@@ -182,7 +182,7 @@ async def test_test_story_falls_back_to_latest_data(db, days):
 
 
 def test_season_summary_when_counter_is_off(days):
-    """Talvella (viimeisin tieto yli 2 viikkoa vanha) /laskuri näyttää kauden yhteenvedon."""
+    """Talvella (viimeisin tieto yli 2 viikkoa vanha) /rata näyttää kauden yhteenvedon."""
     from lakeusbot.visitors import season_report
 
     text = status_text(days, COURSE, date(2026, 12, 6))

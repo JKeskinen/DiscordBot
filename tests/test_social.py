@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+import pytest
 from PIL import Image
 
 from lakeusbot import formatting as fmt
@@ -369,12 +370,12 @@ def test_weather_effect_starts_with_blur(tmp_path):
 
 
 def test_julkaisu_command_tree():
-    """Kaikki tarinat yhdellä komennolla: /julkaisu tarina formaatti:<…> [kohde]."""
+    """Kaikki tarinat yhdellä komennolla: /julkaisu formaatti:<…> [kohde]."""
     from lakeusbot.cogs.competition_day import CompetitionDay
     from lakeusbot.cogs.social import FORMAT_CHOICES, TARGET_CHOICES, Social
 
     assert {c.value for c in FORMAT_CHOICES} == {"aktiivisuus", "tulokset", "viikko", "viikkari", "kisat", "keli", "juhla", "tapahtuma",
-                                                     "kavijat_viikko", "kavijat_kk", "kavijat_kausi"}
+                                                     "kavijat_viikko", "kavijat_kk", "kavijat_kausi", "testi"}
     assert [c.value for c in TARGET_CHOICES] == ["esikatselu", "discord", "instagram", "facebook", "molemmat"]
     names = {c.name for c in Social.__cog_app_commands__} | {c.name for c in CompetitionDay.__cog_app_commands__}
     assert "julkaisu" in names and not names & {"tarina", "testitulokset", "testiaktiivisuusjulkaisu"}
@@ -407,7 +408,7 @@ def test_greeting_without_forecast_is_still_posted():
 
 
 async def test_daily_greeting_catches_up_and_retries(db):
-    """Tervehdys tehdään klo GREETING_HOUR … +3 h ensimmäisellä tarkistuksella, ja vain kerran päivässä."""
+    """Tervehdys tehdään klo GREETING_HOUR … +3 h ensimmäisellä tarkistuksella, uusi yritys enintään kerran tunnissa."""
     from types import SimpleNamespace
 
     from lakeusbot.cogs import social
@@ -431,7 +432,11 @@ async def test_daily_greeting_catches_up_and_retries(db):
     await social.Social.daily_greeting.coro(cog)          # klo 7.45: liian aikaisin
     clock["now"] = datetime(2026, 12, 6, 9, 30, tzinfo=TZ)  # botti käynnistyi vasta 9.30
     await social.Social.daily_greeting.coro(cog)          # epäonnistuu
-    await social.Social.daily_greeting.coro(cog)          # yritetään uudelleen ja onnistuu
+    clock["now"] = datetime(2026, 12, 6, 9, 45, tzinfo=TZ)
+    await social.Social.daily_greeting.coro(cog)          # sama tunti: ei uutta yritystä (ei vartin välein)
+    clock["now"] = datetime(2026, 12, 6, 10, 0, tzinfo=TZ)
+    await social.Social.daily_greeting.coro(cog)          # seuraava tunti: yritetään uudelleen ja onnistuu
+    await social.Social.daily_greeting.coro(cog)          # jo julkaistu
     clock["now"] = datetime(2026, 12, 6, 11, 0, tzinfo=TZ)
     await social.Social.daily_greeting.coro(cog)          # ikkuna ohi
     assert len(calls) == 2
@@ -626,3 +631,22 @@ async def test_unexpected_instagram_error_does_not_escape(monkeypatch):
     monkeypatch.setattr(social.Social, "facebook", property(lambda self: FB()))
     ok, notes = await cog.publish_story(Story(b"mp4", "keli.mp4", "Komia keli"))
     assert ok and calls == ["keli.mp4"]
+
+
+def test_added_photos(tmp_path):
+    """/taustavideo: kuva tallentuu käytön mukaiseen kansioon ja tulee mukaan tarinoiden kuviin."""
+    import io as _io
+
+    from PIL import Image as Img
+
+    buf = _io.BytesIO()
+    Img.new("RGB", (4000, 3000), (10, 120, 40)).save(buf, "PNG")
+    brand = stories.Brand.from_config("Lakeus", "#ffcd00", "")
+    summer = stories.save_added_photo(buf.getvalue(), "kesa", base=tmp_path)
+    result = stories.save_added_photo(buf.getvalue(), "tulokset", base=tmp_path, now=datetime(2026, 12, 7, 12, 0))
+    assert summer.endswith(".jpg") and max(Img.open(summer).size) == stories.ADDED_PHOTO_MAX
+    added = stories.with_added_photos(brand, base=tmp_path)
+    assert added.photos == (summer,) and added.photos_winter == ()
+    assert added.story_photos == (("tulokset", result),)
+    with pytest.raises(Exception):
+        stories.save_added_photo(b"ei kuva", "kesa", base=tmp_path)
