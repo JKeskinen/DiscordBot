@@ -41,7 +41,7 @@ EXTENSIONS = [
     "lakeusbot.jobs",
 ]
 
-# Asetusavaimet, joilla ilmoituskanavat tallennetaan tietokantaan (/asetukset kanava).
+# Asetusavaimet, joilla ilmoituskanavat tallennetaan tietokantaan (/asetukset).
 CHANNEL_KEYS = {
     "pdga": "PDGA-kisat (teksti)",
     "weekly": "Viikko- ja parikisat (teksti, myös viikkareiden tulokset)",

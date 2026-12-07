@@ -41,7 +41,7 @@ GOOGLE_CALENDARS=koti=<tunnus>,pdga=<tunnus>,isot=<tunnus>,viikkarit=<tunnus>
 GOOGLE_SERVICE_ACCOUNT_FILE=data/google-palvelutili.json
 ```
 
-4. Aja `pip install -r requirements.txt` ja käynnistä botti uudelleen. Sitten aja Discordissa komento `/kalenteri paivita`. Vastaus kertoo, montako kisaa kuhunkin kalenteriin meni.
+4. Aja `pip install -r requirements.txt` ja käynnistä botti uudelleen. Sitten aja Discordissa komento `/paivita mita:Nettisivun kisakalenterit`. Vastaus kertoo, montako kisaa kuhunkin kalenteriin meni.
 
 ## 3. Nettisivulle: oma kalenterisivu hakutoiminnolla
 
@@ -70,7 +70,7 @@ Jos haluat mieluummin Googlen oman upotuksen (ei hakua), valitse kalenterin aset
 
 ## Tilaaminen omaan kalenteriin
 
-Discordin komento `/kalenteri linkki` näyttää kalenterien osoitteet. Avaa osoite ja valitse oikeasta alakulmasta **+ Google-kalenteri**. Toinen tapa on kopioida kalenterin asetuksista **julkinen iCal-osoite** ja lisätä se puhelimen kalenteriin.
+Discordin komento `/kalenteri` näyttää kalenterien osoitteet. Avaa osoite ja valitse oikeasta alakulmasta **+ Google-kalenteri**. Toinen tapa on kopioida kalenterin asetuksista **julkinen iCal-osoite** ja lisätä se puhelimen kalenteriin.
 
 ## Asetukset
 

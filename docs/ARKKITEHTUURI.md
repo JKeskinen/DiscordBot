@@ -36,13 +36,13 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/scoring.py` | Seuran pistekisan säännöt (`points_for`), pistetaulukko ja jaksot (viikko, kuukausi, kausi) |
 | `lakeusbot/weather_fx.py` | Haaleat sääefektit videoon: aurinko, pilviharso, sade, lumi, sumu |
 | `lakeusbot/stories.py` | Instagram-tarinat (1080×1920): tulevat kisat, tapahtumat ja animoitu kelitervehdys (MP4) |
-| `lakeusbot/cogs/competitions.py` | `/kisat`, `/tanaan`, `/viikkarit`, `/haku`, `/luokka`, `/ilmot`, `/paikat` |
+| `lakeusbot/cogs/competitions.py` | `/kisat` (aika, tyyppi, maakunta, luokka), `/haku`, `/ilmot` |
 | `lakeusbot/cogs/results.py` | `/tulokset`, `/seura` (myös pistekisa) |
-| `lakeusbot/cogs/social.py` | `/julkaisu tarina`, `/rata` ja aamun kelitervehdys |
+| `lakeusbot/cogs/social.py` | `/julkaisu`, `/rata` ja aamun kelitervehdys |
 | `lakeusbot/calendar_sync.py` · `services/gcal.py` · `cogs/calendar.py` | Nettisivun kisakalenterit Google-kalenteriin (docs/KALENTERI.md) |
 | `lakeusbot/visitors.py` | Kotiradan kävijälaskuri: Google-taulukon luku (gviz), tilastot ja raporttien tekstit |
-| `lakeusbot/cogs/visitors.py` | `/laskuri` sekä viikko- ja kuukausiraportin automaattinen julkaisu |
-| `lakeusbot/cogs/players.py` | `/pdga`, `/metrix` |
+| `lakeusbot/cogs/visitors.py` | Kävijälaskurin tila `/rata`-komentoon sekä viikko- ja kuukausiraportin automaattinen julkaisu |
+| `lakeusbot/cogs/players.py` | `/pelaaja profiili`, `/pelaaja linkita`, `/pelaaja poista` |
 | `lakeusbot/cogs/discs.py` | `/kiekko`, `/lentonumerot` |
 | `lakeusbot/cogs/admin.py` | `/ohje`, `/tila`, `/paivita`, `/asetukset` |
 | `lakeusbot/cogs/ui.py` | Sivutus (◀ ▶ -napit) ja yhteiset valintalistat |
@@ -95,7 +95,7 @@ klo 9–18: ylin lämpötila, suurin tuuli ja huonoin sääsymboli.
 
 **Radan tila ja lähiradat** (`fgr.py`): frisbeegolfradat.fi:n avoin rajapinta (api/v1).
 Rata on kiinni, jos sillä on voimassa oleva sulkutiedote, tai jos on talvi eikä rata ole
-talvella pelattavissa. Ylläpitäjän `/rata kiinni|auki` ohittaa tämän. Lähde mainitaan
+talvella pelattavissa. Ylläpitäjän `/rata aseta:Kiinni tai Auki` ohittaa tämän. Lähde mainitaan
 tarinoissa ("lähde: frisbeegolfradat.fi"), kuten käyttöehdot vaativat.
 
 **Kiekot** (`pdga_discs.py`): PDGA:n hyväksyttyjen kiekkojen lista CSV-tiedostona

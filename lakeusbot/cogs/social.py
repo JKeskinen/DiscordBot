@@ -1,6 +1,6 @@
 """Somejulkaisut: Instagram-tarinat ja kotiradan tila.
 
-    /julkaisu tarina formaatti:<…> [kohde]   kaikki tarinat yhdellä komennolla (ylläpitäjä):
+    /julkaisu formaatti:<…> [kohde]   kaikki tarinat yhdellä komennolla (ylläpitäjä):
         aktiivisuus   tulevat kisat (7 pv), joihin jäseniä on ilmoittautunut (video)
         tulokset      jäsenten tulokset viimeisen 7 päivän ajalta (video)
         viikko        tämän viikon tuloksia seuran jäseniltä (Metrixin seuran aktiivisuus)
@@ -11,11 +11,12 @@
         tapahtuma     seuran oma tapahtuma, esim. talkoot: otsikko, aika, [paikka], [kuvaus]
         kavijat_viikko / kavijat_kk / kavijat_kausi   kotiradan kävijäraportti (cogs/visitors.py):
                       edellinen viikko tai kuukausi (tai viimeisin, jolta on tietoja), tai koko kausi
+        testi         Instagram- ja Facebook-yhteyden tarkistus (ei julkaise mitään)
       kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat
-    /rata tila                     onko kotirata auki, ja mistä tieto tulee
-    /rata kiinni [syy]             ylläpitäjä merkitsee radan kiinni (ohittaa automaattisen tiedon)
-    /rata auki                     ylläpitäjä merkitsee radan auki
-    /rata automaattinen            palataan frisbeegolfradat.fi:n tietoon
+    /rata                          onko kotirata auki, mistä tieto tulee ja kävijälaskurin tilanne
+    /rata aseta:Kiinni [syy]       ylläpitäjä merkitsee radan kiinni (ohittaa automaattisen tiedon)
+    /rata aseta:Auki               ylläpitäjä merkitsee radan auki
+    /rata aseta:Automaattinen      palataan frisbeegolfradat.fi:n tietoon
 
 Seuran sisäistä pistekisaa ei näytetä tarinoissa (vain Discordissa: /seura pisteet).
 Oletuksena komento näyttää esikatselun vain komennon antajalle. Instagramiin
@@ -25,7 +26,7 @@ ohje docs/INSTAGRAM.md). Salasanaa ei käytetä.
 Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR (tai heti, jos botti käynnistyy
 kolmen tunnin sisällä siitä), ellei ole liian kylmä,
 ukkosta tai kova tuuli (WEATHER_*-rajat): se julkaistaan Instagramiin (INSTAGRAM_AUTO_PUBLISH)
-ja/tai Discordin kelikanavalle (`/asetukset kanava` → Keli ja rata), jos sellainen on asetettu.
+ja/tai Discordin kelikanavalle (`/asetukset` → Keli ja rata), jos sellainen on asetettu.
 Teksti valitaan kelin tason mukaan (stories.py: OPEN_TEXTS ja CLOSED_SUBS), ja mukana on
 auringonlasku ja viimeinen aloitusaika (services/sun.py).
 
@@ -149,6 +150,7 @@ FORMAT_CHOICES = [
     app_commands.Choice(name="Kävijät viikko: kotiradan kävijälaskurin viikkoraportti", value="kavijat_viikko"),
     app_commands.Choice(name="Kävijät kuukausi: kotiradan kävijälaskurin kuukausiraportti", value="kavijat_kk"),
     app_commands.Choice(name="Kävijät kausi: kotiradan kävijät koko kaudelta (yhteenveto)", value="kavijat_kausi"),
+    app_commands.Choice(name="Yhteystesti: tarkista Instagram- ja Facebook-yhteys (ei julkaise mitään)", value="testi"),
 ]
 TARGET_CHOICES = [
     app_commands.Choice(name="Esikatselu vain minulle", value="esikatselu"),
@@ -156,6 +158,12 @@ TARGET_CHOICES = [
     app_commands.Choice(name="Instagram ja Facebook-sivu", value="instagram"),
     app_commands.Choice(name="Vain Facebook-sivu (ei Instagramiin)", value="facebook"),
     app_commands.Choice(name="Discord, Instagram ja Facebook-sivu", value="molemmat"),
+]
+# /rata aseta:<…> (ylläpitäjä)
+COURSE_SET_CHOICES = [
+    app_commands.Choice(name="Auki", value="auki"),
+    app_commands.Choice(name="Kiinni", value="kiinni"),
+    app_commands.Choice(name="Automaattinen (frisbeegolfradat.fi)", value="automaattinen"),
 ]
 
 
@@ -322,7 +330,7 @@ class Social(commands.Cog):
     async def club_week(self, now: datetime | None = None, since: datetime | None = None) -> tuple[Story | None, str]:
         """Kuten build_club_week, mutta palauttaa myös syyn, jos tarinaa ei tullut.
 
-        `since` korvaa viikon alun (/julkaisu tarina formaatti:tulokset: viimeiset 7 päivää).
+        `since` korvaa viikon alun (/julkaisu formaatti:tulokset: viimeiset 7 päivää).
         """
         cfg = self.bot.config
         if not cfg.metrix_club_id or not self.bot.metrix:
@@ -550,15 +558,10 @@ class Social(commands.Cog):
         return await self.instagram.publish_feed_video(video, story.caption)
 
     # -------------------------------------------------------------- #
-    # /julkaisu tarina <formaatti> [kohde]
+    # /julkaisu formaatti:<…> [kohde]
     # -------------------------------------------------------------- #
-    julkaisu = app_commands.Group(
-        name="julkaisu",
-        description="Somejulkaisut: tarinat Instagramiin ja Discordin tuloskanavalle",
-        default_permissions=discord.Permissions(manage_guild=True),
-    )
-
-    @julkaisu.command(name="tarina", description="Tee tarina (kuva tai video): esikatselu, Discord ja/tai Instagram")
+    @app_commands.command(name="julkaisu", description="Tee tarina (kuva tai video): esikatselu, Discord ja/tai Instagram (ylläpitäjä)")
+    @app_commands.default_permissions(manage_guild=True)
     @app_commands.describe(
         formaatti="Mikä tarina tehdään",
         kohde="Minne: esikatselu vain sinulle (oletus), Discord, Instagram ja Facebook, vain Facebook tai kaikki",
@@ -570,7 +573,7 @@ class Social(commands.Cog):
         kuvaus="tapahtuma: lyhyt kuvaus, esim. Tervetuloa raivaamaan väylää 7! Kahvia tarjolla.",
     )
     @app_commands.choices(formaatti=FORMAT_CHOICES, kohde=TARGET_CHOICES)
-    async def julkaisu_tarina(
+    async def julkaisu(
         self, interaction: discord.Interaction, formaatti: app_commands.Choice[str],
         kohde: app_commands.Choice[str] | None = None, paivia: app_commands.Range[int, 1, 60] = 14,
         kisa: str | None = None, otsikko: str | None = None, aika: str | None = None, paikka: str | None = None,
@@ -579,6 +582,9 @@ class Social(commands.Cog):
         await interaction.response.defer(ephemeral=True, thinking=True)
         target = kohde.value if kohde else "esikatselu"
         fmt_ = formaatti.value
+        if fmt_ == "testi":
+            await self._connection_test(interaction)
+            return
         if fmt_ == "tapahtuma" and not (otsikko and aika):
             await interaction.followup.send("Tapahtumaan tarvitaan otsikko ja aika.", ephemeral=True)
             return
@@ -595,9 +601,8 @@ class Social(commands.Cog):
                 f"Huom: sääennustetta ei saatu, joten videossa ei ole säätä eikä sääefektejä. Syy: {self.forecast_error}",
                 ephemeral=True)
 
-    @julkaisu.command(name="instagramtesti", description="Tarkista Instagram- ja Facebook-yhteys (ei julkaise mitään)")
-    async def julkaisu_instagramtesti(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
+    async def _connection_test(self, interaction: discord.Interaction) -> None:
+        """Tarkistaa Instagram- ja Facebook-yhteyden (/julkaisu formaatti:Yhteystesti). Ei julkaise mitään."""
         steps = await self.instagram.check() + await self.facebook.check()
         lines = [("✅ " if ok else "❌ ") + text for ok, text in steps]
         lines.append("Kaikki kunnossa." if all(ok for ok, _ in steps) else "Ohje: docs/INSTAGRAM.md")
@@ -667,7 +672,7 @@ class Social(commands.Cog):
                                            files=[discord.File(io.BytesIO(s.data), filename=s.filename)]) for s in stories]
             label = CHANNEL_KEYS[channel].split(" (")[0]
             notes.append(f"✅ Julkaistu Discordiin ({label})." if all(sent) else
-                         f"⚠️ Discord-julkaisu ei onnistunut: aseta kanava (/asetukset kanava → {label}).")
+                         f"⚠️ Discord-julkaisu ei onnistunut: aseta kanava (/asetukset → {label}).")
         if target == "facebook":
             if not self.facebook.configured:
                 notes.append("Facebook-sivua ei ole asetettu (FACEBOOK_PAGE_ID), joten mitään ei julkaistu.")
@@ -685,40 +690,38 @@ class Social(commands.Cog):
         await interaction.followup.send("\n".join(notes), ephemeral=True)
 
     # -------------------------------------------------------------- #
-    # /rata
+    # /rata [aseta] [syy]
     # -------------------------------------------------------------- #
-    rata = app_commands.Group(name="rata", description="Kotiradan tila")
-
-    @rata.command(name="tila", description="Onko kotirata auki")
-    async def rata_tila(self, interaction: discord.Interaction) -> None:
+    @app_commands.command(name="rata", description="Onko kotirata auki ja montako kävijää laskuri on laskenut")
+    @app_commands.describe(
+        aseta="Ylläpitäjä: merkitse rata auki tai kiinni, tai palauta tieto frisbeegolfradat.fi:stä",
+        syy="Kiinni-merkinnän syy, esim. talvikausi tai metsätyöt",
+    )
+    @app_commands.choices(aseta=COURSE_SET_CHOICES)
+    async def rata(
+        self, interaction: discord.Interaction, aseta: app_commands.Choice[str] | None = None, syy: str | None = None
+    ) -> None:
+        name = self.bot.config.home_course
+        if aseta is not None:
+            if not interaction.permissions.manage_guild:
+                await interaction.response.send_message("Radan tilan voi asettaa vain ylläpitäjä.", ephemeral=True)
+                return
+            value = {"auki": "open", "kiinni": f"closed:{(syy or '').strip()[:80]}", "automaattinen": ""}[aseta.value]
+            await self.db.set_setting(OVERRIDE_KEY, value)
+            text = ("Radan tila luetaan taas frisbeegolfradat.fi:stä." if aseta.value == "automaattinen" else
+                    f"{name} merkitty {aseta.value}. Palauta automaattinen tieto: /rata aseta:Automaattinen.")
+            await interaction.response.send_message(text, ephemeral=True)
+            return
         await interaction.response.defer(ephemeral=True, thinking=True)
         status, _ = await self.course_status()
-        name = self.bot.config.home_course
         text = f"{name} on auki." if status.is_open else f"{name} on kiinni" + (f" ({status.reason})." if status.reason else ".")
         source = {"ylläpitäjä": "ylläpitäjän asetus", "tiedote": "frisbeegolfradat.fi:n tiedote",
                   "talvi": "frisbeegolfradat.fi (ei pelattavissa talvella)"}.get(status.source, "frisbeegolfradat.fi")
-        await interaction.followup.send(f"{text}\nTieto: {source}.", ephemeral=True)
-
-    @rata.command(name="kiinni", description="Merkitse kotirata kiinni (ylläpitäjä)")
-    @app_commands.describe(syy="Syy, esim. talvikausi tai metsätyöt")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def rata_kiinni(self, interaction: discord.Interaction, syy: str | None = None) -> None:
-        await self.db.set_setting(OVERRIDE_KEY, f"closed:{(syy or '').strip()[:80]}")
-        await interaction.response.send_message(
-            f"{self.bot.config.home_course} merkitty kiinni. Palauta automaattinen tieto komennolla /rata automaattinen.", ephemeral=True)
-
-    @rata.command(name="auki", description="Merkitse kotirata auki (ylläpitäjä)")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def rata_auki(self, interaction: discord.Interaction) -> None:
-        await self.db.set_setting(OVERRIDE_KEY, "open")
-        await interaction.response.send_message(
-            f"{self.bot.config.home_course} merkitty auki. Palauta automaattinen tieto komennolla /rata automaattinen.", ephemeral=True)
-
-    @rata.command(name="automaattinen", description="Radan tila frisbeegolfradat.fi:stä (ylläpitäjä)")
-    @app_commands.checks.has_permissions(manage_guild=True)
-    async def rata_automaattinen(self, interaction: discord.Interaction) -> None:
-        await self.db.set_setting(OVERRIDE_KEY, "")
-        await interaction.response.send_message("Radan tila luetaan taas frisbeegolfradat.fi:stä.", ephemeral=True)
+        lines = [text, f"Tieto: {source}."]
+        visitors = self.bot.get_cog("Visitors")
+        if visitors is not None and visitors.configured:
+            lines += ["", await visitors.counter_text()]
+        await interaction.followup.send("\n".join(lines), ephemeral=True)
 
     # -------------------------------------------------------------- #
     # Aamun kelitervehdys
@@ -745,7 +748,7 @@ class Social(commands.Cog):
 
         Instagram-tunnusten kanssa (ja INSTAGRAM_AUTO_PUBLISH=true) video julkaistaan
         suoraan Instagramiin tarinana. Lisäksi se lähetetään Discordin somekanavalle,
-        jos sellainen on asetettu (/asetukset kanava social).
+        jos sellainen on asetettu (/asetukset social).
         """
         day = (now or self.bot.now()).date()
         today = day.isoformat()

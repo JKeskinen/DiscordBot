@@ -27,40 +27,52 @@ komennot ja niiden valinnat.
 
 | Komento | Mitä tekee |
 |---|---|
-| `/kisat` | Tulevat kisat. Valinnat: tyyppi, päivien määrä, maakunta, näytä vain itselle |
-| `/tanaan` | Tämän päivän kisat |
-| `/viikkarit` | Tämän viikon viikko- ja parikisat (oletus oma maakunta) |
+| `/kisat` | Tulevat kisat. Valinnat: aika (tänään, tämä viikko, 2 viikkoa, kuukausi, 3 kk), tyyppi (PDGA, viikkokisat, parikisat), maakunta, luokka (`MA3` tai ratingisi, esim. `896`), näytä vain itselle |
 | `/haku` | Hae kisaa nimellä, radalla tai paikkakunnalla (ehdottaa kirjoittaessa) |
-| `/luokka` | Kisat, joissa on tietty luokka (`MA3`) tai luokka ratingillesi (`896`) |
-| `/ilmot` | Auki olevat ja seuraavan viikon aikana avautuvat ilmoittautumiset |
-| `/paikat` | Kisat, joissa paikkoja on vähän jäljellä |
+| `/ilmot` | Auki olevat ja seuraavan viikon aikana avautuvat ilmoittautumiset sekä kisat, joissa paikkoja on vähän jäljellä |
 | `/tulokset` | Viikkareiden palkintosijat tältä viikolta tai yhden kisan tulokset |
+| `/kalenteri` | Seuran kisakalenterit (kotirata, lähialueen PDGA-kisat, isot kisat): katso tai tilaa |
+| `/seura pisteet` | Seuran pistekisa: viikko, kuukausi tai kausi |
 | `/seura tilasto` · `/seura jasenet` | Seuran pelaajien palkintosijat ja seuratut pelaajat |
-| `/seura pisteet` · `/pistetilanne` | Seuran pistekisa: viikko, kuukausi tai kausi |
-| `/rata tila` | Onko kotirata auki |
-| `/kalenteri linkki` | Seuran kisakalenterit (kotirata, lähialueen PDGA-kisat, isot kisat): katso tai tilaa |
-| `/löytökiekot [haku]` | Löydetyt kiekot, joita ei ole vielä palautettu |
-| `/löysin kuva kuvaus` | Ilmoita löytämäsi kiekko. Ylläpito voi ilmoittaa nopeammin myös kuvana ja sanelulla ilmoituskanavalle (`FOUND_DISCS_INBOX`, ks. lakeusbot/cogs/found_discs.py) |
-| `/kadonnut ilmoita / omat / löytyi` | Oma kadonnut kiekko talteen ja Kadonneet kiekot -ketjuun; botti lähettää yksityisviestin, kun vastaava kiekko ilmoitetaan löydetyksi |
-| `/laskuri` | Kotiradan kävijälaskurin tilanne: viimeisin päivä, viikko, kuukausi, kausi ja ennätyspäivä |
-| `/pdga profiili` · `/pdga linkita` · `/pdga poista` | PDGA-profiili ja oman numeron tallennus |
-| `/metrix profiili` · `/metrix linkita` · `/metrix poista` | Metrix-rating ja oman numeron tallennus |
 | `/edut` | Seuran jäsenedut ja alennuskoodit (vain CLUB-roolilla; rooli tulee automaattisesti seuran Metrix-jäsenille, jotka ovat linkittäneet numeronsa) |
+| `/rata` | Onko kotirata auki, ja kävijälaskurin tilanne: viimeisin päivä, viikko, kuukausi, kausi ja ennätyspäivä |
+| `/pelaaja profiili` | PDGA-profiili ja Metrix-rating: oma, toisen käyttäjän tai numerolla |
+| `/pelaaja linkita` · `/pelaaja poista` | Tallenna tai poista oma PDGA- ja/tai Metrix-numero |
 | `/kiekko` | PDGA-hyväksytyn kiekon tiedot, kuva ja lentonumerot |
+| `/löysin kuva kuvaus` | Ilmoita löytämäsi kiekko. Ylläpito voi ilmoittaa nopeammin myös kuvana ja sanelulla ilmoituskanavalle (`FOUND_DISCS_INBOX`, ks. lakeusbot/cogs/found_discs.py) |
+| `/löytökiekot [haku]` | Löydetyt kiekot, joita ei ole vielä palautettu |
+| `/kadonnut ilmoita` · `/kadonnut löytyi` | Oma kadonnut kiekko talteen ja Kadonneet kiekot -ketjuun; botti lähettää yksityisviestin, kun vastaava kiekko ilmoitetaan löydetyksi. `/kadonnut löytyi` ilman numeroa näyttää omat ilmoitukset |
 | `/ohje` · `/tila` | Komentolista ja botin tila |
 
 Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta* -oikeus):
 
 | Komento | Mitä tekee |
 |---|---|
-| `/asetukset kanava` | Valitse kanava kullekin ilmoitustyypille |
-| `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti |
+| `/asetukset` | Valitse kanava kullekin ilmoitustyypille |
+| `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti, päivitä nettisivun kalenterit tai lähetä aamukooste |
+| `/julkaisu formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, kisat, keli, juhla, tapahtuma, kävijät. Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat. Formaatti *Yhteystesti* tarkistaa Instagram- ja Facebook-yhteyden julkaisematta mitään |
+| `/rata aseta:<Auki/Kiinni/Automaattinen> [syy]` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon); Automaattinen palauttaa sen |
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
-| `/julkaisu tarina formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, kisat, keli, tapahtuma. Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat |
-| `/julkaisu instagramtesti` | Tarkistaa Instagram- ja Facebook-yhteyden, tilin ja julkaisuoikeuden (päivän kiintiö). Ei julkaise mitään |
 | `/infopaketti` | Lähettää kanavalle infopaketin botin toiminnoista ja säännöistä (säännöt tiedostosta `data/saannot.md`) |
-| `/rata kiinni` · `/rata auki` · `/rata automaattinen` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon) |
+
+### Komentojen yhdistäminen (joulukuu 2026)
+
+Komentoja karsittiin, jotta niitä on helpompi muistaa. Vanhat komennot ja niiden korvaajat:
+
+| Vanha | Uusi |
+|---|---|
+| `/tanaan` · `/viikkarit` | `/kisat aika:Tänään` · `/kisat aika:Tämä viikko tyyppi:Viikkokisat` |
+| `/luokka` | `/kisat luokka:MA3` |
+| `/paikat` | `/ilmot` (osio *Paikat vähissä*) |
+| `/pdga …` · `/metrix …` | `/pelaaja profiili` · `/pelaaja linkita` · `/pelaaja poista` |
+| `/pistetilanne` | `/seura pisteet` |
+| `/laskuri` · `/rata tila` | `/rata` |
+| `/rata kiinni` · `auki` · `automaattinen` | `/rata aseta:…` |
+| `/kalenteri linkki` · `/kalenteri paivita` | `/kalenteri` · `/paivita mita:Nettisivun kisakalenterit` |
+| `/kadonnut omat` | `/kadonnut löytyi` (ilman numeroa) |
+| `/julkaisu tarina` · `/julkaisu instagramtesti` | `/julkaisu` · `/julkaisu formaatti:Yhteystesti` |
+| `/asetukset kanava` | `/asetukset` |
 
 ### Pistekisa
 
@@ -69,7 +81,7 @@ ja kolmas sija +2. PDGA-kisoissa pisteet tuplataan. Säännöt ovat tiedostossa 
 
 ### Instagram-tarinat
 
-`/julkaisu tarina` tekee 1080×1920-kokoisen tarinan seuran logolla ja väreillä, ja lähettää sen Discordiin
+`/julkaisu` tekee 1080×1920-kokoisen tarinan seuran logolla ja väreillä, ja lähettää sen Discordiin
 saatetekstin kanssa. Botti voi julkaista tarinat suoraan seuran Instagramiin Metan virallisella rajapinnalla: ohje [docs/INSTAGRAM.md](docs/INSTAGRAM.md).
 
 - **kisat** – tulevat kisat kotiradalla (`HOME_COURSE`)
@@ -94,11 +106,11 @@ tausta, logo ja koristeet, ja jätä tekstille tilaa 520 px kohdalta alaspäin. 
 Kelivideossa taustakuva (tai `CLUB_VIDEO`-videopätkä radalta) näkyy ensin kirkkaana, sitten se
 tummuu, logo ja tekstit tulevat esiin, ja päällä on päivän ennusteen mukainen haalea sääefekti
 (aurinko, pilviharso, sade, lumi tai sumu). Ennuste haetaan kotiradan koordinaateille. Aseta myös somekanava
-komennolla `/asetukset kanava` → *Keli ja rata*.
+komennolla `/asetukset` → *Keli ja rata*.
 
 ## Automaattiset ilmoitukset
 
-| Ilmoitus | Kanava (`/asetukset kanava`) | Milloin |
+| Ilmoitus | Kanava (`/asetukset`) | Milloin |
 |---|---|---|
 | "Uudet kilpailut:" PDGA-kisat koko Suomesta (teksti) | PDGA-kisat | hakupäivinä klo 10 (oletus ti ja pe, `FETCH_DAYS`, `ANNOUNCE_HOUR`) |
 | "Uudet kilpailut:" viikko- ja parikisat omasta maakunnasta (teksti) | Viikko- ja parikisat | samoin |
@@ -153,7 +165,7 @@ python -m lakeusbot                    # käynnistää botin
 3. Välilehti **OAuth2 → URL Generator**: valitse scopet `bot` ja `applications.commands`
    ja oikeudet *Send Messages*, *Embed Links* ja *View Channels*. Avaa saatu linkki ja
    lisää botti palvelimelle.
-4. Aja botti ja aseta ilmoituskanavat Discordissa komennolla `/asetukset kanava`.
+4. Aja botti ja aseta ilmoituskanavat Discordissa komennolla `/asetukset`.
 
 ### Vanhan botin tietojen siirto
 
@@ -202,17 +214,17 @@ Lokit ovat kansiossa `data/logs/`.
 - **PDGA:n pelaajasivut** ovat Cloudflare-suojauksen takana, joten rating haetaan PDGA:n
   virallisesta API:sta. Tunnukset haetaan PDGA:lta (https://www.pdga.com/dev/api) ja
   kirjoitetaan `.env`-tiedostoon (`PDGA_API_USER`, `PDGA_API_PASSWORD`). Ilman niitä
-  `/pdga profiili` näyttää vain linkin profiiliin. Rating näkyy vain jäsenille, joiden
+  `/pelaaja profiili` näyttää vain linkin profiiliin. Rating näkyy vain jäsenille, joiden
   jäsenyys on voimassa.
 - **Metrixin pelaajasivut** vaativat kirjautumisen. Ilman `METRIX_EMAIL`- ja
-  `METRIX_PASSWORD`-asetuksia (tai `METRIX_COOKIE`) `/metrix profiili` näyttää vain linkin,
+  `METRIX_PASSWORD`-asetuksia (tai `METRIX_COOKIE`) `/pelaaja profiili` näyttää vain linkin,
   eikä seuran pelaajia tunnisteta automaattisesti (jäsenet voi lisätä käsin komennolla `/seura lisaa`).
 - **Tjing-kisojen** paikkatilannetta ei haeta. Kisan tiedoissa näytetään linkki Tjingiin.
 - **Tasoitustulokset (HC)** näytetään, kun Metrix julkaisee ne tulosrajapinnassa.
 - **Videot** tehdään ffmpegillä, joka asentuu Python-paketin `imageio-ffmpeg` mukana.
   Jos se puuttuu, tervehdys tehdään GIF-animaationa.
 - **UDisc** ei salli sivujensa automaattista lukemista, joten radan tila tulee frisbeegolfradat.fi:stä
-  tai ylläpitäjän komennosta `/rata kiinni`.
+  tai ylläpitäjän komennosta `/rata aseta:Kiinni`.
 - **Lentonumerot** eivät tule PDGA:lta, vaan ne tallennetaan itse (`/lentonumerot`).
 
 ## Lisää tietoa

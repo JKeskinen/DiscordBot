@@ -15,7 +15,7 @@ Kulku (esim. perjantaina alkava kaksipäiväinen PDGA-kisa):
                "Hienoa tekemistä kaikilta!" ja palkintosijoille onnittelut ("Onnittelut 2. sijasta
                <nimi>!"). Jos jäseniä oli yksi, nimeä, sijaa ja luokkaa ei toisteta, koska ne näkyvät
                jo tulosrivillä: pelkkä "Onnittelut 2. sijasta!" tai "Hienoa tekemistä!". Seurapisteet kirjataan (jobs.py), mutta niitä
-               ei näytetä tarinassa (vain Discordissa: /pistetilanne).
+               ei näytetä tarinassa (vain Discordissa: /seura pisteet).
 
 Kisa jatkuu huomenna, jos syötteessä on saman kisan kierros myöhempänä päivänä tai kisan
 tietokantarivin päättymispäivä on myöhemmin. Aamun tsemppi tehdään vain kisan ensimmäisenä

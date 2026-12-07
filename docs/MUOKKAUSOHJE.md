@@ -62,7 +62,7 @@ tai lisää sarake käsin: `ALTER TABLE competitions ADD COLUMN uusi TEXT;`.
 
 1. Lisää kanava `Channels`-luokkaan (`config.py`) ja lue se `Config.load()`-metodissa.
 2. Lisää avain ja nimi `bot.py`:n `CHANNEL_KEYS`-sanakirjaan. Silloin se näkyy myös
-   `/asetukset kanava` -valinnoissa ja `/tila`-komennossa.
+   `/asetukset` -valinnoissa ja `/tila`-komennossa.
 3. Lähetä viesti: `await self.bot.send_to("avain", embeds=[...])`.
 
 ## Ilmoitusten muuttaminen
@@ -116,7 +116,7 @@ Juhlapäivän aamuna botti julkaisee kelitervehdyksen sijaan juhlatervehdyksen
   `docs/juhlat-kuvaajat.txt`, ja sen voi kopioida sellaisenaan kansioon `data/juhlat/kuvaajat.txt`.
   Kun lisäät uuden kuvan netistä, lisää aina myös sen kuvaaja tähän tiedostoon.
 
-Esikatselu: `/julkaisu tarina formaatti:juhla` näyttää tämän päivän tai seuraavan juhlan tervehdyksen.
+Esikatselu: `/julkaisu formaatti:juhla` näyttää tämän päivän tai seuraavan juhlan tervehdyksen.
 
 ## Kun Metrix muuttaa sivujaan
 

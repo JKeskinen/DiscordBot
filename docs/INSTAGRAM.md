@@ -103,13 +103,13 @@ Käynnistä botti uudelleen.
 Tarkista ensin yhteys (ei julkaise mitään):
 
 ```
-/julkaisu instagramtesti
+/julkaisu formaatti:Yhteystesti
 ```
 
 Komento kertoo, vastaako tili ja onko tunnuksella julkaisuoikeus. Sen jälkeen ylläpitäjänä:
 
 ```
-/julkaisu tarina formaatti:Kisat kohde:Instagram
+/julkaisu formaatti:Kisat kohde:Instagram
 ```
 
 Botti näyttää tarinan esikatselun vain sinulle ja julkaisee sen Instagramiin. Kuvatarinat
@@ -138,7 +138,7 @@ lisäksi oikeus **`pages_manage_posts`**.
 
    Jos haluat Facebookille oman tunnuksen, laita se kohtaan `FACEBOOK_ACCESS_TOKEN`. Tyhjänä
    käytetään `INSTAGRAM_ACCESS_TOKEN`ia.
-4. Käynnistä botti uudelleen ja aja `/julkaisu instagramtesti`. Se näyttää nyt myös sivun nimen.
+4. Käynnistä botti uudelleen ja aja `/julkaisu formaatti:Yhteystesti`. Se näyttää nyt myös sivun nimen.
 
 Sovellus voi pysyä kehitystilassa: kun julkaiset vain omalle sivullesi ja olet sovelluksen
 ylläpitäjä, Metan tarkastusta ei tarvita.
@@ -154,25 +154,25 @@ julkaistaan seuran sivulle, ja sieltä sen jakaa ryhmään käsin: avaa julkaisu
 
 - **Aamun kelitervehdys** (klo 8 hyvän kelin päivinä) julkaistaan automaattisesti, kun
   `INSTAGRAM_AUTO_PUBLISH=true`. Arvolla `false` tervehdys tehdään vain käsin:
-  `/julkaisu tarina formaatti:Keli kohde:Instagram`.
+  `/julkaisu formaatti:Keli kohde:Instagram`.
 - **Viikon tulokset seuran jäseniltä** (sunnuntaisin klo 20, `CLUB_WEEK_HOUR`) julkaistaan samoin
   automaattisesti, jos viikolla on tuloksia. Tiedot tulevat Metrixin seuran aktiivisuussyötteestä
-  (`METRIX_CLUB_ID`, botin Metrix-tili). Käsin: `/julkaisu tarina formaatti:Viikko kohde:Instagram`.
+  (`METRIX_CLUB_ID`, botin Metrix-tili). Käsin: `/julkaisu formaatti:Viikko kohde:Instagram`.
 - **Kotiradan viikkarin raportti** julkaistaan automaattisesti heti, kun tulokset löytyvät:
   Instagramiin tarinana ja tavallisena julkaisuna (lyhyt Reel-video, koska kuvan julkaisu syötteeseen
   vaatisi julkisen verkko-osoitteen), Facebook-sivulle tarinana ja kuvajulkaisuna, ja Discordiin.
   Kaikissa on sama teksti: luokittain top 3 (jaetut sijat T1, T2, T3), osallistujamäärät, sää
   kisan ajalta (Ilmatieteen laitoksen havainnot), tiukat kamppailut, kiitos väyläisännälle
   (kisan kuvauksen rivi `ISÄNTÄ: VÄYLÄ 3 - …`, ilman isäntää ei kiitosriviä) ja seuraava viikkari.
-  Käsin: `/julkaisu tarina formaatti:Viikkari kohde:Instagram ja Facebook-sivu`.
+  Käsin: `/julkaisu formaatti:Viikkari kohde:Instagram ja Facebook-sivu`.
   Tietyn viikkarin saa valinnalla `kisa:`: Metrixin kisan numero tai linkki (esim.
   `kisa:https://discgolfmetrix.com/3796390`) tai pelipäivä (esim. `kisa:20.9.2026`). `kohde:Vain Facebook-sivu` julkaisee vain sivulle (tarina ja julkaisu), ei Instagramiin. Ilman `kohde`-valintaa
   tulee esikatselu vain sinulle.
 - **Kaikki tarinat** menevät Instagramin lisäksi Facebook-sivun tarinoiksi, kun `FACEBOOK_PAGE_ID`
   on asetettu ja `FACEBOOK_AUTO_PUBLISH=true` (käsin julkaistut aina, kun sivu on asetettu).
   Jos toinen palvelu ei vastaa, toiseen julkaistaan silti.
-- **Muut tarinat** julkaistaan käsin `/julkaisu tarina` -komennolla.
-- Jos Discordiin on asetettu kelikanava (`/asetukset kanava` → Keli ja rata), sinne lähetetään
+- **Muut tarinat** julkaistaan käsin `/julkaisu` -komennolla.
+- Jos Discordiin on asetettu kelikanava (`/asetukset` → Keli ja rata), sinne lähetetään
   lisäksi kopio. Ilman kanavaa Discordiin ei lähetetä mitään.
 - Instagram sallii 100 rajapinnalla julkaistua julkaisua vuorokaudessa. Botti tekee
   muutaman.

@@ -26,43 +26,38 @@ log = logging.getLogger(__name__)
 # /ohje-komennon sisältö: (otsikko, [(komento, selitys), ...])
 HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ("🏆 Kisat", [
-        ("/kisat", "tulevat kisat; valitse tyyppi, päivien määrä ja maakunta"),
-        ("/tanaan", "tämän päivän kisat"),
-        ("/viikkarit", "tämän viikon viikko- ja parikisat"),
+        ("/kisat", "tulevat kisat; valitse aika (tänään, tämä viikko…), tyyppi (PDGA, viikkarit), maakunta tai luokka (MA3 / rating 896)"),
         ("/haku", "hae kisaa nimellä, radalla tai paikkakunnalla"),
-        ("/luokka", "kisat, joissa on tietty luokka (MA3) tai luokka ratingillesi (896)"),
-        ("/ilmot", "auki olevat ja pian avautuvat ilmoittautumiset"),
-        ("/paikat", "kisat, joissa paikkoja on vähän jäljellä"),
-    ]),
-    ("📊 Tulokset ja seura", [
+        ("/ilmot", "auki olevat ja pian avautuvat ilmoittautumiset sekä kisat, joissa paikat vähissä"),
         ("/tulokset", "viikkareiden palkintosijat tai yhden kisan tulokset"),
+        ("/kalenteri", "seuran kisakalenteri (tilaa omaan kalenteriin)"),
+    ]),
+    ("🏠 Seura ja kotirata", [
+        ("/seura pisteet", "seuran sisäinen pistekisa (viikko, kuukausi tai kausi)"),
         ("/seura tilasto", "seuran pelaajien palkintosijat"),
         ("/seura jasenet", "seuratut seuran pelaajat"),
-        ("/seura pisteet", "seuran sisäinen pistekisa (viikko, kuukausi tai kausi)"),
-        ("/rata tila", "onko kotirata auki"),
-        ("/laskuri", "kotiradan kävijälaskurin tilanne"),
-        ("/kalenteri linkki", "seuran kisakalenteri (tilaa omaan kalenteriin)"),
-        ("/löytökiekot", "löydetyt kiekot, joita ei ole vielä palautettu"),
-        ("/löysin", "ilmoita löytämäsi kiekko (kuva ja kuvaus)"),
-        ("/kadonnut ilmoita", "oma kadonnut kiekko talteen, saat viestin jos se löytyy"),
+        ("/edut", "seuran jäsenedut (seuran jäsenille)"),
+        ("/rata", "onko kotirata auki ja kävijälaskurin tilanne"),
     ]),
     ("👤 Pelaajat", [
-        ("/pdga profiili", "PDGA-profiili; /pdga linkita tallentaa oman numerosi"),
-        ("/metrix profiili", "Metrix-rating ja kierrokset; /metrix linkita tallentaa oman numerosi"),
+        ("/pelaaja profiili", "PDGA- ja Metrix-profiili (oma, toisen tai numerolla)"),
+        ("/pelaaja linkita", "tallenna oma PDGA- ja/tai Metrix-numerosi; /pelaaja poista poistaa"),
     ]),
     ("🥏 Kiekot", [
         ("/kiekko", "PDGA-hyväksytyn kiekon tiedot ja kuva"),
+        ("/löysin", "ilmoita löytämäsi kiekko (kuva ja kuvaus)"),
+        ("/löytökiekot", "löydetyt kiekot, joita ei ole vielä palautettu"),
+        ("/kadonnut ilmoita", "oma kadonnut kiekko talteen, saat viestin jos se löytyy; /kadonnut löytyi poistaa"),
     ]),
     ("🔧 Ylläpito", [
-        ("/tila", "botin ja tietokannan tila"),
-        ("/paivita", "hae tiedot tai lähetä aamukooste heti (ylläpitäjä)"),
-        ("/asetukset kanava", "valitse ilmoituskanavat (ylläpitäjä)"),
-        ("/infopaketti", "lähetä kanavalle infopaketti toiminnoista ja säännöistä (ylläpitäjä)"),
+        ("/ohje · /tila", "tämä komentolista ja botin tila"),
+        ("/paivita", "hae tiedot, päivitä kalenterit tai lähetä aamukooste heti (ylläpitäjä)"),
+        ("/asetukset", "valitse ilmoituskanavat (ylläpitäjä)"),
+        ("/julkaisu", "tarinat ja yhteystesti: esikatselu, Discord ja/tai Instagram (ylläpitäjä)"),
+        ("/rata aseta", "merkitse kotirata auki tai kiinni (ylläpitäjä)"),
         ("/seura lisaa · /seura poista", "hallitse seuran pelaajia (ylläpitäjä)"),
         ("/lentonumerot", "tallenna kiekon lentonumerot (ylläpitäjä)"),
-        ("/julkaisu tarina", "tarinat (aktiivisuus, tulokset, viikko, viikkari, kisat, keli, tapahtuma): esikatselu, Discord ja/tai Instagram (ylläpitäjä)"),
-        ("/julkaisu instagramtesti", "tarkista Instagram-yhteys ja julkaisuoikeus, ei julkaise mitään (ylläpitäjä)"),
-        ("/rata kiinni · auki · automaattinen", "kotiradan tila tervehdyksiin (ylläpitäjä)"),
+        ("/infopaketti", "lähetä kanavalle infopaketti toiminnoista ja säännöistä (ylläpitäjä)"),
     ]),
 ]
 
@@ -74,6 +69,7 @@ REFRESH_CHOICES = [
     app_commands.Choice(name="Tulokset", value="results"),
     app_commands.Choice(name="Kiekot", value="discs"),
     app_commands.Choice(name="Päivittäinen kooste (lähetä nyt)", value="digest"),
+    app_commands.Choice(name="Nettisivun kisakalenterit", value="calendar"),
 ]
 
 
@@ -152,6 +148,9 @@ class Admin(commands.Cog):
                 text = f"Uusia tuloksia: {await jobs.update_results()}."
             elif mita.value == "digest":
                 text = f"Kooste lähetetty {await jobs.post_digest()} kanavalle (vain asetetuille kanaville)."
+            elif mita.value == "calendar":
+                calendar = self.bot.get_cog("Calendar")
+                text = await calendar.refresh_text() if calendar else "Kalenteriosa ei ole käytössä."
             else:
                 done = await jobs.update_discs()
                 text = ("PDGA-haku on jo tehty tänään. PDGA sallii haut vain kerran päivässä." if done is None
@@ -161,16 +160,11 @@ class Admin(commands.Cog):
             text = f"Päivitys epäonnistui: {exc}"
         await interaction.followup.send(text, ephemeral=True)
 
-    asetukset = app_commands.Group(
-        name="asetukset",
-        description="Botin asetukset (ylläpitäjä)",
-        default_permissions=discord.Permissions(manage_guild=True),
-    )
-
-    @asetukset.command(name="kanava", description="Valitse kanava, jolle tietyt ilmoitukset postataan")
+    @app_commands.command(name="asetukset", description="Valitse kanava, jolle tietyt ilmoitukset postataan (ylläpitäjä)")
     @app_commands.describe(tyyppi="Ilmoitusten tyyppi", kanava="Kanava tai ketju (jätä tyhjäksi poistaaksesi)")
     @app_commands.choices(tyyppi=CHANNEL_CHOICES)
-    async def asetukset_kanava(
+    @app_commands.default_permissions(manage_guild=True)
+    async def asetukset(
         self, interaction: discord.Interaction, tyyppi: app_commands.Choice[str], kanava: discord.TextChannel | discord.Thread | None = None
     ) -> None:
         await self.db.set_setting(f"channel.{tyyppi.value}", str(kanava.id) if kanava else "")

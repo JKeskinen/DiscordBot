@@ -15,7 +15,7 @@ olla jaettu "kaikki, joilla on linkki: katselija". Asetukset .env-tiedostossa:
 Raportit (cogs/visitors.py):
 - viikkoraportti maanantaisin edelliseltä viikolta (ma–su)
 - kuukausiraportti kuun 1. päivänä edelliseltä kuukaudelta (laajempi)
-- /laskuri näyttää viimeisimmän tiedon
+- /rata näyttää laskurin viimeisimmän tiedon
 
 Puolikkaat kävijät (pariton määrä ohituksia) lasketaan yhteen sellaisinaan ja pyöristetään
 vasta näytettäessä, jotta summat täsmäävät nettisivun upotuksen kanssa.
@@ -309,7 +309,7 @@ def month_report(days: list[Day], year: int, month: int, course: str = "Ahonkyl�
                   sub=f"kävijää, keskimäärin {average} päivässä")
 
 
-STALE_DAYS = 14             # näin vanha viimeisin tieto = laskuri talvitauolla, /laskuri näyttää kauden yhteenvedon
+STALE_DAYS = 14             # näin vanha viimeisin tieto = laskuri talvitauolla, /rata näyttää kauden yhteenvedon
 
 
 def season_days(days: list[Day], year: int) -> list[Day]:
@@ -368,7 +368,7 @@ def season_report(days: list[Day], year: int, course: str = "Ahonkylä", ended: 
 
 
 def status_text(days: list[Day], course: str = "Ahonkylä", today: date | None = None) -> str:
-    """/laskuri: tilanne viimeisimmän tiedon mukaan.
+    """/rata: kävijälaskurin tilanne viimeisimmän tiedon mukaan.
 
     Kauden aikana (esimerkki):
         Ahonkylän kävijälaskuri, viimeisin tieto 30.9.2026

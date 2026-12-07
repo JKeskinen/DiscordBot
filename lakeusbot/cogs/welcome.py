@@ -4,7 +4,7 @@ Tervehdys: kun uusi käyttäjä liittyy palvelimelle, botti lähettää hänelle
 (näkyy vain hänelle, ei roskaa kanaville):
 
     Tervetuloa serverille <käyttäjä>!
-    Saadaksesi jäsentunnuksen, lisää Metrix-numerosi komennolla /metrix linkita <numero>.
+    Saadaksesi jäsentunnuksen, lisää Metrix-numerosi komennolla /pelaaja linkita metrix:<numero>.
     Kysy lisäohjeita minulta kirjoittamalla /ohje
 
 Discord ei salli "vain sinulle näkyviä" kanavaviestejä ilman komentoa, joten yksityisviesti on
@@ -36,15 +36,15 @@ log = logging.getLogger(__name__)
 
 DEFAULT_DM = (
     "Tervetuloa serverille {nimi}!\n"
-    "Saadaksesi jäsentunnuksen, lisää Metrix-numerosi komennolla `/metrix linkita <numero>`.\n"
+    "Saadaksesi jäsentunnuksen, lisää Metrix-numerosi komennolla `/pelaaja linkita metrix:<numero>`.\n"
     "Kysy lisäohjeita minulta kirjoittamalla `/ohje`"
 )
 
 FEATURES = [
-    ("🏆 Kisat", "Tulevat kisat ja ilmoittautumiset: `/kisat`, `/viikkarit`, `/ilmot`, `/paikat`"),
+    ("🏆 Kisat", "Tulevat kisat ja ilmoittautumiset: `/kisat`, `/ilmot`, `/haku`"),
     ("📊 Tulokset", "Viikkarien tulokset ja seuran menestys: `/tulokset`, `/seura pisteet`"),
-    ("👤 Oma profiili", "Linkitä Metrix-numerosi: `/metrix linkita <numero>`. Seuran jäsenet saavat "
-                       "CLUB-roolin ja näkevät jäsenedut komennolla `/edut`. PDGA-numero: `/pdga linkita`"),
+    ("👤 Oma profiili", "Linkitä Metrix-numerosi: `/pelaaja linkita metrix:<numero>`. Seuran jäsenet saavat "
+                       "CLUB-roolin ja näkevät jäsenedut komennolla `/edut`. Samalla komennolla myös PDGA-numero."),
     ("🥏 Kiekot", "PDGA-hyväksytyn kiekon tiedot: `/kiekko`"),
     ("❓ Ohje", "Kaikki komennot: `/ohje`"),
 ]

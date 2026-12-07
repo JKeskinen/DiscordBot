@@ -8,7 +8,7 @@ Taulut lyhyesti:
 
     competitions         kaikki seuratut kisat (Metrixin listoilta + kisasivuilta)
     competitions_fts     kokotekstihaku kisojen nimiin, ratoihin ja paikkakuntiin
-    competition_classes  kisojen luokat ja rating-rajat (/luokka)
+    competition_classes  kisojen luokat ja rating-rajat (/kisat luokka:)
     results              haetut tulokset JSON-muodossa
     players              Discord-käyttäjän PDGA-numero ja Metrix-ID
     club_members         seuran pelaajat (seuraranking)

@@ -4,9 +4,9 @@ PDGA kielsi 5.12.2026 jatkuvat haut. Siksi:
 - kaikki PDGA-haut (kiekkolista, kiekkojen kuvat, pelaajaprofiilit) tehdään yhdessä
   päivittäisessä ajossa (jobs.py, `update_discs`), ja ajon päivä tallennetaan
   tietokantaan (`pdga.last_run`), jottei uudelleenkäynnistys aiheuta uutta hakua;
-- komennot /pdga ja /kiekko näyttävät vain tallennettuja tietoja eivätkä koskaan
+- komennot /pelaaja profiili ja /kiekko näyttävät vain tallennettuja tietoja eivätkä koskaan
   hae PDGA:sta itse;
-- uusi PDGA-numero (linkitys tai /pdga numerolla) jää jonoon ja haetaan seuraavassa
+- uusi PDGA-numero (linkitys tai /pelaaja profiili pdga:numero) jää jonoon ja haetaan seuraavassa
   päivittäisessä ajossa.
 """
 from __future__ import annotations

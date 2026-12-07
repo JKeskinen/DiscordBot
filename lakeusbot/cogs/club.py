@@ -3,14 +3,14 @@
     /edut        jäsenedut ja alennuskoodit (näkyy vain komennon antajalle, vain CLUB-roolilla)
 
 CLUB-rooli (nimi asetuksessa CLUB_ROLE) annetaan Discord-käyttäjälle, jonka linkittämä
-Metrix-numero (/metrix linkita) on seuran Metrix-jäsenlistalla (METRIX_CLUB_ID).
+Metrix-numero (/pelaaja linkita) on seuran Metrix-jäsenlistalla (METRIX_CLUB_ID).
 Jäsenlista päivitetään kerran päivässä (jobs.py), ja roolit tarkistetaan samalla.
 Rooli poistetaan, jos pelaaja ei ole enää seuran jäsen tai poistaa linkityksensä.
 Käsin annettuihin rooleihin (ilman Metrix-linkitystä) ei kosketa.
 
 Väärinkäytön estämiseksi:
 - Rooli annetaan vain, jos Metrix-numeron on linkittänyt yksi Discord-käyttäjä.
-- Jokainen roolin anto ja poisto ilmoitetaan ylläpidon kanavalle (/asetukset kanava admin),
+- Jokainen roolin anto ja poisto ilmoitetaan ylläpidon kanavalle (/asetukset admin),
   jotta ylläpito huomaa, jos joku linkittää toisen pelaajan numeron.
 
 Botti tarvitsee oikeuden "Hallitse rooleja", ja sen oman roolin pitää olla roolilistassa
@@ -149,7 +149,7 @@ class Club(commands.Cog):
         await self.bot.send_to("admin", content=text)
 
     async def check_new_link(self, discord_id: int, metrix_id: str) -> None:
-        """/metrix linkita: jos pelaaja ei ole vielä botin jäsenlistalla, tarkistetaan hänen
+        """/pelaaja linkita: jos pelaaja ei ole vielä botin jäsenlistalla, tarkistetaan hänen
         Metrix-profiilinsa seurat (yksi haku) ja annetaan rooli heti, jos seura täsmää."""
         if metrix_id not in await self.db.club_member_ids() and self.bot.metrix and self.bot.metrix.configured:
             profile = await self.bot.metrix.fetch_player(metrix_id)
@@ -159,7 +159,7 @@ class Club(commands.Cog):
         await self.sync_roles(str(discord_id))
 
     async def welcome_for(self, discord_id: int) -> str | None:
-        """Tervehdys ja jäsenedut, jos käyttäjällä on CLUB-rooli (näytetään /metrix linkita -komennon jälkeen)."""
+        """Tervehdys ja jäsenedut, jos käyttäjällä on CLUB-rooli (näytetään /pelaaja linkita -komennon jälkeen)."""
         guild = self._guild()
         role = self._role(guild) if guild else None
         member = await self._member(guild, str(discord_id), fresh=True) if role else None
@@ -178,7 +178,7 @@ class Club(commands.Cog):
         if member is None or not any(r.name == role_name for r in member.roles):
             await interaction.response.send_message(
                 f"Jäsenedut näkyvät seuran jäsenille ({role_name}-rooli). Rooli tulee automaattisesti, kun "
-                "linkität Metrix-numerosi komennolla `/metrix linkita` ja olet seuran jäsenlistalla Metrixissä.",
+                "linkität Metrix-numerosi komennolla `/pelaaja linkita` ja olet seuran jäsenlistalla Metrixissä.",
                 ephemeral=True)
             return
         perks = read_perks()

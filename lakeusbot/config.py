@@ -19,7 +19,7 @@ from dotenv import load_dotenv
 
 from .services.weather import WeatherLimits
 
-# Lyhenteet, joita /viikkarit- ja /tulokset-komennot ymmärtävät.
+# Maakuntavalinnat /kisat- ja /tulokset-komennoissa.
 # Arvo on lista Metrixin maakuntanimiä. Tyhjä lista tarkoittaa koko Suomea.
 REGIONS: dict[str, list[str]] = {
     "ep": ["Etelä-Pohjanmaa"],
@@ -103,7 +103,7 @@ class Channels:
     """Kanavat (tai ketjut), joihin botti postaa automaattiset ilmoitukset.
 
     Nämä ovat oletusarvoja. Palvelimen ylläpitäjä voi vaihtaa niitä
-    Discordissa komennolla `/asetukset kanava`, jolloin tietokannan arvo voittaa.
+    Discordissa komennolla `/asetukset`, jolloin tietokannan arvo voittaa.
     """
 
     pdga: int | None = None        # uudet PDGA-kisat

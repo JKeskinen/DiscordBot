@@ -16,7 +16,7 @@ Löydetyn kiekon ilmoittaminen, kaksi tapaa:
 
 Kadonneet kiekot -ketju (esim. #kadonneet-kiekot): /kadonnut ilmoita julkaisee ilmoituksen sinne.
 Kun FOUND_DISCS_INBOX=true, myös ketjuun suoraan kirjoitettu viesti, jossa on malli, nimi tai
-väri ja valmistaja, tallentuu ilmoitukseksi. Kanavat ja ketjut asetetaan /asetukset kanava.
+väri ja valmistaja, tallentuu ilmoitukseksi. Kanavat ja ketjut asetetaan /asetukset.
 
 Julkisessa ilmoituksessa on napit:
 - "Tämä on minun": ilmoitus ylläpidon kanavalle, painaja saa vastauksen vain itselleen.
@@ -26,8 +26,7 @@ Komennot:
     /löytökiekot [haku]         avoimet löytökiekot (vain sinulle)
     /kadonnut ilmoita kuvaus:   oma kadonnut kiekko talteen; botti kertoo heti, jos se on jo löytynyt,
                                 ja lähettää yksityisviestin, kun vastaava kiekko ilmoitetaan löydetyksi
-    /kadonnut omat              omat kadonneiden kiekkojen ilmoitukset
-    /kadonnut löytyi numero:    poistaa oman ilmoituksen
+    /kadonnut löytyi [numero]   ilman numeroa omat ilmoitukset, numerolla poistaa oman ilmoituksen
 
 Kerran päivässä (klo 10) ylläpidon kanavalle muistutus kiekoista, jotka ovat olleet listalla
 yli FOUND_DISCS_KEEP_DAYS päivää (oletus 180), jotta ne voi esim. myydä seuran hyväksi.
@@ -174,7 +173,7 @@ class FoundDiscs(commands.Cog):
         link = ""
         channel = await self._channel(PUBLIC)
         if channel is None:
-            log.warning("Löytökiekkojen kanavaa ei ole asetettu (/asetukset kanava → Löytökiekot)")
+            log.warning("Löytökiekkojen kanavaa ei ole asetettu (/asetukset → Löytökiekot)")
         else:
             msg = await channel.send(embed=embed, files=files, view=self.view)
             await self.bot.db.set_found_message(disc_id, channel.id, msg.id)
@@ -346,24 +345,28 @@ class FoundDiscs(commands.Cog):
             text += "\n\nVinkki: kerro malli, väri ja kiekkoon kirjoitettu nimi, niin osumat löytyvät paremmin."
         await interaction.response.send_message(text, ephemeral=True)
 
-    @kadonnut.command(name="omat", description="Omat kadonneiden kiekkojen ilmoitukset")
-    async def lost_list(self, interaction: discord.Interaction) -> None:
+    @kadonnut.command(name="löytyi", description="Omat ilmoitukset. Valitse numero, kun kiekko on löytynyt, niin ilmoitus poistuu.")
+    @app_commands.describe(numero="Ilmoitus, joka poistetaan. Jätä tyhjäksi nähdäksesi omat ilmoituksesi.")
+    async def lost_close(self, interaction: discord.Interaction, numero: int | None = None) -> None:
         rows = await self.bot.db.lost_discs(interaction.user.id)
-        if not rows:
-            await interaction.response.send_message("Sinulla ei ole avoimia ilmoituksia.", ephemeral=True)
+        if numero is None:
+            text = ("Sinulla ei ole avoimia ilmoituksia." if not rows else
+                    "\n".join(f"{r['id']}: {r['text']}" for r in rows)
+                    + "\n\nPoista ilmoitus, kun kiekko löytyi: /kadonnut löytyi numero:<numero>")
+            await interaction.response.send_message(text, ephemeral=True)
             return
-        await interaction.response.send_message(
-            "\n".join(f"{r['id']}: {r['text']}" for r in rows)
-            + "\n\nPoista ilmoitus, kun kiekko löytyi: /kadonnut löytyi numero:<numero>", ephemeral=True)
-
-    @kadonnut.command(name="löytyi", description="Poista oma ilmoitus, kun kiekko on löytynyt")
-    async def lost_close(self, interaction: discord.Interaction, numero: int) -> None:
-        row = next((r for r in await self.bot.db.lost_discs(interaction.user.id) if r["id"] == numero), None)
+        row = next((r for r in rows if r["id"] == numero), None)
         ok = await self.bot.db.close_lost_disc(numero, interaction.user.id)
         if ok and row and row.get("message_id"):
             await self._mark_lost_found(row)
         await interaction.response.send_message(
             "Hienoa, ilmoitus poistettu!" if ok else "Ilmoitusta ei löytynyt omista ilmoituksistasi.", ephemeral=True)
+
+    @lost_close.autocomplete("numero")
+    async def _own_lost(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[int]]:
+        rows = await self.bot.db.lost_discs(interaction.user.id)
+        return [app_commands.Choice(name=f"{r['id']}: {r['text']}"[:100], value=int(r["id"]))
+                for r in rows if current.lower() in f"{r['id']} {r['text']}".lower()][:25]
 
     async def _mark_lost_found(self, row: dict) -> None:
         """Merkitsee julkisen kadonneen kiekon ilmoituksen löytyneeksi (botin oma viesti muokataan)."""

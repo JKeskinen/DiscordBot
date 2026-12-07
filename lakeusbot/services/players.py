@@ -4,7 +4,7 @@ Huomioita:
 - PDGA:n pelaajasivu (pdga.com/player/<numero>) on Cloudflare-suojauksen takana,
   joten skriptin haku palauttaa usein 403-virheen. Siksi tiedot haetaan
   PDGA:n virallisesta API:sta (`pdga_api.py`), kun `PDGA_API_USER` ja
-  `PDGA_API_PASSWORD` on asetettu. Muuten /pdga näyttää linkin profiiliin.
+  `PDGA_API_PASSWORD` on asetettu. Muuten /pelaaja profiili näyttää linkin profiiliin.
 - Metrixin pelaajasivu vaatii kirjautumisen, joka hoidetaan tiedostossa
   `metrix_login.py`. Ilman kirjautumista näytetään vain linkki.
 """

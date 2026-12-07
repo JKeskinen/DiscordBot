@@ -1,14 +1,14 @@
-"""Kotiradan kävijät: viikko- ja kuukausiraportti sekä /laskuri.
+"""Kotiradan kävijät: viikko- ja kuukausiraportti sekä laskurin tilanne /rata-komentoon.
 
-    /laskuri                       kävijälaskurin tilanne viimeisimmän tiedon mukaan (vain sinulle)
-    /julkaisu tarina formaatti:Kävijät (viikko|kuukausi|kausi)   raportti tai kauden yhteenveto (cogs/social.py)
+    /rata                          radan tila ja kävijälaskurin tilanne (vain sinulle, cogs/social.py)
+    /julkaisu formaatti:Kävijät (viikko|kuukausi|kausi)   raportti tai kauden yhteenveto (cogs/social.py)
 
 Automaattiset raportit (klo VISITOR_REPORT_HOUR, oletus 10):
 - maanantaisin edellisen viikon (ma–su) raportti
 - kuun 1. päivänä edellisen kuukauden laajempi raportti
 
 Raportti julkaistaan tarinana Instagramiin ja Facebook-sivulle (samat *_AUTO_PUBLISH-asetukset
-kuin muissa tarinoissa) ja Discordin Keli ja rata -kanavalle (/asetukset kanava → Keli ja rata).
+kuin muissa tarinoissa) ja Discordin Keli ja rata -kanavalle (/asetukset → Keli ja rata).
 Kuukausiraportti julkaistaan lisäksi Facebook-sivulle tavallisena julkaisuna (kuva ja teksti).
 
 Jos jakson viimeisen päivän tieto ei ole vielä taulukossa, odotetaan ja yritetään vartin välein
@@ -26,7 +26,6 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 import discord
-from discord import app_commands
 from discord.ext import commands, tasks
 
 from .competition_day import discord_text, discord_text_full
@@ -89,7 +88,7 @@ class Visitors(commands.Cog):
         return visitors_story(brand, report, today)
 
     # -------------------------------------------------------------- #
-    # Tarinat (myös /julkaisu tarina -testiin)
+    # Tarinat (myös /julkaisu -testiin)
     # -------------------------------------------------------------- #
     async def week_story(self, start: date | None = None, days: list[Day] | None = None) -> tuple[Story | None, str]:
         """Viikon raportti tarinana. Ilman `start`-päivää edellinen viikko, tai jos siltä ei ole
@@ -223,20 +222,14 @@ class Visitors(commands.Cog):
         await self.bot.wait_until_ready()
 
     # -------------------------------------------------------------- #
-    # /laskuri
+    # Kävijälaskurin tilanne /rata-komennon vastaukseen (cogs/social.py)
     # -------------------------------------------------------------- #
-    @app_commands.command(name="laskuri", description="Kotiradan kävijälaskurin tilanne viimeisimmän tiedon mukaan")
-    async def laskuri(self, interaction: discord.Interaction) -> None:
-        if not self.configured:
-            await interaction.response.send_message("Kävijälaskuria ei ole asetettu (VISITOR_SHEET_ID).", ephemeral=True)
-            return
-        await interaction.response.defer(ephemeral=True, thinking=True)
+    async def counter_text(self) -> str:
+        """Kävijälaskurin tilanne viimeisimmän tiedon mukaan. Ei kaadu, vaikka taulukko ei aukea."""
         try:
-            text = status_text(await self.days(), self.bot.config.home_course, self.bot.now().date())
+            return status_text(await self.days(), self.bot.config.home_course, self.bot.now().date())
         except VisitorError as exc:
-            text = f"Kävijälaskurin tietoja ei saatu: {exc}"
-        await interaction.followup.send(text, ephemeral=True)
-
+            return f"Kävijälaskurin tietoja ei saatu: {exc}"
 
 async def setup(bot: "LakeusBot") -> None:
     await bot.add_cog(Visitors(bot))

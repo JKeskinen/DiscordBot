@@ -1,6 +1,6 @@
 """Kisapäivän julkaisut: aamun "Onnea kisaan!" ja illan tulokset.
 
-Automaattisesti Discordin tuloskanavalle (/asetukset kanava → Tulokset ja kisat) ja
+Automaattisesti Discordin tuloskanavalle (/asetukset → Tulokset ja kisat) ja
 Instagramiin tarinana vasta, kun COMP_INSTAGRAM=true (aluksi vain Discord, jotta ulkoasu
 ehditään tarkistaa):
 
@@ -14,9 +14,8 @@ PDGA-kisat ja viikkarit (myös parikisat) tulevat aina omina videoinaan.
 Säännöt ja tekstit: services/competition_day.py. Seurapisteet kirjataan lopputuloksesta
 (jobs.py:n pistekisa), mutta ne näkyvät vain Discordissa.
 
-Käsin julkaisu: /julkaisu tarina formaatti:aktiivisuus tai formaatti:tulokset (cogs/social.py).
-
-    /pistetilanne [jakso]                   seuran pistekisan tilanne (kaikille)
+Käsin julkaisu: /julkaisu formaatti:aktiivisuus tai formaatti:tulokset (cogs/social.py).
+Pistekisan tilanne: /seura pisteet (cogs/results.py).
 """
 from __future__ import annotations
 
@@ -28,12 +27,9 @@ from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
 import discord
-from discord import app_commands
 from discord.ext import commands, tasks
 
-from .. import formatting as fmt
 from ..models import CompetitionResults
-from ..scoring import period_start, standings
 from ..services.competition_day import (
     ROUND_GAP_DAYS,
     DayCompetition,
@@ -54,8 +50,6 @@ from ..services.metrix_lists import classify
 from ..services.metrix_results import fetch_results
 from ..services.weather import fetch_forecast
 from ..stories import Story, warm_backgrounds, competition_evening_story, competition_morning_story, competition_upcoming_story
-from .results import PERIOD_CHOICES
-from .ui import send_pages
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -355,26 +349,6 @@ class CompetitionDay(commands.Cog):
     @tick.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
-
-    # -------------------------------------------------------------- #
-    # Komennot
-    # -------------------------------------------------------------- #
-    @app_commands.command(name="pistetilanne", description="Seuran sisäisen pistekisan tilanne")
-    @app_commands.describe(jakso="Viikko, kuukausi tai koko kausi (oletus: kausi)")
-    @app_commands.choices(jakso=PERIOD_CHOICES)
-    async def pistetilanne(self, interaction: discord.Interaction, jakso: app_commands.Choice[str] | None = None) -> None:
-        since, label = period_start(jakso.value if jakso else "kausi", self.bot.now())
-        table = standings(await self.db.club_results_between(since, None))
-        pages = fmt.paginate(
-            f"{self.bot.config.club_name}: pistekisa, {label}",
-            fmt.standings_lines(table),
-            fmt.RESULTS,
-            empty="Ei vielä pisteitä tällä jaksolla. Pisteet kertyvät seuran jäsenten kisatuloksista.",
-            per_page=15,
-        )
-        for page in pages:
-            page.set_footer(text="Osallistuminen 1 p · voitto +5 · 2. +3 · 3. +2 · PDGA-kisat ×2")
-        await send_pages(interaction, pages)
 
 
 def _feed_row(ev: FinishedEvent) -> "CompRow":
