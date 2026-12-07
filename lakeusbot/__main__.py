@@ -15,6 +15,7 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 
+from . import instance_lock
 from .bot import LakeusBot
 from .config import Config
 from .db import Database
@@ -87,7 +88,13 @@ def main() -> None:
     if args.scrape_only:
         asyncio.run(scrape_only(config))
         return
+    try:
+        lock = instance_lock.acquire(config.db_path)
+    except instance_lock.AlreadyRunning as exc:
+        logging.getLogger("lakeusbot").error("%s", exc)
+        raise SystemExit(str(exc)) from None
     bot = LakeusBot(config)
+    bot.instance_lock = lock  # lukko pysyy voimassa niin kauan kuin botti on käynnissä
     bot.run(config.token, log_handler=None)  # lokitus on jo asetettu yllä
 
 
