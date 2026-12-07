@@ -29,6 +29,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
+from datetime import datetime
 
 import aiohttp
 
@@ -108,6 +109,25 @@ class InstagramClient:
         except (InstagramError, aiohttp.ClientError) as exc:
             out.append((False, f"Julkaisuoikeus puuttuu tai tunnus on vanhentunut: {exc}"))
         return out
+
+    async def stories_since(self, since: datetime) -> int:
+        """Montako tarinaa tilillä on julkaistu annetun hetken jälkeen (GET /<IG_ID>/stories).
+
+        Rajapinta palauttaa tilin aktiiviset tarinat (viimeiset 24 h) aikaleimoineen. Tällä
+        tarkistetaan ennen uutta yritystä, menikö edellinen julkaisu sittenkin läpi.
+        """
+        data = await self._json("GET", f"{GRAPH}/{self.user_id}/stories", "tarinoiden tarkistus",
+                                params={"fields": "id,timestamp", "access_token": self.token})
+        count = 0
+        for item in data.get("data") or []:
+            try:
+                stamp = datetime.strptime(item.get("timestamp", ""), "%Y-%m-%dT%H:%M:%S%z")
+            except ValueError:
+                count += 1          # aikaleimaton tarina: varmuuden vuoksi lasketaan mukaan
+                continue
+            if stamp >= since:
+                count += 1
+        return count
 
     async def publish_story_video(self, video: bytes) -> str:
         """Julkaisee MP4-videon tarinana ja palauttaa julkaisun id:n."""

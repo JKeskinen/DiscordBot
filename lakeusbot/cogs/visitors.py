@@ -11,6 +11,9 @@ Raportti julkaistaan tarinana Instagramiin ja Facebook-sivulle (samat *_AUTO_PUB
 kuin muissa tarinoissa) ja Discordin Keli ja rata -kanavalle (/asetukset → Keli ja rata).
 Kuukausiraportti julkaistaan lisäksi Facebook-sivulle tavallisena julkaisuna (kuva ja teksti).
 
+Talvitauko: marras–maaliskuussa automaattisia raportteja ei tehdä eikä taulukkoa lueta
+(laskuri ei ole käytössä). Raportit jatkuvat huhtikuussa itsestään.
+
 Jos jakson viimeisen päivän tieto ei ole vielä taulukossa, yritetään kerran vielä kahden tunnin
 päästä, ja silloin raportti tehdään niillä tiedoilla, jotka on (taulukko luetaan enintään kahdesti). Alle 20 kävijän
 jaksosta (esim. talvella) ei tehdä raporttia.
@@ -29,6 +32,7 @@ import discord
 from discord.ext import commands, tasks
 
 from .competition_day import discord_text, discord_text_full
+from ..services.fgr import WINTER_MONTHS   # talvitauko: sama talvikausi kuin radoilla
 from ..stories import Story, visitors_story
 from ..visitors import (
     Day,
@@ -142,6 +146,8 @@ class Visitors(commands.Cog):
         hour = self.bot.config.visitor_report_hour
         if not (now.weekday() == 0 or now.day == 1) or now.hour not in (hour, hour + WAIT_DATA_HOURS):
             return
+        if now.month in WINTER_MONTHS:   # talvitauko (marras–maaliskuu): laskuri ei ole käytössä, taulukkoa ei lueta
+            return
         # Taulukko luetaan enintään kahdesti: klo VISITOR_REPORT_HOUR ja, jos jakson viimeinen päivä
         # puuttui, kerran vielä WAIT_DATA_HOURS tunnin päästä.
         slot = f"{now.date().isoformat()}:{now.hour}"
@@ -176,10 +182,8 @@ class Visitors(commands.Cog):
             await self.db.set_setting(LAST_WEEK_KEY, start.isoformat())
             return False
         story = await asyncio.to_thread(self._story, report, now.date())
-        done = await self._publish(story, page_post=False)
-        if done:
-            await self.db.set_setting(LAST_WEEK_KEY, start.isoformat())
-        return done
+        await self.db.set_setting(LAST_WEEK_KEY, start.isoformat())   # ennen julkaisua: ei uusintaa, ei tuplia
+        return await self._publish_once(story, page_post=False, what="Kävijöiden viikkoraportti")
 
     async def post_month(self, now: datetime, days: list[Day], late: bool = True) -> bool:
         """Edellisen kuukauden raportti (kerran kuussa), myös Facebook-sivun julkaisuksi."""
@@ -197,9 +201,22 @@ class Visitors(commands.Cog):
             await self.db.set_setting(LAST_MONTH_KEY, key)
             return False
         story = await asyncio.to_thread(self._story, report, now.date())
-        done = await self._publish(story, page_post=True)
-        if done:
-            await self.db.set_setting(LAST_MONTH_KEY, key)
+        await self.db.set_setting(LAST_MONTH_KEY, key)   # ennen julkaisua: ei uusintaa, ei tuplia
+        return await self._publish_once(story, page_post=True, what="Kävijöiden kuukausiraportti")
+
+    async def _publish_once(self, story: Story, page_post: bool, what: str) -> bool:
+        """Julkaisee kerran. Epäonnistumisesta ilmoitetaan ylläpidolle, uutta yritystä ei tehdä."""
+        try:
+            done = await self._publish(story, page_post=page_post)
+        except Exception:
+            log.exception("%s: julkaisu kaatui", what)
+            done = False
+        if not done:
+            try:
+                await self.bot.send_to("admin", content=f"{what} ei mennyt läpi, eikä sitä yritetä uudelleen. "
+                                                        "Julkaise tarvittaessa käsin: /julkaisu formaatti:Kävijät.")
+            except Exception:
+                log.warning("%s: ylläpidon ilmoitus epäonnistui", what)
         return done
 
     async def _publish(self, story: Story, page_post: bool) -> bool:
