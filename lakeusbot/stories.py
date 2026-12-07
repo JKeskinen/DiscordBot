@@ -945,20 +945,11 @@ OPEN_TEXTS = {
     "lumi": ("Lumista heittelyä!", "Kirkkaanvärinen kiekko mukaan, niin se löytyy hangesta"),
 }
 FROST_SUB = "Pakkasta, mutta tyyntä. Lämmintä päälle ja radalle!"
-# Rata kiinni: alarivi otsikon "<rata> on tänään kiinni" alle, sitten lähiradat.
-CLOSED_SUBS = {
-    "taydellinen": "mutta keli on täydellinen!",
-    "loistava": "mutta keli on loistava kiekoille!",
-    "hyva": "mutta keli on hyvä heittää!",
-    "sade": "mutta keli on silti loistava, ota sontsa mukaan!",
-    "lumi": "mutta lähiradoilla pääsee lumiseen heittelyyn!",
-}
-
 
 def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limits: "WeatherLimits | None",
                    nearby: list[str], next_comp: str = "", reason: str = "", footer: str = "",
                    now: datetime | None = None, daylight: str = "") -> Greeting:
-    """Tervehdyksen sisältö radan tilan ja kelin tason mukaan (OPEN_TEXTS, CLOSED_SUBS).
+    """Tervehdyksen sisältö radan tilan ja kelin tason mukaan (OPEN_TEXTS). Kun rata on kiinni, kiinniolo on lähiratalistan otsikossa.
 
     `nice` = tervehdys julkaistaan (keli ei ole liian kylmä, ukkosta tai kova tuuli).
     `daylight` = "Aurinko laskee 15.02, joten aloita heitot 13.02" (services/sun.py).
@@ -984,12 +975,20 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
         return Greeting(title, sub, weather, "Seuraava kisa:" if items else "", items, nice, sky, footer, hours,
                         temperature=temp, daylight=daylight if nice else "", day=day)
     if reason == "talvikausi":
-        title = f"{_genitive(course)} rata on talvikaudella suljettu"
+        closed = f"{_genitive(course)} rata on talvikaudella suljettu"
     else:
-        title = f"{course} on tänään kiinni" + (f" ({reason})" if reason else "")
-    sub = CLOSED_SUBS[level] if level else "Lähiradoilla pääsee heittämään."
+        closed = f"{course} on tänään kiinni" + (f" ({reason})" if reason else "")
     items = tuple(nearby[:6])
-    return Greeting(title, sub, weather, "Suuntaa lähiradoille heittämään:" if items else "", items, nice, sky, footer,
+    if level:
+        # Kelin teksti isona ennusteen alle, radan kiinniolo lähiratalistan otsikkoon (Juho 7.12.2026).
+        title, sub = OPEN_TEXTS[level]
+        if level == "loistava" and temp is not None and temp < 0:
+            sub = FROST_SUB
+        list_title = f"{closed}, joten suuntaa lähiradoille heittämään:" if items else closed + "."
+        return Greeting(title, sub, weather, list_title, items, nice, sky, footer, hours,
+                        temperature=temp, daylight=daylight if nice else "", day=day)
+    return Greeting(closed, "Lähiradoilla pääsee heittämään.", weather,
+                    "Suuntaa lähiradoille heittämään:" if items else "", items, nice, sky, footer,
                     hours, temperature=temp, daylight=daylight if nice else "", day=day)
 
 
@@ -1168,7 +1167,8 @@ PHOTO_BLUR_AT, PHOTO_BLUR_FOR = 4.6, 3.6
 PHOTO_FX_AT, PHOTO_FX_FOR = 4.6, 1.4        # sääefekti tulee esiin sumennuksen ja tuntiennusteen kanssa
 PHOTO_BLUR_RADIUS = 16.0                    # sumennuksen säde lopussa
 PHOTO_BLUR_CONTRAST, PHOTO_BLUR_COLOR = 0.30, 0.25   # sumennus vie kontrastia ja värejä: ne palautetaan (ei maitomaista utua)
-PHOTO_FORECAST_AT, PHOTO_CELL_AT, PHOTO_CELL_GAP = 5.0, 5.3, 0.14
+PHOTO_FORECAST_AT, PHOTO_CELL_AT, PHOTO_CELL_GAP = 3.5, 3.8, 0.14   # tuntiennuste heti sään alle
+GREETING_TITLE_AT = 4.3                     # kelin otsikko, vinkki, auringonlasku ja lista ennusteen jälkeen
 PHOTO_LOGO_WIDTH, PHOTO_LOGO_Y = 500, 200
 BIG_ICON, SMALL_ICON = 200, 76
 PANEL_H = 250
@@ -1206,6 +1206,42 @@ def _soft_text(lines: list[tuple[str, ImageFont.FreeTypeFont, RGB]], gap: int = 
         ImageDraw.Draw(im).text((x, y), text, font=f, fill=fill)
         y += f.size + gap
     return im
+
+
+def _list_title_lines(probe, title: str, width: int) -> list[str]:
+    return _wrap(probe, title, _font(32, True), width, 3) if title else []
+
+
+def _list_block(probe, title: str, names: list[str], width: int, room: int) -> Image.Image | None:
+    """Lista otsikkoineen (esim. rata kiinni + lähiradat) korkeintaan `room` pikselin korkeuteen.
+
+    Ensin yksi nimi per rivi, sitten useampi samalle riville (" · "), ja jos ei vieläkään mahdu,
+    listan lopusta jätetään nimiä pois. Palauttaa None, jos edes otsikko ei mahdu.
+    """
+    head = [(t, _font(32, True), WHITE) for t in _list_title_lines(probe, title, width)]
+    names = [_fit(probe, n, _font(32), width) for n in names]
+
+    def block(lines: list[str]) -> Image.Image:
+        return _soft_text(head + [(n, _font(32), WHITE) for n in lines], gap=10)
+
+    for count in range(len(names), -1, -1):
+        for lines in (names[:count], _pack_names(probe, names[:count], _font(32), width)):
+            im = block(lines)
+            if im.height <= room:
+                return im
+    return None
+
+
+def _pack_names(probe, names: list[str], font, width: int, sep: str = " · ") -> list[str]:
+    """Pakkaa nimet riveille: samalle riville niin monta kuin mahtuu, erottimena " · "."""
+    lines: list[str] = []
+    for n in names:
+        joined = f"{lines[-1]}{sep}{n}" if lines else n
+        if lines and probe.textlength(joined, font=font) <= width:
+            lines[-1] = joined
+        else:
+            lines.append(n)
+    return lines
 
 
 def _temp_text(t: float | None) -> str:
@@ -1278,31 +1314,39 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
     weather = g.weather
     if temp_txt and weather[:1] in "+-−" and ", " in weather:
         weather = weather.split(", ", 1)[1]           # lämpötila näkyy jo isona kuvakkeen vieressä
+    # Järjestys ylhäältä alas: sää, päivän kulku, tuntiennuste, kelin otsikko ja vinkki, auringonlasku,
+    # lopuksi lista (lähiradat tai seuraava kisa). Jos tila loppuu, listan lopusta jätetään ratoja pois:
+    # tuntiennuste ja kelin tekstit ovat tärkeämpiä (Juho 7.12.2026).
     y = icon_y + BIG_ICON + 6
     layers: list[tuple[Image.Image, float, float]] = []
     if weather:
-        layers.append((_soft_text([(weather, _font(38), WHITE)]), y, PHOTO_TEXT_AT[0]))
-        y += layers[-1][0].height + (4 if g.day else 20)
+        layers.append((_soft_text([(weather, _font(36), WHITE)]), y, PHOTO_TEXT_AT[0]))
+        y += layers[-1][0].height + (2 if g.day else 16)
     if g.day:
-        layers.append((_soft_text([(t, _font(34), WHITE) for t in _wrap(probe, g.day, _font(34), width, 2)]), y,
+        layers.append((_soft_text([(t, _font(32), WHITE) for t in _wrap(probe, g.day, _font(32), width, 2)], gap=10), y,
                        PHOTO_TEXT_AT[0]))
-        y += layers[-1][0].height + 20
-    title = [(t, _font(56, True), WHITE) for t in _wrap(probe, g.title, _font(56, True), width, 3)]
-    layers.append((_soft_text(title), y, PHOTO_TEXT_AT[1]))
-    y += layers[-1][0].height - 2
-    sub = [(t, _font(50, True), accent) for t in _wrap(probe, g.sub, _font(50, True), width, 2)]
-    layers.append((_soft_text(sub), y, PHOTO_TEXT_AT[2]))
-    y += layers[-1][0].height + 14
-    if g.daylight:
-        layers.append((_soft_text([(_fit(probe, g.daylight, _font(34), width), _font(34), WHITE)]), y,
-                       PHOTO_TEXT_AT[2] + 0.25))
         y += layers[-1][0].height + 10
-    if g.items:
-        lines = [(g.list_title, _font(34, True), WHITE)] + [(_fit(probe, n, _font(34), width), _font(34), WHITE) for n in g.items]
-        layers.append((_soft_text(lines, gap=12), y, PHOTO_TEXT_AT[3]))
-        y += layers[-1][0].height - 12
-    fc_y = y + 24
-    hours = tuple(g.hours) if fc_y + PANEL_H <= FOOTER_Y - 20 else ()   # ei mahdu lähteiden yläpuolelle: pois
+    hours = tuple(g.hours)
+    fc_y = y + 6
+    if hours:
+        y = fc_y + PANEL_H + 24
+    title = [(t, _font(52, True), WHITE) for t in _wrap(probe, g.title, _font(52, True), width, 3)]
+    layers.append((_soft_text(title, gap=10), y, GREETING_TITLE_AT))
+    y += layers[-1][0].height - 4
+    sub = [(t, _font(44, True), accent) for t in _wrap(probe, g.sub, _font(44, True), width, 2)]
+    layers.append((_soft_text(sub, gap=10), y, GREETING_TITLE_AT + 0.3))
+    y += layers[-1][0].height + 10
+    if g.daylight:
+        layers.append((_soft_text([(_fit(probe, g.daylight, _font(32), width), _font(32), WHITE)]), y,
+                       GREETING_TITLE_AT + 0.55))
+        y += layers[-1][0].height + 8
+    if g.items or g.list_title:
+        block = _list_block(probe, g.list_title, list(g.items), width, FOOTER_Y - 20 - y)
+        if block is not None:
+            layers.append((block, y, GREETING_TITLE_AT + 0.8))
+            y += block.height
+    if hours and fc_y + PANEL_H > FOOTER_Y - 20:      # ei mahdu lähteiden yläpuolelle: pois
+        hours = ()
     panel, cells = _forecast_panel(hours) if hours else (None, [])
     if rows is not None:                       # tulostarina: omat rivit tervehdyksen tekstien tilalle
         layer, bands = rows

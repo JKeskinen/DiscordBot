@@ -88,8 +88,9 @@ saatetekstin kanssa. Botti voi julkaista tarinat suoraan seuran Instagramiin Met
 - **kisat** – tulevat kisat kotiradalla (`HOME_COURSE`)
 - **keli** – animoitu video kelin mukaan: "Täydellinen frisbeegolfkeli!", "Loistava keli kiekoille!",
   "Hyvä keli heittää!", "Loistava keli silti!" (sontsa mukaan) tai "Lumista heittelyä!", sekä
-  auringonlasku ja viimeinen aloitusaika. Jos rata on kiinni: "… on tänään kiinni, mutta keli on
-  loistava kiekoille!" ja lähiradat. Rajat `.env`-tiedostossa (`WEATHER_*`). Sää tulee Ilmatieteen laitokselta,
+  auringonlasku ja viimeinen aloitusaika. Jos rata on kiinni, lähiratalistan
+  otsikkona on "… on tänään kiinni, joten suuntaa lähiradoille heittämään:". Tuntiennuste on
+  heti sään alla; jos tila loppuu, lähiratoja pakataan samalle riville tai jätetään pois. Rajat `.env`-tiedostossa (`WEATHER_*`). Sää tulee Ilmatieteen laitokselta,
   radan tila ja lähiradat frisbeegolfradat.fi:stä.
 - **tapahtuma** – seuran oma tapahtuma (talkoot, kisailta): otsikko, aika, paikka ja kuvaus
 

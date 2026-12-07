@@ -113,7 +113,8 @@ def test_genitive_course_name():
 def test_greeting_texts():
     nice = Forecast("Seinäjoki", temperature=8, wind=3, symbol=1)
     g = stories.greeting_texts("Ahonkylä", False, nice, None, ["Honkakylä"], reason="talvikausi")
-    assert g.nice and g.title == "Ahonkylän rata on talvikaudella suljettu" and g.sub == "mutta keli on loistava kiekoille!"
+    assert g.nice and g.title == "Loistava keli kiekoille!"
+    assert g.list_title == "Ahonkylän rata on talvikaudella suljettu, joten suuntaa lähiradoille heittämään:"
     assert g.items == ("Honkakylä",)
     g = stories.greeting_texts("Ahonkylä", True, nice, None, ["Honkakylä"], next_comp="Viikkari",
                                daylight="Aurinko laskee 15.02, joten aloita heitot 13.02")
@@ -688,3 +689,19 @@ def test_added_photos(tmp_path):
     assert added.story_photos == (("tulokset", result),)
     with pytest.raises(Exception):
         stories.save_added_photo(b"ei kuva", "kesa", base=tmp_path)
+
+
+def test_pack_names_keeps_forecast_room():
+    """Pitkä lähiratalista pakataan useamman radan riveille, jotta tuntiennuste mahtuu."""
+    from PIL import Image, ImageDraw
+
+    from lakeusbot import stories
+
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    names = ["Ahonkylä Puttirata", "Honkakylä (Seinäjoki)", "Kaupinkangas (Kauhava)", "Simpsiö (Lapua)",
+             "Säläisjärvi (Jurva)"]
+    width = stories.WIDTH - 2 * stories.MARGIN
+    lines = stories._pack_names(probe, names, stories._font(34), width)
+    assert len(lines) < len(names)
+    assert " · ".join(lines) == " · ".join(names)
+    assert all(probe.textlength(t, font=stories._font(34)) <= width for t in lines)
