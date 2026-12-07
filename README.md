@@ -146,11 +146,17 @@ cd DiscordBot
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements-dev.txt
-cp .env.example .env               # Windows: copy .env.example .env
+mkdir .secrets && cp .secrets.example/salaisuudet.env .secrets/   # Windows: copy .secrets.example\salaisuudet.env .secrets\
 ```
 
-Täytä `.env`-tiedostoon vähintään `DISCORD_TOKEN` ja `DISCORD_GUILD_ID`.
-Selitykset kaikille asetuksille ovat `.env.example`-tiedostossa.
+Asetukset ovat kahdessa tiedostossa:
+
+- `.secrets/salaisuudet.env`: token, salasanat, Metan tunnukset ja alennuskoodit. Vain botin koneella, ei koskaan gittiin.
+- `asetukset.env`: kaikki muut asetukset (palvelin, kanavat, kellonajat, kuvat). Tiedosto on gitissä, joten asetuksia voi muuttaa pull requestilla.
+
+Täytä vähintään `DISCORD_TOKEN` salaisuuksiin ja `DISCORD_GUILD_ID` asetuksiin. Selitykset kaikille
+asetuksille ovat `.env.example`-tiedostossa. Vanhan, yhdistetyn `.env`-tiedoston saa jaettua komennolla
+`python scripts/jaa_env.py`; botti lukee myös `.env`-tiedoston, joten mitään ei mene rikki siirron aikana.
 
 ```bash
 python -m pytest                       # testit (eivät tarvitse verkkoa)

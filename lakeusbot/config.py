@@ -1,12 +1,22 @@
 """Botin asetukset.
 
-Kaikki asetukset luetaan ympäristömuuttujista. Paikallisesti ne kirjoitetaan
-`.env`-tiedostoon (mallina `.env.example`), joka ladataan automaattisesti.
+Kaikki asetukset luetaan ympäristömuuttujista. Ne ladataan kolmesta tiedostosta:
+
+    .secrets/salaisuudet.env   tunnukset, salasanat ja alennuskoodit (SECRET_KEYS). Vain botin
+                               koneella, ei koskaan gittiin. Malli: .secrets.example/salaisuudet.env
+    asetukset.env              kaikki muut asetukset (kanavat, kellonajat, kuvat …). Gitissä,
+                               joten niitä voi muuttaa pull requestilla ilman koneelle kirjautumista.
+    .env                       vanha yhdistetty tiedosto ja paikalliset poikkeukset (valinnainen).
+                               Siirto: python scripts/jaa_env.py
+
+Jos sama asetus on monessa paikassa, voimassa on ensimmäinen: ympäristömuuttuja, .env,
+.secrets/salaisuudet.env, asetukset.env. Salaisuuksia ei saa kirjoittaa asetukset.env-tiedostoon:
+botti ei käynnisty, jos siellä on jokin SECRET_KEYS-arvo.
 
 Jos haluat lisätä uuden asetuksen:
 1. lisää kenttä `Config`-luokkaan,
 2. lue se `Config.load()`-metodissa,
-3. lisää rivi `.env.example`-tiedostoon selityksen kanssa.
+3. lisää rivi `.env.example`-tiedostoon selityksen kanssa (salaisuus myös SECRET_KEYS-listaan).
 """
 from __future__ import annotations
 
@@ -15,7 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, load_dotenv
 
 from .services.weather import WeatherLimits
 
@@ -89,6 +99,29 @@ def _weekdays(name: str, default: tuple[int, ...]) -> tuple[int, ...]:
         elif part.isdigit() and 0 <= int(part) <= 6:
             days.add(int(part))
     return tuple(sorted(days)) or default
+
+
+SECRETS_FILE = Path(".secrets/salaisuudet.env")
+SETTINGS_FILE = Path("asetukset.env")
+# Salaiset arvot: vain .secrets/salaisuudet.env (tai .env), ei koskaan gitissä olevaan asetukset.env:iin.
+SECRET_KEYS = (
+    "DISCORD_TOKEN", "METRIX_EMAIL", "METRIX_PASSWORD", "METRIX_COOKIE", "PDGA_API_USER", "PDGA_API_PASSWORD",
+    "INSTAGRAM_ACCESS_TOKEN", "FACEBOOK_ACCESS_TOKEN", "EDUT",
+)
+
+
+def load_settings(env_file: str | os.PathLike | None = None, base: Path | None = None) -> None:
+    """Lataa .env, salaisuudet ja asetukset ympäristömuuttujiksi (ensimmäinen arvo jää voimaan)."""
+    root = base or Path(".")
+    settings = root / SETTINGS_FILE
+    if settings.is_file():
+        leaked = [k for k, v in dotenv_values(settings).items() if k in SECRET_KEYS and (v or "").strip()]
+        if leaked:
+            raise SystemExit(f"{settings} sisältää salaisuuksia ({', '.join(leaked)}). Siirrä ne tiedostoon "
+                             f"{SECRETS_FILE}, koska {settings} on gitissä ja julkinen.")
+    load_dotenv(env_file or root / ".env")
+    load_dotenv(root / SECRETS_FILE)
+    load_dotenv(settings)
 
 
 def _bool(name: str, default: bool = False) -> bool:
@@ -195,10 +228,11 @@ class Config:
 
     @classmethod
     def load(cls, env_file: str | os.PathLike | None = None, require_token: bool = True) -> "Config":
-        load_dotenv(env_file)
+        load_settings(env_file)
         token = os.environ.get("DISCORD_TOKEN", "").strip()
         if require_token and not token:
-            raise SystemExit("DISCORD_TOKEN puuttuu. Lisää se .env-tiedostoon (katso .env.example).")
+            raise SystemExit(f"DISCORD_TOKEN puuttuu. Lisää se tiedostoon {SECRETS_FILE} "
+                             "(malli: .secrets.example/salaisuudet.env).")
         return cls(
             token=token,
             guild_id=_int("DISCORD_GUILD_ID"),
