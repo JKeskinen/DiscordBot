@@ -407,9 +407,8 @@ def test_greeting_without_forecast_is_still_posted():
     assert g.nice and g.weather == ""
 
 
-async def test_daily_greeting_catches_up_once(db):
-    """Tervehdys yritetään kerran päivässä: myöhemmin käynnistynyt botti yrittää ikkunan sisällä,
-    mutta epäonnistunutta yritystä ei toisteta (tuplajulkaisujen riski)."""
+async def test_daily_greeting_catches_up_and_retries_hourly(db):
+    """Tervehdys tehdään klo GREETING_HOUR … +3 h, uusi yritys enintään kerran tunnissa."""
     from types import SimpleNamespace
 
     from lakeusbot.cogs import social
@@ -424,19 +423,25 @@ async def test_daily_greeting_catches_up_once(db):
     cog = social.Social.__new__(social.Social)
     cog.bot, cog.db = bot, db
     calls: list[datetime] = []
+    results = iter([RuntimeError("sääennuste ei vastaa"), True])
 
     async def fake_post(now=None):
         calls.append(now)
-        raise RuntimeError("verkko")
+        r = next(results)
+        if isinstance(r, Exception):
+            raise r
+        await db.set_setting(social.LAST_GREETING_KEY, now.date().isoformat())
+        return r
 
     cog.post_greeting_if_nice = fake_post
     await social.Social.daily_greeting.coro(cog)          # klo 7.45: liian aikaisin
     clock["now"] = datetime(2026, 12, 6, 9, 30, tzinfo=TZ)  # botti käynnistyi vasta 9.30
     await social.Social.daily_greeting.coro(cog)          # epäonnistuu: ylläpito saa ilmoituksen
-    for hh in (9, 10):
-        clock["now"] = datetime(2026, 12, 6, hh, 45, tzinfo=TZ)
-        await social.Social.daily_greeting.coro(cog)      # ei uutta yritystä
-    assert len(calls) == 1 and notes == ["admin"]
+    clock["now"] = datetime(2026, 12, 6, 9, 45, tzinfo=TZ)
+    await social.Social.daily_greeting.coro(cog)          # sama tunti: ei uutta yritystä
+    clock["now"] = datetime(2026, 12, 6, 10, 0, tzinfo=TZ)
+    await social.Social.daily_greeting.coro(cog)          # seuraava tunti: onnistuu
+    assert len(calls) == 2 and notes == ["admin"]
 
 
 async def test_greeting_skipped_by_weather_only_once(db, monkeypatch):
@@ -534,74 +539,107 @@ def test_play_window_ignores_rain_after_dark():
     assert day.window(22, 23) is day
 
 
-async def test_greeting_not_repeated_when_later_step_crashes(db, monkeypatch):
-    """Jos tervehdys meni jo Instagramiin mutta myöhempi vaihe kaatuu, sitä ei julkaista uudelleen.
-
-    Aiemmin päivä merkittiin tehdyksi vasta lopuksi, joten kaatuminen julkaisun jälkeen
-    toisti saman tervehdyksen vartin välein klo 8–11.
-    """
+def _greeting_cog(db, clock, send_to, stories_on_instagram=None, publish=None):
+    """Kelitervehdyksen testiapuri: väärennetty botti, Instagram ja julkaisu."""
     from types import SimpleNamespace
 
     from lakeusbot.cogs import social
     from lakeusbot.stories import Story
 
-    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
-    published = []
+    builds = []
 
     async def fake_build():
+        builds.append(1)
         return Story(b"mp4", "keli.mp4", "Komia keli"), True
 
     async def fake_holiday(day=None, upcoming=False):
         return None
+
+    class IG:
+        configured = stories_on_instagram is not None
+
+        async def stories_since(self, since):
+            if isinstance(stories_on_instagram, Exception):
+                raise stories_on_instagram
+            return stories_on_instagram
+
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(now=lambda: clock["now"], send_to=send_to,
+                              config=SimpleNamespace(instagram_auto=stories_on_instagram is not None))
+    cog.db = db
+    cog.build_greeting, cog.build_holiday = fake_build, fake_holiday
+    cog.publish_story = publish
+    cog.can_publish = lambda auto=True: publish is not None
+    cog.__dict__["_ig"] = IG()
+    return cog, builds
+
+
+async def test_greeting_not_repeated_when_instagram_shows_story(db, monkeypatch):
+    """Instagram julkaisi tarinan, mutta myöhempi vaihe kaatui: Instagram näyttää tarinan, joten
+    uutta yritystä ei tehdä (tänä aamuna tuplat syntyivät juuri näin)."""
+    from lakeusbot.cogs import social
+
+    monkeypatch.setattr(social.Social, "instagram", property(lambda self: self.__dict__["_ig"]))
+    clock = {"now": datetime(2026, 12, 7, 8, 0, tzinfo=TZ)}
+    published, notes = [], []
 
     async def fake_publish(story, **kw):
         published.append(story.filename)
         return True, []
 
-    async def crashing_send(*a, **kw):
-        raise RuntimeError("Discord kaatui")
+    async def send_to(key, **kw):
+        if key == "social":
+            raise RuntimeError("Discord kaatui")
+        notes.append(key)
 
-    cog = social.Social.__new__(social.Social)
-    cog.bot = SimpleNamespace(now=lambda: now, send_to=crashing_send)
-    cog.db = db
-    cog.build_greeting, cog.build_holiday, cog.publish_story = fake_build, fake_holiday, fake_publish
-    cog.can_publish = lambda auto=True: True
-    for _ in range(3):
-        await cog.post_greeting_if_nice(now)
+    cog, _ = _greeting_cog(db, clock, send_to, stories_on_instagram=1, publish=fake_publish)
+    for hh in (8, 9, 10):
+        clock["now"] = datetime(2026, 12, 7, hh, 0, tzinfo=TZ)
+        await cog.post_greeting_if_nice(clock["now"])
     assert published == ["keli.mp4"]
 
 
-async def test_greeting_not_retried_when_nothing_published(db):
-    """Epäonnistunutta tervehdystä ei yritetä uudelleen (tuplien riski), vaan ylläpito saa ilmoituksen."""
-    from types import SimpleNamespace
-
+async def test_greeting_retried_only_when_instagram_confirms_nothing_went_out(db, monkeypatch):
     from lakeusbot.cogs import social
-    from lakeusbot.stories import Story
 
-    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
-    tries = []
+    monkeypatch.setattr(social.Social, "instagram", property(lambda self: self.__dict__["_ig"]))
+    clock = {"now": datetime(2026, 12, 7, 8, 0, tzinfo=TZ)}
+    results = iter([(False, []), (True, [])])
 
-    async def fake_build():
-        tries.append(1)
-        return Story(b"mp4", "keli.mp4", "Komia keli"), True
+    async def failing_then_ok(story, **kw):
+        return next(results)
 
-    async def fake_holiday(day=None, upcoming=False):
-        return None
-
-    notes = []
-
-    async def no_channel(key, **kw):
-        notes.append(key)
+    async def send_to(key, **kw):
         return False
 
-    cog = social.Social.__new__(social.Social)
-    cog.bot = SimpleNamespace(now=lambda: now, send_to=no_channel)
-    cog.db = db
-    cog.build_greeting, cog.build_holiday = fake_build, fake_holiday
-    cog.can_publish = lambda auto=True: False
-    assert not await cog.post_greeting_if_nice(now)
-    assert not await cog.post_greeting_if_nice(now)
-    assert len(tries) == 1 and "admin" in notes
+    cog, builds = _greeting_cog(db, clock, send_to, stories_on_instagram=0, publish=failing_then_ok)
+    assert not await cog.post_greeting_if_nice(clock["now"])
+    clock["now"] = datetime(2026, 12, 7, 9, 0, tzinfo=TZ)
+    assert await cog.post_greeting_if_nice(clock["now"])          # Instagramissa ei tarinaa: yritetään
+    assert len(builds) == 2
+
+
+async def test_greeting_not_retried_when_instagram_cannot_be_checked(db, monkeypatch):
+    from lakeusbot.cogs import social
+
+    monkeypatch.setattr(social.Social, "instagram", property(lambda self: self.__dict__["_ig"]))
+    clock = {"now": datetime(2026, 12, 7, 8, 0, tzinfo=TZ)}
+
+    async def failing(story, **kw):
+        return False, []
+
+    async def send_to(key, **kw):
+        return False
+
+    for check in (RuntimeError("Meta ei vastaa"), None):       # tarkistus kaatuu / Instagram ei käytössä
+        await db.set_setting(social.GREETING_STARTED_KEY, "")
+        await db.set_setting(social.LAST_GREETING_KEY, "")
+        clock["now"] = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+        cog, builds = _greeting_cog(db, clock, send_to, stories_on_instagram=check, publish=failing)
+        await cog.post_greeting_if_nice(clock["now"])
+        clock["now"] = datetime(2026, 12, 7, 9, 0, tzinfo=TZ)
+        await cog.post_greeting_if_nice(clock["now"])
+        assert len(builds) == 1
 
 
 async def test_unexpected_instagram_error_does_not_escape(monkeypatch):

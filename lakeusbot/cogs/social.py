@@ -145,7 +145,8 @@ SKIPPED_GREETING_KEY = "greeting.skipped_date"   # päivä, jolloin sää esti t
 WEEKLY_WEATHER_HOURS = 2                # viikkarin sää: havainnot kisan alusta näin monta tuntia
 PLAY_START_HOUR, PLAY_END_HOUR = 9, 21   # heittoaika kelin tasoa varten: klo 9 – auringonlasku (enintään 21)
 GREETING_WINDOW_HOURS = 3   # tervehdys tehdään klo GREETING_HOUR … +3 h, jos se ei ole vielä mennyt
-GREETING_TRY_KEY = "greeting.try"   # päivä, jona tervehdystä on jo yritetty: yksi yritys päivässä
+GREETING_TRY_KEY = "greeting.try"   # viimeisin yritys (päivä:tunti): enintään yksi yritys tunnissa
+GREETING_STARTED_KEY = "greeting.started"   # epäonnistuneen julkaisuyrityksen alkuhetki (Instagram-tarkistusta varten)
 LAST_CLUB_WEEK_KEY = "club_week.last_date"
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
 FORMAT_CHOICES = [
@@ -771,27 +772,29 @@ class Social(commands.Cog):
     # -------------------------------------------------------------- #
     # Aamun kelitervehdys
     # -------------------------------------------------------------- #
-    # YKSI YRITYS PÄIVÄSSÄ: klo GREETING_HOUR, tai ensimmäisellä tarkistuksella GREETING_WINDOW_HOURS
-    # tunnin sisällä, jos botti käynnistyy vasta klo 8 jälkeen. Epäonnistunutta julkaisua ei yritetä
-    # uudelleen, koska uusinta voi tuottaa tuplajulkaisuja (somepalvelu on voinut ottaa julkaisun
-    # vastaan, vaikka vastaus epäonnistui). Epäonnistumisesta ilmoitetaan ylläpidon kanavalle, ja
-    # tervehdyksen voi julkaista käsin: /julkaisu formaatti:Keli.
+    # Yritetään klo GREETING_HOUR alkaen GREETING_WINDOW_HOURS tunnin ajan, enintään KERRAN TUNNISSA.
+    # Uusi yritys tehdään vain, jos edellinen epäonnistui JA Instagramin rajapinta vahvistaa, ettei
+    # tilille ole tullut tarinaa edellisen yrityksen jälkeen. Näin tuplia ei synny, vaikka Instagram
+    # olisi julkaissut tarinan ja vain vastaus olisi epäonnistunut. Jos tarkistus ei onnistu, uutta
+    # yritystä ei tehdä. Epäonnistumisista ilmoitetaan ylläpidon kanavalle.
     @tasks.loop(minutes=15)
     async def daily_greeting(self) -> None:
         now = self.bot.now()
         hour = self.bot.config.greeting_hour
         if hour is None or not hour <= now.hour < hour + GREETING_WINDOW_HOURS:
             return
-        today = now.date().isoformat()
-        if await self.db.get_setting(GREETING_TRY_KEY) == today:
+        slot = f"{now.date().isoformat()}:{now.hour}"
+        if await self.db.get_setting(GREETING_TRY_KEY) == slot:
             return
-        await self.db.set_setting(GREETING_TRY_KEY, today)
+        await self.db.set_setting(GREETING_TRY_KEY, slot)
         try:
             await self.post_greeting_if_nice(now)
-        except Exception as exc:
-            log.exception("Kelitervehdys epäonnistui; ei yritetä uudelleen tänään")
-            await self._tell_admin(f"Kelitervehdys epäonnistui tänään eikä sitä yritetä uudelleen: {exc}. "
-                                   "Julkaise tarvittaessa käsin: /julkaisu formaatti:Keli.")
+        except Exception as exc:   # esim. sääennuste ei vastannut: mitään ei julkaistu
+            log.exception("Kelitervehdys epäonnistui")
+            last = now.hour >= hour + GREETING_WINDOW_HOURS - 1
+            await self._tell_admin(f"Kelitervehdys epäonnistui: {exc}. "
+                                   + ("Ei yritetä enää tänään; julkaise tarvittaessa käsin: /julkaisu formaatti:Keli."
+                                      if last else "Uusi yritys tunnin päästä."))
 
     async def post_greeting_if_nice(self, now: datetime | None = None) -> bool:
         """Julkaisee kelitervehdyksen, jos keli on komia eikä tänään ole vielä julkaistu.
@@ -802,22 +805,24 @@ class Social(commands.Cog):
         suoraan Instagramiin tarinana. Lisäksi se lähetetään Discordin somekanavalle,
         jos sellainen on asetettu (/asetukset social).
         """
-        day = (now or self.bot.now()).date()
-        today = day.isoformat()
+        now = now or self.bot.now()
+        today = now.date().isoformat()
         if today in (await self.db.get_setting(LAST_GREETING_KEY), await self.db.get_setting(SKIPPED_GREETING_KEY)):
             return False
+        started = await self.db.get_setting(GREETING_STARTED_KEY) or ""
+        if started.startswith(today) and not await self._safe_to_retry(datetime.fromisoformat(started)):
+            await self.db.set_setting(LAST_GREETING_KEY, today)   # ei enää yrityksiä tänään
+            return False
         # Juhlapäivänä juhlatervehdys kelitervehdyksen sijaan, kelistä riippumatta.
-        holiday = await self.build_holiday(day)
+        holiday = await self.build_holiday(now.date())
         story, nice = (holiday, True) if holiday is not None else await self.build_greeting()
         if not nice:
             log.info("Kelitervehdys ohitettu tänään: liian kylmä, ukkosta tai kova tuuli")
             await self.db.set_setting(SKIPPED_GREETING_KEY, today)
             return False
-        # Päivä merkitään tehdyksi ENNEN julkaisua. Aiemmin merkintä tehtiin vasta lopuksi, joten jos
-        # julkaisu meni Instagramiin mutta jokin myöhempi vaihe kaatui (esim. Facebookin aikakatkaisu),
-        # sama tervehdys julkaistiin uudelleen jokaisella yrityksellä klo 8–11. Kaksoisjulkaisu on pahempi
-        # kuin väliin jäänyt tervehdys, joten uutta yritystä ei tehdä.
-        await self.db.set_setting(LAST_GREETING_KEY, today)
+        # Yrityksen alkuhetki talteen ennen julkaisua: seuraava yritys tarkistaa Instagramista,
+        # onko tämän hetken jälkeen tullut tarina (eli menikö tämä yritys sittenkin läpi).
+        await self.db.set_setting(GREETING_STARTED_KEY, self.bot.now().isoformat())
         done = False
         try:
             if self.can_publish():
@@ -826,12 +831,32 @@ class Social(commands.Cog):
             if await self.bot.send_to("social", content=content, files=[file]):
                 done = True
         except Exception:
-            log.exception("Kelitervehdyksen julkaisu kaatui kesken; ei yritetä uudelleen tänään")
+            log.exception("Kelitervehdyksen julkaisu kaatui kesken")
             done = False
-        if not done:
-            await self._tell_admin("Kelitervehdyksen julkaisu epäonnistui tänään, eikä sitä yritetä uudelleen. "
-                                   "Julkaise tarvittaessa käsin: /julkaisu formaatti:Keli.")
+        if done:
+            await self.db.set_setting(LAST_GREETING_KEY, today)
+        else:
+            await self._tell_admin("Kelitervehdyksen julkaisu epäonnistui. Uusi yritys tunnin päästä vain, jos "
+                                   "Instagramissa ei näy uutta tarinaa.")
         return done
+
+    async def _safe_to_retry(self, since: datetime) -> bool:
+        """Saako epäonnistuneen tervehdyksen yrittää uudelleen: vain jos Instagram vahvistaa,
+        ettei edellisen yrityksen jälkeen ole julkaistu tarinaa."""
+        if not (self.bot.config.instagram_auto and self.instagram.configured):
+            log.info("Kelitervehdystä ei yritetä uudelleen: Instagramista ei voi tarkistaa, menikö edellinen läpi")
+            return False
+        try:
+            count = await self.instagram.stories_since(since - timedelta(minutes=1))
+        except Exception as exc:
+            log.warning("Instagramin tarinoita ei voitu tarkistaa: %s", exc)
+            await self._tell_admin(f"Kelitervehdystä ei yritetty uudelleen: Instagramin tarinoita ei voitu tarkistaa ({exc}).")
+            return False
+        if count:
+            log.info("Kelitervehdys oli sittenkin julkaistu Instagramiin (%d tarinaa): ei uutta yritystä", count)
+            await self._tell_admin("Kelitervehdys näkyy Instagramissa, vaikka julkaisu ilmoitti virheestä. Ei uutta yritystä.")
+            return False
+        return True
 
     async def _tell_admin(self, text: str) -> None:
         """Ilmoitus ylläpidon kanavalle. Ei kaada mitään, jos kanavaa ei ole tai Discord ei vastaa."""
