@@ -51,7 +51,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ]),
     ("🔧 Ylläpito", [
         ("/ohje · /tila", "tämä komentolista ja botin tila"),
-        ("/paivita", "hae tiedot, päivitä kalenterit tai lähetä aamukooste heti (ylläpitäjä)"),
+        ("/paivita", "hae tiedot, päivitä kalenterit ja CLUB-roolit tai lähetä aamukooste heti (ylläpitäjä)"),
         ("/asetukset", "valitse ilmoituskanavat (ylläpitäjä)"),
         ("/julkaisu", "tarinat ja yhteystesti: esikatselu, Discord ja/tai Instagram (ylläpitäjä)"),
         ("/rata aseta", "merkitse kotirata auki tai kiinni (ylläpitäjä)"),
@@ -70,6 +70,7 @@ REFRESH_CHOICES = [
     app_commands.Choice(name="Kiekot", value="discs"),
     app_commands.Choice(name="Päivittäinen kooste (lähetä nyt)", value="digest"),
     app_commands.Choice(name="Nettisivun kisakalenterit", value="calendar"),
+    app_commands.Choice(name="Seuran jäsenet ja CLUB-roolit (Metrix)", value="club"),
 ]
 
 
@@ -148,6 +149,9 @@ class Admin(commands.Cog):
                 text = f"Uusia tuloksia: {await jobs.update_results()}."
             elif mita.value == "digest":
                 text = f"Kooste lähetetty {await jobs.post_digest()} kanavalle (vain asetetuille kanaville)."
+            elif mita.value == "club":
+                new = await jobs.update_club_members()
+                text = f"Seuran Metrix-jäsenlista haettu ({new} uutta) ja CLUB-roolit tarkistettu. Muutokset näkyvät ylläpidon kanavalla."
             elif mita.value == "calendar":
                 calendar = self.bot.get_cog("Calendar")
                 text = await calendar.refresh_text() if calendar else "Kalenteriosa ei ole käytössä."

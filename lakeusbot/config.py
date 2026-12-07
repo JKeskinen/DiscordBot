@@ -143,6 +143,7 @@ class Config:
     finland_lookahead_days: int = 14
     announce_on_first_run: bool = False
     club_role: str = "CLUB"              # Discord-rooli seuran Metrix-jäsenille (/edut)
+    club_auto_match: bool = False        # tunnista jäsenet nimestä ja poista CLUB muilta (vaatii Server Members Intentin)
     club_welcome: str = "Tervetuloa, {nimi}! Olet seuran {seura} jäsen ja sait CLUB-roolin. 🥏"
     welcome_new_members: bool = False   # uusi jäsen saa yksityisviestin (vaatii Server Members Intentin)
     found_discs_inbox: bool = False     # löytökiekkojen ilmoituskanava (vaatii Message Content Intentin)
@@ -215,6 +216,7 @@ class Config:
             club_name=os.environ.get("CLUB_NAME", "Lakeus Disc Golf").strip(),
             metrix_club_id=os.environ.get("METRIX_CLUB_ID", "").strip(),
             club_role=os.environ.get("CLUB_ROLE", "CLUB").strip(),
+            club_auto_match=_bool("CLUB_AUTO_MATCH", False),
             welcome_new_members=_bool("WELCOME_NEW_MEMBERS", False),
             found_discs_inbox=_bool("FOUND_DISCS_INBOX", False),
             found_discs_keep_days=_int("FOUND_DISCS_KEEP_DAYS", 180),

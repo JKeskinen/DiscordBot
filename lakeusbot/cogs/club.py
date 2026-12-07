@@ -2,14 +2,25 @@
 
     /edut        jäsenedut ja alennuskoodit (näkyy vain komennon antajalle, vain CLUB-roolilla)
 
-CLUB-rooli (nimi asetuksessa CLUB_ROLE) annetaan Discord-käyttäjälle, jonka linkittämä
-Metrix-numero (/pelaaja linkita) on seuran Metrix-jäsenlistalla (METRIX_CLUB_ID).
-Jäsenlista päivitetään kerran päivässä (jobs.py), ja roolit tarkistetaan samalla.
-Rooli poistetaan, jos pelaaja ei ole enää seuran jäsen tai poistaa linkityksensä.
-Käsin annettuihin rooleihin (ilman Metrix-linkitystä) ei kosketa.
+CLUB-rooli (nimi asetuksessa CLUB_ROLE) annetaan Discord-käyttäjälle, jonka Metrix-numero on
+seuran Metrix-jäsenlistalla (METRIX_CLUB_ID). Seuran Metrix-jäsenlista on ainoa totuus: botin
+Metrix-tunnus näkee listan, ja se haetaan kerran päivässä (jobs.py). Roolit tarkistetaan samalla.
+
+Metrix-numero saadaan kahdella tavalla:
+1. Automaattisesti (CLUB_AUTO_MATCH=true): botti vertaa palvelimen jäsenten nimiä (palvelinnimi,
+   näyttönimi tai käyttäjänimi) seuran Metrix-jäsenlistan nimiin. Kun nimi täsmää täsmälleen yhteen
+   jäseneen eikä kukaan muu ole jo linkittänyt sitä numeroa, botti linkittää numeron itse.
+   Pelaajan ei tarvitse tehdä mitään, kunhan Discord-nimi on sama kuin Metrixissä (esim. "Matti Meikäläinen").
+2. Pelaaja itse: /pelaaja linkita metrix:<numero> (jos nimi ei täsmää).
+
+Rooli poistetaan, jos pelaaja ei ole enää seuran Metrix-jäsenlistalla tai poistaa linkityksensä.
+CLUB_AUTO_MATCH=true:n kanssa rooli poistetaan myös kaikilta muilta, joilla se on (esim. käsin
+annettu rooli ilman Metrix-jäsenyyttä). Tämä vaatii Discord Developer Portal → Bot → Server Members
+Intent -valinnan, muuten botti ei käynnisty.
 
 Väärinkäytön estämiseksi:
 - Rooli annetaan vain, jos Metrix-numeron on linkittänyt yksi Discord-käyttäjä.
+- Jos Metrix-jäsenlistan haku epäonnistuu tai lista on tyhjä, rooleja ei poisteta.
 - Jokainen roolin anto ja poisto ilmoitetaan ylläpidon kanavalle (/asetukset admin),
   jotta ylläpito huomaa, jos joku linkittää toisen pelaajan numeron.
 
@@ -70,6 +81,40 @@ def perks_text(perks: list[tuple[str, str, bool]]) -> str:
     return "\n".join(lines)
 
 
+MEMBERS_KEY = "club.metrix_members"   # seuran Metrix-jäsenlistan numerot pilkuilla (päivittäinen haku)
+
+
+def normalize_name(name: str) -> str:
+    """Nimien vertailuun: kirjainkoko ja ylimääräiset välilyönnit eivät haittaa."""
+    return " ".join((name or "").casefold().split())
+
+
+def match_by_name(
+    discord_members: list[tuple[str, list[str]]], metrix_members: list[tuple[str, str]], taken: set[str]
+) -> dict[str, str]:
+    """Discord-käyttäjät, joiden nimi täsmää yksiselitteisesti seuran Metrix-jäseneen: {discord_id: metrix_id}.
+
+    `discord_members` = [(discord_id, [palvelinnimi, näyttönimi, käyttäjänimi])],
+    `metrix_members` = [(metrix_id, nimi)], `taken` = jo linkitetyt Metrix-numerot (ei linkitetä toiselle).
+    Kaksi samannimistä Metrix-jäsentä tai kaksi samannimistä Discord-käyttäjää jätetään väliin.
+    """
+    by_name: dict[str, list[str]] = {}
+    for metrix_id, name in metrix_members:
+        by_name.setdefault(normalize_name(name), []).append(metrix_id)
+    found: dict[str, str] = {}
+    claimed: dict[str, int] = {}
+    for discord_id, names in discord_members:
+        hits: set[str | None] = set()
+        for name in filter(None, names):
+            ids = by_name.get(normalize_name(name), [])
+            if ids:
+                hits.add(ids[0] if len(ids) == 1 else None)   # None = kaksi samannimistä Metrix-jäsentä
+        if len(hits) == 1 and (metrix_id := hits.pop()) is not None and metrix_id not in taken:
+            found[discord_id] = metrix_id
+            claimed[metrix_id] = claimed.get(metrix_id, 0) + 1
+    return {d: m for d, m in found.items() if claimed[m] == 1}
+
+
 class Club(commands.Cog):
     def __init__(self, bot: "LakeusBot"):
         self.bot = bot
@@ -94,8 +139,23 @@ class Club(commands.Cog):
                 return None
         return member
 
+    async def member_ids(self) -> set[str]:
+        """Seuran jäsenten Metrix-numerot roolia varten: seuran Metrix-jäsenlista, jos se on haettu.
+
+        Ilman METRIX_CLUB_ID:tä käytetään botin omaa jäsenlistaa (/seura lisaa).
+        """
+        raw = await self.db.get_setting(MEMBERS_KEY)
+        if self.bot.config.metrix_club_id and raw:
+            return set(raw.split(","))
+        return await self.db.club_member_ids()
+
     async def sync_roles(self, only_discord_id: str | None = None) -> tuple[int, int]:
-        """Antaa ja poistaa CLUB-roolin linkitysten ja seuran jäsenlistan mukaan. Palauttaa (annettu, poistettu)."""
+        """Antaa ja poistaa CLUB-roolin seuran Metrix-jäsenlistan mukaan. Palauttaa (annettu, poistettu).
+
+        Koko palvelimen tarkistus (only_discord_id=None) ja CLUB_AUTO_MATCH=true: ensin linkitetään
+        nimen perusteella tunnistetut jäsenet, ja lopuksi rooli poistetaan kaikilta, joilla ei ole
+        seuran Metrix-jäsenyyttä.
+        """
         guild = self._guild()
         if guild is None or not self.bot.config.club_role:
             return 0, 0
@@ -103,21 +163,29 @@ class Club(commands.Cog):
         if role is None:
             log.warning("Discordista ei löydy roolia '%s' (CLUB_ROLE)", self.bot.config.club_role)
             return 0, 0
-        members = await self.db.club_member_ids()
+        members = await self.member_ids()
+        full = only_discord_id is None and self.bot.config.club_auto_match and bool(members)
+        everyone: list[discord.Member] = []
+        if full:
+            everyone = [m async for m in guild.fetch_members(limit=None) if not m.bot]
+            await self._link_by_name(everyone)
         links = await self.db.metrix_links()                   # [(discord_id, metrix_id)]
         counts: dict[str, int] = {}
         for _, metrix_id in links:
             counts[metrix_id] = counts.get(metrix_id, 0) + 1
         added = removed = 0
-        for discord_id, metrix_id in links:
-            if only_discord_id and discord_id != only_discord_id:
-                continue
-            member = await self._member(guild, discord_id, fresh=only_discord_id is not None)
-            if member is None:
-                continue
-            should_have = metrix_id in members and counts[metrix_id] == 1
-            has = role in member.roles
-            try:
+        ok_ids: set[str] = set()
+        try:
+            for discord_id, metrix_id in links:
+                if only_discord_id and discord_id != only_discord_id:
+                    continue
+                member = await self._member(guild, discord_id, fresh=only_discord_id is not None)
+                if member is None:
+                    continue
+                should_have = metrix_id in members and counts[metrix_id] == 1
+                if should_have:
+                    ok_ids.add(discord_id)
+                has = role in member.roles
                 if should_have and not has:
                     await member.add_roles(role, reason=f"Seuran Metrix-jäsen ({metrix_id})")
                     added += 1
@@ -127,11 +195,33 @@ class Club(commands.Cog):
                     removed += 1
                     why = "sama Metrix-numero usealla käyttäjällä" if counts[metrix_id] > 1 else "ei seuran jäsenlistalla"
                     await self._notify(f"➖ {member.mention}: rooli {role.name} poistettu ({why}, Metrix {metrix_id}).")
-            except discord.Forbidden:
-                log.warning("Ei oikeutta muuttaa roolia %s: anna botille 'Hallitse rooleja' ja nosta sen rooli ylemmäs",
-                            role.name)
-                return added, removed
+            # Rooli pois myös niiltä, joilla ei ole linkitettyä seuran Metrix-jäsenyyttä (esim. käsin annettu).
+            linked = {d for d, _ in links}
+            for member in everyone:
+                if role in member.roles and str(member.id) not in ok_ids and str(member.id) not in linked:
+                    await member.remove_roles(role, reason="Ei seuran Metrix-jäsenyyttä")
+                    removed += 1
+                    await self._notify(f"➖ {member.mention}: rooli {role.name} poistettu (ei löytynyt seuran Metrix-jäsenlistalta).")
+        except discord.Forbidden:
+            log.warning("Ei oikeutta muuttaa roolia %s: anna botille 'Hallitse rooleja' ja nosta sen rooli ylemmäs",
+                        role.name)
         return added, removed
+
+    async def _link_by_name(self, everyone: list[discord.Member]) -> int:
+        """Linkittää Metrix-numeron itse niille, joiden Discord-nimi täsmää seuran Metrix-jäseneen."""
+        links = await self.db.metrix_links()
+        linked = {d for d, _ in links}
+        members = set(await self.member_ids())
+        metrix_members = [(i, n) for i, n in await self.db.club_members() if i in members]
+        candidates = [(str(m.id), [m.nick or "", m.global_name or "", m.name]) for m in everyone if str(m.id) not in linked]
+        found = match_by_name(candidates, metrix_members, {m for _, m in links})
+        names = dict(metrix_members)
+        for discord_id, metrix_id in found.items():
+            await self.db.set_player(discord_id, metrix=metrix_id)
+            await self._notify(f"🔗 <@{discord_id}> tunnistettiin nimestä: {names[metrix_id]} (Metrix {metrix_id}).")
+        if found:
+            log.info("CLUB: %d jäsentä tunnistettiin nimen perusteella", len(found))
+        return len(found)
 
     async def remove_role(self, discord_id: str) -> None:
         """Linkitys poistettiin: rooli pois, jos sillä oli se."""
@@ -156,6 +246,9 @@ class Club(commands.Cog):
             club = self.bot.config.club_name.lower()
             if profile.available and any(club in c.lower() for c in profile.clubs):
                 await self.db.add_club_member(metrix_id, profile.name, self.bot.now())
+                raw = await self.db.get_setting(MEMBERS_KEY)
+                if raw:   # mukaan heti, ennen seuraavaa päivittäistä jäsenlistan hakua
+                    await self.db.set_setting(MEMBERS_KEY, f"{raw},{metrix_id}")
         await self.sync_roles(str(discord_id))
 
     async def welcome_for(self, discord_id: int) -> str | None:

@@ -412,13 +412,19 @@ class Jobs(commands.Cog):
     async def update_club_members(self) -> int:
         """Lisää seuran Metrix-jäsenlistan pelaajat botin jäsenlistaan. Palauttaa uusien määrän.
 
-        Ketään ei poisteta: ylläpitäjän käsin lisäämät pelaajat säilyvät (/seura).
+        Ketään ei poisteta botin jäsenlistasta (tilastot säilyvät), mutta CLUB-rooli seuraa
+        Metrixin nykyistä jäsenlistaa: seurasta lähtenyt menettää roolin.
         """
         club_id = self.bot.config.metrix_club_id
         if not club_id:
             return 0
         known = await self.db.club_member_ids()
         members = await fetch_club_members(self.bot.http_client, club_id)
+        if not members:   # haku tai sivun lukeminen epäonnistui: ei muuteta jäsenyyksiä eikä rooleja
+            log.warning("Seuran Metrix-jäsenlista oli tyhjä, rooleja ei tarkisteta")
+            return 0
+        # Nykyinen Metrix-jäsenlista ratkaisee CLUB-roolin (cogs/club.py).
+        await self.db.set_setting("club.metrix_members", ",".join(i for i, _ in members))
         new = 0
         for metrix_id, name in members:
             if metrix_id not in known:

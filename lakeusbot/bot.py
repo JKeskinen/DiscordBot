@@ -60,8 +60,9 @@ CHANNEL_KEYS = {
 class LakeusBot(commands.Bot):
     def __init__(self, config: Config):
         intents = discord.Intents.default()
-        # Uusien jäsenten tervehdys tarvitsee Server Members Intentin (Developer Portal → Bot).
-        intents.members = config.welcome_new_members
+        # Uusien jäsenten tervehdys ja CLUB-roolin automaattinen tarkistus tarvitsevat
+        # Server Members Intentin (Developer Portal → Bot).
+        intents.members = config.welcome_new_members or config.club_auto_match
         # Löytökiekkojen ilmoituskanava lukee viestien tekstin: Message Content Intent (Developer Portal → Bot).
         intents.message_content = config.found_discs_inbox
         super().__init__(
