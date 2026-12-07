@@ -178,3 +178,30 @@ async def test_visitor_sheet_read_at_most_twice(db):
         clock["now"] = datetime(2026, 6, 1, hh, mm, tzinfo=tz)   # maanantai ja kuun 1.
         await Visitors.report_tick.coro(cog)
     assert reads == ["10:00", "12:00"]
+
+
+async def test_visitor_reports_paused_in_winter(db):
+    """Talvitauko: marras–maaliskuussa kävijätaulukkoa ei lueta eikä raportteja tehdä."""
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs.visitors import Visitors
+
+    reads = []
+    cog = Visitors.__new__(Visitors)
+    cog.db = db
+    clock = {"now": None}
+    cog.bot = SimpleNamespace(config=SimpleNamespace(visitor_report_hour=10), now=lambda: clock["now"])
+
+    async def days():
+        reads.append(clock["now"].date())
+        return []
+
+    async def post(now, days_, late):
+        return False
+
+    cog.days, cog.post_week, cog.post_month = days, post, post
+    tz = ZoneInfo("Europe/Helsinki")
+    for d in (datetime(2026, 12, 7, 10, tzinfo=tz), datetime(2027, 3, 1, 10, tzinfo=tz), datetime(2027, 4, 5, 10, tzinfo=tz)):
+        clock["now"] = d
+        await Visitors.report_tick.coro(cog)
+    assert [r.month for r in reads] == [4]
