@@ -9,6 +9,10 @@ Metrix-tunnus näkee listan, ja se haetaan kerran päivässä (jobs.py). Roolit 
 Metrix-numeron pelaaja linkittää itse: /pelaaja linkita metrix:<numero>. (Metrix ei kerro
 pelaajan Discord-tunnusta, joten botti ei voi päätellä numeroa itse.)
 
+Seuran jäsenen palvelinnimeksi asetetaan hänen oikea nimensä Metrixin jäsenlistalta, jotta
+muut tietävät, kuka on kyseessä (ei pelkkä nimimerkki). Botti tarvitsee oikeuden "Hallitse lempinimiä".
+Nimi palautetaan päivittäisessä tarkistuksessa, jos jäsen vaihtaa sen.
+
 Rooli poistetaan, jos pelaaja ei ole enää seuran Metrix-jäsenlistalla tai poistaa linkityksensä.
 Käsin annettuihin rooleihin (ilman Metrix-linkitystä) ei kosketa.
 
@@ -18,7 +22,7 @@ Väärinkäytön estämiseksi:
 - Jokainen roolin anto ja poisto ilmoitetaan ylläpidon kanavalle (/asetukset admin),
   jotta ylläpito huomaa, jos joku linkittää toisen pelaajan numeron.
 
-Botti tarvitsee oikeuden "Hallitse rooleja", ja sen oman roolin pitää olla roolilistassa
+Botti tarvitsee oikeudet "Hallitse rooleja" ja "Hallitse lempinimiä", ja sen oman roolin pitää olla roolilistassa
 CLUB-roolin yläpuolella.
 
 Kun seuran jäsen linkittää Metrix-numeronsa ja saa roolin, botti vastaa tervehdyksellä
@@ -122,6 +126,7 @@ class Club(commands.Cog):
             log.warning("Discordista ei löydy roolia '%s' (CLUB_ROLE)", self.bot.config.club_role)
             return 0, 0
         members = await self.member_ids()
+        names = dict(await self.db.club_members())              # Metrix-ID -> oikea nimi Metrixistä
         links = await self.db.metrix_links()                   # [(discord_id, metrix_id)]
         counts: dict[str, int] = {}
         for _, metrix_id in links:
@@ -136,6 +141,8 @@ class Club(commands.Cog):
                     continue
                 should_have = metrix_id in members and counts[metrix_id] == 1
                 has = role in member.roles
+                if should_have:
+                    await self._set_real_name(member, names.get(metrix_id, ""))
                 if should_have and not has:
                     await member.add_roles(role, reason=f"Seuran Metrix-jäsen ({metrix_id})")
                     added += 1
@@ -149,6 +156,20 @@ class Club(commands.Cog):
             log.warning("Ei oikeutta muuttaa roolia %s: anna botille 'Hallitse rooleja' ja nosta sen rooli ylemmäs",
                         role.name)
         return added, removed
+
+    async def _set_real_name(self, member: discord.Member, name: str) -> None:
+        """Seuran jäsenen palvelinnimeksi oikea nimi Metrixistä, jotta muut tietävät, kuka on kyseessä.
+
+        Discordin nimen raja on 32 merkkiä. Palvelimen omistajan ja botin roolia ylempien nimeä
+        Discord ei anna vaihtaa: silloin nimi jää ennalleen.
+        """
+        name = name.strip()[:32]
+        if not name or member.nick == name:
+            return
+        try:
+            await member.edit(nick=name, reason="Seuran jäsen: oikea nimi Metrixistä")
+        except discord.HTTPException as exc:   # Forbidden: ei oikeutta "Hallitse lempinimiä" tai omistaja
+            log.info("Nimeä ei voitu vaihtaa käyttäjälle %s: %s", member, exc)
 
     async def remove_role(self, discord_id: str) -> None:
         """Linkitys poistettiin: rooli pois, jos sillä oli se."""

@@ -50,8 +50,11 @@ async def test_sync_roles_removes_non_members(db, now):
         async def remove_roles(self, r, reason=""):
             self.roles.remove(r)
 
+        async def edit(self, nick=None, reason=""):
+            self.nick = nick
+
     people = {
-        1: Member(id=1, nick="Matti Meikäläinen", global_name=None, name="m", bot=False, roles=[], mention="@m"),
+        1: Member(id=1, nick="mattiboi", global_name=None, name="m", bot=False, roles=[], mention="@m"),
         2: Member(id=2, nick=None, global_name="Lähtenyt Pelaaja", name="l", bot=False, roles=[role], mention="@l"),
         3: Member(id=3, nick=None, global_name="Käsin Annettu", name="k", bot=False, roles=[role], mention="@k"),
     }
@@ -81,3 +84,4 @@ async def test_sync_roles_removes_non_members(db, now):
     assert (added, removed) == (1, 1)
     assert role in people[1].roles and role not in people[2].roles
     assert role in people[3].roles                                     # käsin annettuun rooliin ei kosketa
+    assert people[1].nick == "Matti Meikäläinen" and people[2].nick is None   # jäsenelle oikea nimi Metrixistä
