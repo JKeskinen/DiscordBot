@@ -17,6 +17,9 @@ Vastauksen rakenne (lyhennettynä):
         "SubCompetitions": [...]    # monikierroksisen kisan kierrokset
     }}
 
+Metrix antaa tulokset vain noin vuoden ajalta: vanhemmista kisoista rajapinta
+palauttaa virheen. Siksi botti tallentaa tulokset omaan arkistoonsa (db.py, archive_results).
+
 Ennen kuin kierros on pelattu, `PlayerResults` sisältää tyhjiä listoja ja
 kaikilla on `Sum` 0. Silloin kisalla ei vielä ole tuloksia.
 """
@@ -32,10 +35,24 @@ from .http import HttpClient
 API_URL = "https://discgolfmetrix.com/api.php?content=result&id={id}"
 
 
+def _holes_played(result: dict[str, Any]) -> int:
+    """Montako väylää pelaaja on heittänyt."""
+    holes = result.get("PlayerResults") or []
+    return sum(1 for h in holes if isinstance(h, dict) and h.get("Result") not in (None, ""))
+
+
 def _played(result: dict[str, Any]) -> bool:
     """True, jos pelaaja on heittänyt vähintään yhden väylän."""
-    holes = result.get("PlayerResults") or []
-    return any(isinstance(h, dict) and h.get("Result") not in (None, "") for h in holes)
+    return _holes_played(result) > 0
+
+
+def _par(tracks: list[Any]) -> int | None:
+    """Radan par väylien pareista (None, jos jokin par puuttuu)."""
+    pars = [t.get("Par") for t in tracks if isinstance(t, dict)]
+    try:
+        return sum(int(p) for p in pars) if pars else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _diff_text(value: Any) -> str:
@@ -87,9 +104,11 @@ def parse_results_json(text: str) -> CompetitionResults | None:
             total=str(r.get("Sum") or ""),
             to_par=_diff_text(r.get("Diff")),
             metrix_id=str(r.get("UserID") or ""),
+            holes=_holes_played(r),
         )
         for r in played
     ]
+    tracks = [t for t in comp.get("Tracks") or [] if isinstance(t, dict)]
     return CompetitionResults(
         competition_id=str(comp.get("ID") or ""),
         name=html.unescape(comp.get("Name") or ""),
@@ -98,8 +117,26 @@ def parse_results_json(text: str) -> CompetitionResults | None:
         date=str(comp.get("Date") or ""),
         time=str(comp.get("Time") or ""),
         course=html.unescape(str(comp.get("CourseName") or "")).replace("&rarr;", "→"),
+        course_id=str(comp.get("CourseID") or ""),
+        holes=len(tracks),
+        par=_par(tracks),
+        metrix_type=str(comp.get("Type") or ""),
     )
+
+
+def sub_competition_ids(text: str) -> list[str]:
+    """Monikierroksisen kisan kierrosten (tai sarjan osakisojen) numerot, esim. seuranmestaruuden kierrokset."""
+    data = json.loads(text)
+    comp = data.get("Competition") if isinstance(data, dict) else None
+    subs = (comp or {}).get("SubCompetitions") or []
+    return [str(c.get("ID")) for c in subs if isinstance(c, dict) and c.get("ID")]
 
 
 async def fetch_results(http: HttpClient, competition_id: str) -> CompetitionResults | None:
     return parse_results_json(await http.get_text(API_URL.format(id=competition_id)))
+
+
+async def fetch_results_with_rounds(http: HttpClient, competition_id: str) -> tuple[CompetitionResults | None, list[str]]:
+    """(tulokset, kierrosten numerot). Kierrokset arkistoidaan erikseen (rataennätys lasketaan kierroksista)."""
+    text = await http.get_text(API_URL.format(id=competition_id))
+    return parse_results_json(text), sub_competition_ids(text)

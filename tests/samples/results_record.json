@@ -1,0 +1,551 @@
+{
+ "Competition": {
+  "ID": 9000001,
+  "Name": "Viikkokisat &rarr; Testiradan viikkarit #10 ISÄNTÄNÄ: TESTI OY",
+  "Type": "8",
+  "Date": "2026-09-08",
+  "Time": "18:00:00",
+  "CourseName": "Testirata &rarr; NEW 2026",
+  "CourseID": 46755,
+  "Results": [
+   {
+    "UserID": "1000",
+    "Name": "Testi Pelaaja",
+    "ClassName": "Gold RPA",
+    "CountryCode": "FI",
+    "Group": "5",
+    "PlayerResults": [
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 1,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     }
+    ],
+    "Penalty": null,
+    "Sum": 51,
+    "Diff": -10,
+    "DNF": null,
+    "BUETotal": "",
+    "GRHTotal": "",
+    "OCPTotal": "",
+    "ICPTotal": "",
+    "IBPTotal": "",
+    "PenaltiesTotal": "",
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 1,
+    "OrderNumber": 1
+   },
+   {
+    "UserID": "1001",
+    "Name": "Matti Meikäläinen",
+    "ClassName": "Gold RPA",
+    "CountryCode": "FI",
+    "Group": "4",
+    "PlayerResults": [
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "5",
+      "Diff": 1,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "5",
+      "Diff": 1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     }
+    ],
+    "Penalty": null,
+    "Sum": 54,
+    "Diff": -7,
+    "DNF": null,
+    "BUETotal": "",
+    "GRHTotal": "",
+    "OCPTotal": "",
+    "ICPTotal": "",
+    "IBPTotal": "",
+    "PenaltiesTotal": "",
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 2,
+    "OrderNumber": 2
+   },
+   {
+    "UserID": "1002",
+    "Name": "maija mallikas",
+    "ClassName": "Gold RPA",
+    "CountryCode": "FI",
+    "Group": "7",
+    "PlayerResults": [
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     }
+    ],
+    "Penalty": null,
+    "Sum": 55,
+    "Diff": -6,
+    "DNF": null,
+    "BUETotal": "",
+    "GRHTotal": "",
+    "OCPTotal": "",
+    "ICPTotal": "",
+    "IBPTotal": "",
+    "PenaltiesTotal": "",
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 3,
+    "OrderNumber": 3
+   },
+   {
+    "UserID": "1003",
+    "Name": "Keijo Keksitty",
+    "ClassName": "Gold RPA",
+    "CountryCode": "FI",
+    "Group": "5",
+    "PlayerResults": [
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "5",
+      "Diff": 1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "4",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": -1,
+      "OB": null
+     },
+     {
+      "Result": "3",
+      "Diff": 0,
+      "OB": null
+     },
+     {
+      "Result": "2",
+      "Diff": -1,
+      "OB": null
+     },
+     [],
+     []
+    ],
+    "Penalty": null,
+    "Sum": 55,
+    "Diff": -6,
+    "DNF": null,
+    "BUETotal": "",
+    "GRHTotal": "",
+    "OCPTotal": "",
+    "ICPTotal": "",
+    "IBPTotal": "",
+    "PenaltiesTotal": "",
+    "PreviousRoundsSum": null,
+    "PreviousRoundsDiff": null,
+    "Place": 3,
+    "OrderNumber": 3
+   }
+  ],
+  "Tracks": [
+   {
+    "Number": "1",
+    "NumberAlt": "",
+    "Par": "3"
+   },
+   {
+    "Number": "2",
+    "NumberAlt": "",
+    "Par": "3"
+   },
+   {
+    "Number": "3",
+    "NumberAlt": "",
+    "Par": "3"
+   },
+   {
+    "Number": "4",
+    "NumberAlt": "",
+    "Par": "4"
+   },
+   {
+    "Number": "5",
+    "NumberAlt": "",
+    "Par": "4"
+   },
+   {
+    "Number": "6",
+    "NumberAlt": "",
+    "Par": "3"
+   },
+   {
+    "Number": "7",
+    "NumberAlt": "",
+    "Par": "4"
+   },
+   {
+    "Number": "8",
+    "NumberAlt": "",
+    "Par": "3"
+   },
+   {
+    "Number": "9",
+    "NumberAlt": "",
+    "Par": "3"
+   },
+   {
+    "Number": "10",
+    "NumberAlt": "",
+    "Par": "4"
+   },
+   {
+    "Number": "11",
+    "NumberAlt": "",
+    "Par": "4"
+   },
+   {
+    "Number": "12",
+    "NumberAlt": "",
+    "Par": "3"
+   },
+   {
+    "Number": "13",
+    "NumberAlt": "",
+    "Par": "4"
+   },
+   {
+    "Number": "14",
+    "NumberAlt": "",
+    "Par": "4"
+   },
+   {
+    "Number": "15",
+    "NumberAlt": "",
+    "Par": "3"
+   },
+   {
+    "Number": "16",
+    "NumberAlt": "",
+    "Par": "3"
+   },
+   {
+    "Number": "17",
+    "NumberAlt": "",
+    "Par": "3"
+   },
+   {
+    "Number": "18",
+    "NumberAlt": "",
+    "Par": "3"
+   }
+  ],
+  "SubCompetitions": [],
+  "WeeklyHC": []
+ }
+}

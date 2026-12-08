@@ -87,6 +87,7 @@ class ResultRow:
     total: str = ""                # heittojen summa
     to_par: str = ""               # tulos suhteessa pariin, esim. "-3"
     metrix_id: str = ""            # Metrixin pelaaja-ID, jos tiedossa
+    holes: int = 0                 # pelattujen väylien määrä (täysi kierros = CompetitionResults.holes)
 
 
 @dataclass
@@ -109,6 +110,10 @@ class CompetitionResults:
     date: str = ""                 # pelipäivä Metrixin rajapinnasta, esim. "2026-09-20"
     time: str = ""                 # alkamisaika, esim. "14:00:00"
     course: str = ""               # rata ja layout, esim. "Ahonkylä Disc Golf → NEW 2026"
+    course_id: str = ""            # layoutin Metrix-numero, esim. "46755" (rataennätykset lasketaan layoutittain)
+    holes: int = 0                 # väylien määrä
+    par: int | None = None         # radan par (väylien parien summa)
+    metrix_type: str = ""          # Metrixin kisatyyppi numerona (esim. 6 = parikisa, 10–13 = PDGA)
 
     def podium_by_class(self, top: int = 3) -> dict[str, list[ResultRow]]:
         """Palauttaa jokaisen luokan kolme parasta (tasapisteet mukaan lukien)."""

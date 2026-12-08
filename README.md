@@ -35,6 +35,7 @@ komennot ja niiden valinnat.
 | `/seura pisteet` | Seuran pistekisa: viikko, kuukausi tai kausi |
 | `/seura tilasto` · `/seura jasenet` | Seuran pelaajien palkintosijat ja seuratut pelaajat |
 | `/edut` | Seuran jäsenedut ja alennuskoodit (vain CLUB-roolilla). Rooli tulee seuran Metrix-jäsenille, jotka ovat linkittäneet numeronsa (`/pelaaja linkita metrix:`). Jäsenen palvelinnimeksi tulee hänen oikea nimensä Metrixistä (botille oikeus *Hallitse lempinimiä*). Seurasta lähtenyt menettää roolin seuraavassa päivittäisessä tarkistuksessa |
+| `/rataennatys nayta [layout]` | Kotiradan rataennätys (± parista, heitot suluissa) ja ennätyksen kehitys. Ennätykseen lasketaan vain viikkarit (yksilö), seuranmestaruuskisat ja SFL-/PDGA-kisat täysiltä kierroksilta (`RECORD_LAYOUTS`, `RECORD_COMPETITIONS`) |
 | `/rata` | Onko kotirata auki, ja kävijälaskurin tilanne: viimeisin päivä, viikko, kuukausi, kausi ja ennätyspäivä |
 | `/pelaaja profiili` | PDGA-profiili ja Metrix-rating: oma, toisen käyttäjän tai numerolla |
 | `/pelaaja linkita` · `/pelaaja poista` | Tallenna tai poista oma PDGA- ja/tai Metrix-numero |
@@ -53,6 +54,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/julkaisu formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, kisat, keli, juhla, tapahtuma, kävijät. Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat. Formaatti *Yhteystesti* tarkistaa Instagram- ja Facebook-yhteyden julkaisematta mitään |
 | `/taustavideo kuva kaytto` | Lisää kuvan tarinoiden taustaksi (kesä, talvi, kisat, tulokset tai aktiivisuus) ja laskee siitä heti valmiin 15 s taustavideon, jotta julkaisut valmistuvat nopeasti. Kuvat tallentuvat kansioon `data/kuvat/lisatyt/`; kuvan saa pois poistamalla tiedoston |
 | `/rata aseta:<Auki/Kiinni/Automaattinen> [syy]` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon); Automaattinen palauttaa sen |
+| `/rataennatys aseta` · `/rataennatys poista` | Lisää käsin vanha ennätys (jota Metrix ei enää anna, yli vuoden vanhat tulokset) tai poista käsin lisätyt |
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
 | `/infopaketti` | Lähettää kanavalle infopaketin botin toiminnoista ja säännöistä (säännöt tiedostosta `data/saannot.md`) |
@@ -266,3 +268,17 @@ Lokit ovat kansiossa `data/logs/`.
 - [docs/KAYTTOEHDOT.md](docs/KAYTTOEHDOT.md) ja [docs/TIETOSUOJA.md](docs/TIETOSUOJA.md) – käyttöehdot ja
   tietosuojaseloste (linkit Discord Developer Portaliin: *General Information → Terms of Service URL /
   Privacy Policy URL*)
+
+### Tulosarkiston kertahaku (`scripts/hae_tulokset.py`)
+
+Metrix antaa tulokset rajapinnasta vain noin vuoden ajalta, joten botti arkistoi jokaisen
+kisan tulokset omaan tietokantaansa (taulut `archived_competitions` ja `archived_results`)
+heti tulosten haun yhteydessä. Kuluvan kauden vanhat kisat haetaan arkistoon kerran käsin
+(2 s tauko hakujen välillä):
+
+```
+python scripts/hae_tulokset.py --sarja 3670761 3796509 3797077 3694086 3694942 3720972
+```
+
+`--sarja` hakee sarjan kaikki osakilpailut, `--uudelleen` hakee jo arkistoidutkin uudestaan.
+

@@ -23,6 +23,8 @@ Esimerkki:
     T2. Aaron Koivisto 60 (−1)
     T2. Tomi Mäkelä 60 (−1)
     ...
+    Rataennätys: −10 (51), Elias Rajala, Ahonkylän viikkarit #10, 8.9.2026
+
     Viikkarin isäntänä toimi POP Pankki Lakeus (väylä 3). Kiitos tuesta!
 
     Täydet tulokset: https://discgolfmetrix.com/3796390
@@ -339,8 +341,14 @@ def players_text(n: int) -> str:
 
 def build_report(results: "CompetitionResults", when: datetime | None = None, url: str = "",
                  hosts: list[Host] | None = None, weather: "Observation | None" = None,
-                 next_when: datetime | None = None, name: str = "", season: list[str] | None = None) -> str:
-    """Viikkariraportti tekstinä (ilman emojeja ja hashtageja)."""
+                 next_when: datetime | None = None, name: str = "", season: list[str] | None = None,
+                 record: str = "") -> str:
+    """Viikkariraportti tekstinä (ilman emojeja ja hashtageja).
+
+    `record` on rataennätysrivi (records.RecordNews.line), esim. "Rataennätys: −10 (51), …"
+    tai "Uusi rataennätys! … Onnittelut!". Uusi ennätys tulee heti kiitosrivin jälkeen,
+    voimassa oleva ennätys luokkien jälkeen.
+    """
     title = clean_title(name or results.name)
     head = f"{title} {date_text(when)} – tulokset" if when else f"{title} – tulokset"
     total = len(results.rows)
@@ -348,11 +356,19 @@ def build_report(results: "CompetitionResults", when: datetime | None = None, ur
     if sentence := weather_sentence(weather):
         thanks += " " + sentence
     lines = [head, "", thanks]
+    if record.startswith("Rataennätys:"):
+        tail_record, record = record, ""
+    else:
+        tail_record = ""
+    if record:
+        lines += ["", record]
     for c in class_reports(results):
         lines += ["", f"{c.name} ({players_text(c.players)})"]
         lines += [p.text for p in c.placings]
         if c.note:
             lines.append(c.note)
+    if tail_record:
+        lines += ["", tail_record]
     if hosts:
         if len(hosts) == 1:
             lines += ["", f"Viikkarin isäntänä toimi {hosts[0].text}. Kiitos tuesta!"]

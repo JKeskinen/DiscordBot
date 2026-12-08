@@ -50,7 +50,10 @@ from .services import metrix_lists, pdga_cache, pdga_discs
 from .services.metrix_club import fetch_club_members
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
-from .services.metrix_results import fetch_results
+from .services.metrix_results import fetch_results, fetch_results_with_rounds
+from . import records
+from .records import RecordNews
+from .weekly_report import clean_title
 
 if TYPE_CHECKING:
     from .bot import LakeusBot
@@ -307,16 +310,23 @@ class Jobs(commands.Cog):
         found = 0
         members = await self.db.club_member_ids()
         for row in await self.db.needs_results(now, self.bot.config.watched_regions):
+            rounds: list[str] = []
             try:
-                results = await fetch_results(self.bot.http_client, row.id)
+                results, rounds = await fetch_results_with_rounds(self.bot.http_client, row.id)
             except (FetchError, ValueError) as exc:
                 log.warning("Tulosten haku epäonnistui (%s): %s", row.id, exc)
                 results = None
             await self.db.mark([row.id], "results_checked_at", int(now.timestamp()))
+            round_news = await self._archive_rounds(row, rounds, now) if rounds else []
+            for news in round_news:
+                await self.bot.send_to("results", content=news)
             if results is None:
+                if round_news or (rounds and all([await self.db.is_archived(r) for r in rounds])):
+                    await self.db.mark([row.id], "results_posted")   # kierrokset on arkistoitu
                 continue
             found += 1
             await self.db.save_results(results, now)
+            news = await self._archive(row, results, now)
             await self.db.mark([row.id], "results_posted")
             podiums = await self._record_club_results(row, results, members)
             social = self.bot.get_cog("Social")
@@ -328,10 +338,47 @@ class Jobs(commands.Cog):
                     log.exception("Viikkariraportin julkaisu epäonnistui (%s)", row.id)
             elif row.region == self.bot.config.home_region and row.kind is not Kind.PDGA:
                 await self.bot.send_to("weekly", embeds=[fmt.results_embed(row, results, members)])
+            if news and (news.new or news.tied) and not home_weekly:
+                # kotiradan viikkarin raportissa ennätys on jo mukana (weekly_report.py)
+                await self.bot.send_to("results", content=f"{clean_title(results.name or row.name)}: {news.line}")
             if podiums:
                 await self.congratulate(podiums)
             await asyncio.sleep(1)
         return found
+
+    async def _archive_rounds(self, row: "CompRow", round_ids: list[str], now, limit: int = 6) -> list[str]:
+        """Monikierroksisen kisan kierrokset arkistoon (esim. seuranmestaruus). Palauttaa ennätysrivit.
+
+        Jokainen kierros haetaan vain kerran (arkistoidut ohitetaan), enintään `limit` kierrosta.
+        Sarjan (esim. viikkarisarjan) osakisoja ei haeta: ne ovat kisalistalla omina kisoinaan.
+        """
+        if len(round_ids) > limit:
+            return []
+        lines = []
+        for rid in round_ids:
+            if await self.db.is_archived(rid):
+                continue
+            await asyncio.sleep(2)
+            try:
+                res = await fetch_results(self.bot.http_client, rid)
+            except (FetchError, ValueError) as exc:
+                log.warning("Kierroksen tulosten haku epäonnistui (%s): %s", rid, exc)
+                continue
+            if res is None:
+                continue
+            news = await self._archive(row, res, now)
+            if news and (news.new or news.tied):
+                lines.append(f"{clean_title(res.name or row.name)}: {news.line}")
+        return lines
+
+    async def _archive(self, row: "CompRow", results, now) -> "RecordNews | None":
+        """Tulosarkisto ja rataennätys (records.py). Virhe ei estä tulosten julkaisua."""
+        played_on = results.date or (row.start_at.date().isoformat() if row.start_at else now.date().isoformat())
+        try:
+            return await records.archive(self.db, self.bot.config, results, row.kind, played_on, now)
+        except Exception:
+            log.exception("Tulosten arkistointi epäonnistui (%s)", row.id)
+            return None
 
     async def _record_club_results(self, row: "CompRow", results, members: set[str]) -> list[ClubResult]:
         """Kirjaa seuran pelaajien tulokset pistekisaan. Palauttaa uudet palkintosijat onnittelua varten.
