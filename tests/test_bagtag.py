@@ -156,7 +156,7 @@ async def test_bagtag_command_only_for_linked_and_private(db, now):
         async def send_message(self, content=None, *, embed=None, view=None, ephemeral=False):
             sent.append((content, embed, ephemeral))
 
-        async def defer(self, ephemeral=False):
+        async def defer(self, ephemeral=False, **kw):
             pass
 
         async def send(self, content=None, *, file=None, view=None, ephemeral=False):
@@ -172,7 +172,7 @@ async def test_bagtag_command_only_for_linked_and_private(db, now):
     from discord import app_commands
     await cog.bagtag.callback(cog, inter, nayta=app_commands.Choice(name="Lista", value="lista"))
     content, embed, ephemeral = sent[-1]
-    assert embed is not None and ephemeral                # lista vain kysyjälle
+    assert embed is not None and not ephemeral            # lista näkyy kanavalla kaikille
     await cog.bagtag.callback(cog, inter)                 # ei tagia vielä: teksti, ei listaa
     assert sent[-1][1] is None and "ei ole vielä bagtagia" in sent[-1][0]
     await db.set_setting(bt.MEMBERS_KEY, "a,b")
@@ -180,4 +180,4 @@ async def test_bagtag_command_only_for_linked_and_private(db, now):
                      lambda m, t, r: [bt.Entry("a", "A", 50), bt.Entry("b", "B", 55)])
     await cog.bagtag.callback(cog, inter)                 # oma tagi pelkkänä kuvana
     kind, file, ephemeral = sent[-1]
-    assert kind == "file" and file.filename == "bagtag-1.png" and ephemeral
+    assert kind == "file" and file.filename == "bagtag-1.png" and not ephemeral
