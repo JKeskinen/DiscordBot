@@ -5,7 +5,10 @@ Käyttö: komento `/botti` (vain palvelimen ylläpitäjille, ks. cogs/admin.py).
 Päivitys:
 1. `git pull --ff-only` botin kansiossa. Jos koneella on omia muutoksia gitin
    seuraamiin tiedostoihin, pull keskeytyy eikä mitään muuteta.
-2. Jos `requirements.txt` muuttui, ajetaan `pip install -r requirements.txt`.
+2. Riippuvuudet: jos `requirements.txt` muuttui tai jokin siinä mainittu paketti
+   puuttuu koneelta (tai on liian vanha), ajetaan `pip install -r requirements.txt`
+   samalla Pythonilla, jolla botti pyörii. Sama tarkistus tehdään myös pelkässä
+   uudelleenkäynnistyksessä ja botin käynnistyessä (ks. __main__.py).
 3. Uusi koodi tarkistetaan erillisessä Python-prosessissa (kaikki moduulit
    importataan). Jos tarkistus epäonnistuu, bottia EI käynnistetä uudelleen,
    jolloin vanha versio jää pyörimään.
@@ -22,6 +25,8 @@ Uudelleenkäynnistys:
 from __future__ import annotations
 
 import asyncio
+import importlib
+import importlib.metadata
 import logging
 import os
 import re
@@ -105,10 +110,90 @@ def version_sync() -> str:
     return f"{number} ({commit})" if number else commit
 
 
+REQUIREMENTS = "requirements.txt"
+PIP_ARGS = ["-m", "pip", "install", "--disable-pip-version-check", "-r", REQUIREMENTS]
+_NAME_RE = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def missing_requirements(path: Path | None = None) -> list[str]:
+    """requirements.txt:n rivit, joita ei ole asennettu (tai versio ei kelpaa).
+
+    Tarkistus on nopea eikä käytä verkkoa: asennetut paketit luetaan Pythonin
+    omasta pakettiluettelosta. Versiovaatimukset tarkistetaan, jos `packaging`
+    on asennettu; muuten tarkistetaan vain, että paketti on olemassa."""
+    path = path or REPO_DIR / REQUIREMENTS
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    try:
+        from packaging.requirements import InvalidRequirement, Requirement
+    except ImportError:   # pragma: no cover - packaging on lähes aina asennettu
+        Requirement = None
+    missing = []
+    for raw in lines:
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        if Requirement is not None:
+            try:
+                req = Requirement(line)
+            except InvalidRequirement:
+                continue
+            if req.marker is not None and not req.marker.evaluate():
+                continue
+            name, spec = req.name, req.specifier
+        else:
+            m = _NAME_RE.match(line)
+            if not m:
+                continue
+            name, spec = m.group(1), None
+        try:
+            installed = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            missing.append(line)
+            continue
+        if spec and not spec.contains(installed, prereleases=True):
+            missing.append(line)
+    return missing
+
+
+async def pip_install() -> CmdResult:
+    """pip install -r requirements.txt samalla Pythonilla, jolla botti pyörii."""
+    return await run([sys.executable, *PIP_ARGS], timeout=600)
+
+
+def pip_install_sync() -> CmdResult:
+    """Sama kuin pip_install, käynnistyksessä ennen kuin asyncio on käytössä."""
+    try:
+        res = subprocess.run([sys.executable, *PIP_ARGS], cwd=REPO_DIR, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=600, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return CmdResult(False, str(exc))
+    return CmdResult(res.returncode == 0, (res.stdout + res.stderr).strip())
+
+
+async def ensure_requirements(force: bool = False) -> tuple[bool, str | None]:
+    """Asentaa riippuvuudet, jos jotain puuttuu (tai force). Palauttaa (ok, selostus);
+    selostus on None, jos mitään ei tarvinnut tehdä."""
+    missing = missing_requirements()
+    if not (force or missing):
+        return True, None
+    pip = await pip_install()
+    if not pip.ok:
+        return False, f"pip install epäonnistui:\n{pip.output[-800:]}"
+    importlib.invalidate_caches()
+    still = missing_requirements()
+    if still:
+        return False, "pip install ajettiin, mutta nämä puuttuvat yhä: " + ", ".join(still)
+    what = f" (asennettiin: {', '.join(missing)})" if missing else ""
+    return True, f"Riippuvuudet päivitetty (pip install -r requirements.txt){what}."
+
+
 @dataclass
 class UpdateResult:
     ok: bool            # False: jokin vaihe epäonnistui, älä käynnistä uudelleen
-    changed: bool       # True: koodi muuttui
+    changed: bool       # True: koodi tai riippuvuudet muuttuivat (uudelleenkäynnistys tarpeen)
     old: str
     new: str
     text: str           # selostus ylläpitäjälle
@@ -121,22 +206,30 @@ async def update_code() -> UpdateResult:
     if not pull.ok:
         return UpdateResult(False, False, old, old, f"git pull epäonnistui:\n{pull.output}")
     new = await git_head()
+    lines: list[str] = []
+    req_changed = False
     if new == old:
-        return UpdateResult(True, False, old, new, f"Ei uutta koodia (versio {new}).")
+        lines.append(f"Ei uutta koodia (versio {new}).")
+    else:
+        lines.append(f"Koodi päivitetty {old} → {new}.")
+        log_res = await run(["git", "log", "--oneline", "--no-decorate", f"{old}..{new}"], timeout=15)
+        if log_res.ok and log_res.output:
+            commits = log_res.output.splitlines()
+            lines.append("\n".join(f"• {c}" for c in commits[:10]) + (f"\n• … (+{len(commits) - 10})" if len(commits) > 10 else ""))
+        diff = await run(["git", "diff", "--name-only", old, new], timeout=15)
+        req_changed = diff.ok and REQUIREMENTS in diff.output.split()
 
-    lines = [f"Koodi päivitetty {old} → {new}."]
-    log_res = await run(["git", "log", "--oneline", "--no-decorate", f"{old}..{new}"], timeout=15)
-    if log_res.ok and log_res.output:
-        commits = log_res.output.splitlines()
-        lines.append("\n".join(f"• {c}" for c in commits[:10]) + (f"\n• … (+{len(commits) - 10})" if len(commits) > 10 else ""))
-
-    diff = await run(["git", "diff", "--name-only", old, new], timeout=15)
-    if diff.ok and "requirements.txt" in diff.output.split():
-        pip = await run([sys.executable, "-m", "pip", "install", "-r", "requirements.txt"], timeout=600)
-        if not pip.ok:
-            lines.append(f"pip install epäonnistui:\n{pip.output[-800:]}")
-            return UpdateResult(False, True, old, new, "\n".join(lines))
-        lines.append("Riippuvuudet päivitetty (pip install -r requirements.txt).")
+    # Riippuvuudet asennetaan aina, kun jotain puuttuu: myös silloin, kun koodi
+    # on haettu aiemmin käsin (git pull) eikä pip installia ole ajettu.
+    deps_ok, deps_text = await ensure_requirements(force=req_changed)
+    if deps_text:
+        lines.append(deps_text)
+    if not deps_ok:
+        lines.append("Bottia ei käynnistetä uudelleen, joten vanha versio jää päälle.")
+        return UpdateResult(False, new != old, old, new, "\n".join(lines))
+    changed = new != old or deps_text is not None
+    if not changed:
+        return UpdateResult(True, False, old, new, "\n".join(lines))
 
     check = await run([sys.executable, "-c", CHECK_CODE], timeout=120)
     if not check.ok:

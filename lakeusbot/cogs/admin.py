@@ -213,6 +213,15 @@ class Admin(commands.Cog):
                     lines.append("Uudelleenkäynnistystä ei tarvita. Valitse Käynnistä uudelleen, jos haluat silti.")
             elif result.changed:
                 lines.append("Muutokset tulevat voimaan, kun botti käynnistetään uudelleen.")
+        if toiminto.value == "restart":
+            # Pelkkä uudelleenkäynnistys: asennetaan puuttuvat riippuvuudet ensin.
+            deps_ok, deps_text = await maintenance.ensure_requirements()
+            if deps_text:
+                lines.append(deps_text)
+            if not deps_ok:
+                lines.append("Bottia ei käynnistetä uudelleen, joten nykyinen versio jää päälle.")
+                await interaction.followup.send(_clip("\n".join(lines)), ephemeral=True)
+                return
         if restart:
             lines.append("Käynnistetään uudelleen… Botti on poissa muutaman sekunnin. "
                          "Kun se palaa, ylläpidon kanavalle tulee ilmoitus.")
