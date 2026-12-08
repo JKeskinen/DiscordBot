@@ -46,6 +46,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/records.py` | Tulosarkisto ja rataennätys: mitkä kierrokset lasketaan, nykyinen ennätys, historia ja uutisrivi raportteihin |
 | `lakeusbot/cogs/records.py` | `/rataennatys nayta`, `/rataennatys aseta`, `/rataennatys poista` |
 | `lakeusbot/player_stats.py` | Pelaajan rating-infoteksti (`/pelaaja profiili`), seuran keskiarvo ja sija; ratinghistoria tauluun `metrix_ratings` |
+| `lakeusbot/bagtag.py` · `bagtag_image.py` · `cogs/bagtag.py` | Bagtag-kilpailu: vaihtosäännöt, tagin kuva ja `/bagtag`. Tagit päivittyvät tulosten haussa (`jobs._bagtag`) |
 | `lakeusbot/cogs/players.py` | `/pelaaja profiili`, `/pelaaja linkita`, `/pelaaja poista` |
 | `lakeusbot/cogs/discs.py` | `/kiekko`, `/lentonumerot` |
 | `lakeusbot/cogs/admin.py` | `/ohje`, `/tila`, `/paivita`, `/asetukset` |

@@ -44,6 +44,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/edut", "seuran jäsenedut (seuran jäsenille)"),
         ("/rata", "onko kotirata auki ja kävijälaskurin tilanne"),
         ("/rataennatys nayta", "kotiradan rataennätys: kuka, milloin, missä kisassa ja tulos"),
+        ("/bagtag", "seuran bagtagit: oma tagisi kuvana ja kauden lista"),
     ]),
     ("👤 Pelaajat", [
         ("/pelaaja profiili", "PDGA- ja Metrix-profiili (oma, toisen tai numerolla)"),

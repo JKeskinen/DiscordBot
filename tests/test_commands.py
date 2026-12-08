@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from discord import app_commands
 
 from lakeusbot.cogs.admin import HELP_SECTIONS, Admin
+from lakeusbot.cogs.bagtag import Bagtag
 from lakeusbot.cogs.calendar import Calendar
 from lakeusbot.cogs.club import Club
 from lakeusbot.cogs.competition_day import CompetitionDay
@@ -18,7 +19,7 @@ from lakeusbot.cogs.social import Social
 from lakeusbot.cogs.visitors import Visitors
 from lakeusbot.cogs.welcome import Welcome
 
-COGS = [Admin, Calendar, Club, CompetitionDay, Competitions, Discs, FoundDiscs, Players, Records, Results, Social, Visitors, Welcome]
+COGS = [Admin, Bagtag, Calendar, Club, CompetitionDay, Competitions, Discs, FoundDiscs, Players, Records, Results, Social, Visitors, Welcome]
 
 
 def all_commands() -> dict[str, list[str]]:
@@ -35,6 +36,7 @@ def test_command_tree():
     assert all_commands() == {
         "kisat": [], "haku": [], "ilmot": [], "tulokset": [], "kalenteri": [], "edut": [], "rata": [],
         "rataennatys": ["nayta", "aseta", "poista"],
+        "bagtag": [],
         "seura": ["tilasto", "pisteet", "jasenet", "lisaa", "poista"],
         "pelaaja": ["profiili", "linkita", "poista"],
         "kiekko": [], "lentonumerot": [], "löysin": [], "löytökiekot": [], "kadonnut": ["ilmoita", "löytyi"],

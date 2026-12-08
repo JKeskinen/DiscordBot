@@ -1,0 +1,113 @@
+"""Virtuaalisen bagtagin kuva (`/bagtag`).
+
+Pyöreä tagi: tumma harjattu metalli, kultainen reunus ja ripustusreikä, iso valkoinen
+numero, seuran logo numeron alla ja teksti "BAGTAG <vuosi>". Kaikki tagit näyttävät
+samalta, myös ykkönen (Juho 8.12.2026). Logoa käytetään alkuperäisenä: ei värjäystä,
+ei läpinäkyvyyttä.
+
+Ulkoasu hyväksyttiin mockupina (project files lakeusbot/bagtag/).
+"""
+from __future__ import annotations
+
+import io
+import logging
+from functools import lru_cache
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+from .stories import _font
+
+log = logging.getLogger(__name__)
+
+GOLD = (255, 205, 0)
+SIZE = 800     # valmiin kuvan leveys ja korkeus (px)
+
+
+def _gradient(size: int, c1, c2, angle: float = 30) -> Image.Image:
+    """Vino liukuväri c1 (vasen yläkulma) -> c2 (oikea alakulma)."""
+    big = Image.linear_gradient("L").rotate(90).resize((size * 2, size * 2))
+    big = big.rotate(-angle).crop((size // 2, size // 2, size // 2 + size, size // 2 + size))
+    return Image.merge("RGB", [big.point(lambda v, a=a, b=b: int(a + (b - a) * v / 255)) for a, b in zip(c1, c2)])
+
+
+def _metal(size: int, dark, light) -> Image.Image:
+    base = _gradient(size, light, dark)
+    noise = Image.effect_noise((max(size // 8, 1), size), 40).resize((size, size), Image.BILINEAR)
+    base = ImageChops.blend(base, ImageChops.overlay(base, noise.convert("RGB")), 0.25)
+    sheen = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(sheen).polygon(
+        [(0, size * .30), (size, size * .02), (size, size * .16), (0, size * .44)], fill=38)
+    sheen = sheen.filter(ImageFilter.GaussianBlur(size // 10))
+    return Image.composite(Image.new("RGB", (size, size), (255, 255, 255)), base, sheen)
+
+
+@lru_cache(maxsize=4)
+def _logo(path: str) -> Image.Image | None:
+    try:
+        return Image.open(path).convert("RGBA") if path and Path(path).is_file() else None
+    except OSError:
+        log.warning("Seuran logoa ei voitu avata: %s", path)
+        return None
+
+
+def render_tag(number: int, season: int, logo_path: str = "", size: int = SIZE) -> Image.Image:
+    """Piirtää tagin (RGBA, läpinäkyvä tausta)."""
+    S = size * 2                       # piirretään kaksinkertaisena ja pienennetään (pehmeät reunat)
+    cx = cy = S // 2
+    R = int(S * 0.47)
+    face = _metal(S, (20, 21, 24), (70, 72, 78))
+    rim = _metal(S, (170, 120, 0), (255, 236, 120))
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    hr, hy = int(S * 0.04), cy - R + int(S * 0.085)
+
+    def disc(r: int) -> Image.Image:
+        m = Image.new("L", (S, S), 0)
+        d = ImageDraw.Draw(m)
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
+        d.ellipse((cx - hr, hy - hr, cx + hr, hy + hr), fill=0)
+        return m
+
+    shadow = disc(R).filter(ImageFilter.GaussianBlur(S // 60))
+    img.paste((0, 0, 0, 170), (int(S * .012), int(S * .02)), shadow)
+    img.paste(rim, (0, 0), disc(R))
+    img.paste(face, (0, 0), disc(R - int(S * 0.028)))
+    ring = Image.new("L", (S, S), 0)
+    rd = ImageDraw.Draw(ring)
+    w = int(S * .012)
+    rd.ellipse((cx - hr - w, hy - hr - w, cx + hr + w, hy + hr + w), fill=255)
+    rd.ellipse((cx - hr, hy - hr, cx + hr, hy + hr), fill=0)
+    img.paste(rim, (0, 0), ring)
+
+    # Numero kaiverretun näköisenä
+    d = ImageDraw.Draw(img)
+    num = str(number)
+    font = _font(int(S * (0.40 if len(num) == 1 else 0.34 if len(num) == 2 else 0.26)), bold=True)
+    bb = d.textbbox((0, 0), num, font=font)
+    x = cx - (bb[2] - bb[0]) // 2 - bb[0]
+    y = cy - int(S * 0.02) - (bb[3] - bb[1]) // 2 - bb[1]
+    txt = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(txt).text((x, y), num, font=font, fill=255)
+    hi = ImageChops.offset(txt, 4, 6).filter(ImageFilter.GaussianBlur(3))
+    lo = ImageChops.offset(txt, -4, -6).filter(ImageFilter.GaussianBlur(3))
+    img.paste((255, 255, 255, 90), (0, 0), ImageChops.subtract(hi, txt))
+    img.paste((0, 0, 0, 200), (0, 0), ImageChops.subtract(lo, txt))
+    img.paste((240, 240, 240, 255), (0, 0), txt)
+
+    # Seuran logo alkuperäisenä numeron alla
+    logo = _logo(logo_path)
+    if logo is not None:
+        lw = int(S * 0.46)
+        lh = round(lw * logo.height / logo.width)
+        img.alpha_composite(logo.resize((lw, lh), Image.LANCZOS), (cx - lw // 2, cy + int(S * 0.215)))
+    label = f"BAGTAG {season}"
+    small = _font(int(S * 0.03))
+    d.text((cx - d.textlength(label, font=small) / 2, cy + R - int(S * 0.095)), label, font=small, fill=GOLD)
+    return img.resize((size, size), Image.LANCZOS)
+
+
+def tag_png(number: int, season: int, logo_path: str = "", size: int = SIZE) -> bytes:
+    """Tagi PNG-tiedostona Discordiin."""
+    buf = io.BytesIO()
+    render_tag(number, season, logo_path, size).save(buf, "PNG")
+    return buf.getvalue()
