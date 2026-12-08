@@ -83,7 +83,7 @@ def test_render_tag_size_and_opaque_face():
 def test_animation_loops_and_front_is_visible():
     from lakeusbot.bagtag_image import animation_frames
     frames = animation_frames(5, 2027, "", size=160, fps=4, seconds=1.0)
-    assert len(frames) == 4
+    assert len(frames) == 5                   # alku + 4 ruutua, viimeinen edestä
     r, g, b = frames[0].getpixel((80, 80))     # ensimmäinen ruutu: tumma etupinta, ei kultainen reuna
     assert max(r, g, b) < 120
 
