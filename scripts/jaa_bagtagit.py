@@ -50,7 +50,7 @@ async def run(season: int, reset: bool) -> None:
     players = set()
     for ids, _, _ in groups:
         players |= {i for i, *_ in await db.round_totals(ids) if i in members}
-    missing = sorted(p for p in players if not await db.rating_history(p))
+    missing = [p for p in sorted(players) if not await db.rating_history(p)]
     async with new_session() as session:
         account = MetrixAccount(HttpClient(session, concurrency=1), email=config.metrix_email,
                                 password=config.metrix_password, cookie=config.metrix_cookie)
