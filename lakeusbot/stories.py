@@ -933,28 +933,37 @@ class Greeting:
     temperature: float | None = None            # iso lämpötila sääkuvakkeen vieressä
     daylight: str = ""                          # "Aurinko laskee 15.02, joten aloita heitot 13.02"
     day: str = ""                               # päivän kulku: "Aamupäivällä on aurinkoista, illasta alkaa satamaan."
+    level: str = ""                             # kelin taso (services/weather.py: LEVELS)
+    icon: str = ""                              # ison sääkuvakkeen tyyppi (weather_fx.icon_for_symbol), tyhjä = sky
 
 
-# Kelitervehdyksen tekstit kelin tason mukaan (services/weather.py: Forecast.level).
-# Rata auki: (otsikko, alarivi). Pakkasella "loistava" saa oman alarivin.
+# Kelitervehdyksen tekstit kelin tason mukaan (services/weather.py: Forecast.level): (otsikko, alarivi).
+# Juho 8.12.2026: case 1 loistava, 2 epävakaista, 3 paska keli, 4 myrsky; muut tasot niiden väliin.
 OPEN_TEXTS = {
     "taydellinen": ("Täydellinen frisbeegolfkeli!", "Aurinko paistaa ja tuuli on tyyntä. Nyt radalle!"),
     "loistava": ("Loistava keli kiekoille!", "Poutaa ja tyyntä, tervetuloa heittämään!"),
-    "hyva": ("Hyvä keli heittää!", "Tuulee vähän, ota vakaampaa kiekkoa bägiin"),
-    "sade": ("Loistava keli silti!", "Sateen vaara, joten ota sontsa mukaan"),
+    "pakkanen": ("Pakkasta, mutta poutaa!", "Kerrasto alle ja lämpimät hanskat taskuun"),
+    "helle": ("Hellekeli!", "Vesipullo bägiin ja aurinkorasvaa iholle"),
+    "tuulinen": ("Tuulinen päivä", "Ota vakaampaa kiekkoa bägiin"),
+    "sumu": ("Sumuinen keli", "Kirkasvärinen kiekko mukaan, ettei se katoa sumuun"),
     "lumi": ("Lumista heittelyä!", "Kirkkaanvärinen kiekko mukaan, niin se löytyy hangesta"),
+    "epavakaa": ("Epävakaista keliä", "Varaudu sateen vaaraan"),
+    "paska": ("Keli on asennekysymys", "Muista pukeutua oikein"),
+    "myrsky": ("Älä lähde radalle", "Nyt on paree pysyä kotona"),
 }
-FROST_SUB = "Pakkasta, mutta tyyntä. Lämmintä päälle ja radalle!"
+NEARBY_TITLE = "Suuntaa lähiradoille heittämään:"
+
 
 def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limits: "WeatherLimits | None",
                    nearby: list[str], next_comp: str = "", reason: str = "", footer: str = "",
                    now: datetime | None = None, daylight: str = "") -> Greeting:
-    """Tervehdyksen sisältö radan tilan ja kelin tason mukaan (OPEN_TEXTS). Kun rata on kiinni, kiinniolo on lähiratalistan otsikossa.
+    """Tervehdyksen sisältö radan tilan ja kelin tason mukaan (OPEN_TEXTS).
 
-    `nice` = tervehdys julkaistaan (keli ei ole liian kylmä, ukkosta tai kova tuuli).
-    `daylight` = "Aurinko laskee 15.02, joten aloita heitot 13.02" (services/sun.py).
+    Kun rata on kiinni, videon lopussa näytetään lähiradat (ei enää "rata on kiinni" -riviä, Juho 8.12.2026).
+    Myrskyllä ei lähiratoja eikä auringonlaskua: radalle ei kannata lähteä.
+    `nice` = tervehdys julkaistaan (ei liian kylmä).
     """
-    from .weather_fx import sky_for_symbol
+    from .weather_fx import icon_for_symbol, sky_for_symbol
 
     level = forecast.level(limits) if forecast is not None else None
     nice = level is not None or forecast is None       # ilman ennustetta tervehdys tehdään ilman säätietoja
@@ -964,32 +973,24 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
     sky = sky_for_symbol(forecast.symbol) if forecast is not None else ""
     hours = tuple(forecast.next_hours(now)) if forecast is not None else ()
     temp = forecast.temperature if forecast is not None else None
-    if is_open:
-        if level:
-            title, sub = OPEN_TEXTS[level]
-            if level == "loistava" and temp is not None and temp < 0:
-                sub = FROST_SUB
-        else:
-            title, sub = f"{course} on auki", "Tervetuloa heittämään!"
-        items = (next_comp,) if next_comp else ()
-        return Greeting(title, sub, weather, "Seuraava kisa:" if items else "", items, nice, sky, footer, hours,
-                        temperature=temp, daylight=daylight if nice else "", day=day)
-    if reason == "talvikausi":
-        closed = f"{_genitive(course)} rata on talvikaudella suljettu"
-    else:
-        closed = f"{course} on tänään kiinni" + (f" ({reason})" if reason else "")
-    items = tuple(nearby[:6])
     if level:
-        # Kelin teksti isona ennusteen alle, radan kiinniolo lähiratalistan otsikkoon (Juho 7.12.2026).
         title, sub = OPEN_TEXTS[level]
-        if level == "loistava" and temp is not None and temp < 0:
-            sub = FROST_SUB
-        list_title = f"{closed}, joten suuntaa lähiradoille heittämään:" if items else closed + "."
-        return Greeting(title, sub, weather, list_title, items, nice, sky, footer, hours,
-                        temperature=temp, daylight=daylight if nice else "", day=day)
-    return Greeting(closed, "Lähiradoilla pääsee heittämään.", weather,
-                    "Suuntaa lähiradoille heittämään:" if items else "", items, nice, sky, footer,
-                    hours, temperature=temp, daylight=daylight if nice else "", day=day)
+    elif is_open:
+        title, sub = f"{course} on auki", "Tervetuloa heittämään!"
+    else:
+        title, sub = "Lähiradoilla pääsee heittämään", ""
+    storm = level == "myrsky"
+    if storm:
+        list_title, items = "", ()
+    elif is_open:
+        items = (next_comp,) if next_comp else ()
+        list_title = "Seuraava kisa:" if items else ""
+    else:
+        items = tuple(nearby[:6])
+        list_title = NEARBY_TITLE if items else ""
+    return Greeting(title, sub, weather, list_title, items, nice, sky, footer, hours, temperature=temp,
+                    daylight=daylight if nice and not storm else "", day=day, level=level or "",
+                    icon=icon_for_symbol(forecast.symbol) if forecast is not None else "")
 
 
 def _genitive(name: str) -> str:
@@ -1245,7 +1246,7 @@ def _pack_names(probe, names: list[str], font, width: int, sep: str = " · ") ->
 
 
 def _temp_text(t: float | None) -> str:
-    return f"{t:+.0f}°".replace("-", "−") if t is not None else ""
+    return f"{round(t) + 0:+d}°".replace("-", "−") if t is not None else ""
 
 
 def _forecast_panel(hours) -> tuple[Image.Image, list[tuple[Image.Image, float, str]]]:
@@ -1401,6 +1402,275 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
                     paste_f(frame, _fade(icon(csky, t + i * 0.4, accent, SMALL_ICON), k), ix, fc_y + 88 + dy)
         yield frame.convert("RGB")
 
+
+
+# ------------------------------------------------------------------ #
+# Kelitervehdys 15 s (Juho 8.12.2026)
+# ------------------------------------------------------------------ #
+# Aikajana (s):
+#   0–4     kuten ennen: kuva kirkkaana, tummennus, logo, iso sääkuvake ja lämpötila,
+#           tuuli ja päivän kulku (samat paikat ja animaatiot)
+#   4,0     tuntiennuste tulee isona keskelle, sarakkeet yksi kerrallaan, kuvakkeet elävät
+#   7,2     ennuste pienenee ja liukuu päivän kulun alle
+#   7,8     kelin otsikko, vinkki ja auringonlasku
+#   11,4    otsikko ja vinkki vaihtuvat lähiratoihin (tai seuraavaan kisaan)
+GREETING_SECONDS = 15
+G_PANEL_AT, G_CELL_AT, G_CELL_GAP = 4.0, 4.3, 0.16
+G_SHRINK_AT, G_SHRINK_FOR = 7.2, 0.9
+G_TITLE_AT, G_SUB_AT, G_DAYLIGHT_AT = 7.8, 8.1, 8.4
+G_SWAP_AT, G_SWAP_OUT, G_LIST_IN = 11.4, 0.5, 0.7
+G_LOGO_SWAP_AT = 5.6                      # seuran logo -> radan logo (ennusteen ollessa isona)
+G_LIST_FONT = 34
+
+
+# Tuntiennusteen kaksi asettelua: (paneelin leveys, korkeus, otsikon y ja koko, kellonajan y ja koko,
+# kuvakkeen yläreuna ja koko, lämpötilan y ja koko, lisätiedon y ja koko). Isona kuvakkeet ja luvut
+# ovat selvästi suurempia; pienentyessä jokainen osa skaalautuu ja liukuu omalle paikalleen.
+PANEL_SMALL = dict(w=WIDTH - 2 * MARGIN, h=PANEL_H, title=(33, 26), label=(73, 28), icon=(88, SMALL_ICON),
+                   temp=(183, 42), extra=(225, 22))
+PANEL_BIG = dict(w=WIDTH - 60, h=440, title=(42, 34), label=(100, 40), icon=(132, 150),
+                 temp=(332, 70), extra=(398, 34))
+
+
+class _Panel:
+    """Animoitu tuntiennuste: piirtää paneelin mihin tahansa kokoon isosta (q=1) normaaliin (q=0)."""
+
+    def __init__(self, hours, accent: RGB):
+        from .weather_fx import icon_for_symbol
+
+        self.hours, self.accent = tuple(hours), accent
+        big = PANEL_BIG
+        self.title = self._text("Ennuste tänään", big["title"][1], True)
+        self.cols = []
+        for hr in self.hours:
+            rain = getattr(hr, "precipitation", 0.0) or 0.0
+            extra = f"{rain:.1f} mm".replace(".", ",") if rain >= 0.1 else (f"{hr.wind:.0f} m/s" if hr.wind is not None else "")
+            self.cols.append((self._text(f"klo {hr.hour}", big["label"][1]),
+                              self._text(_temp_text(hr.temperature) or "–", big["temp"][1], True),
+                              self._text(extra, big["extra"][1]) if extra else None,
+                              icon_for_symbol(hr.symbol)))
+
+    @staticmethod
+    def _text(text: str, size: int, bold: bool = False) -> Image.Image:
+        f = _font(size, bold)
+        box = ImageDraw.Draw(Image.new("RGBA", (1, 1))).textbbox((0, 0), text, font=f, anchor="mm")
+        im = Image.new("RGBA", (box[2] - box[0] + 8, box[3] - box[1] + 8), (0, 0, 0, 0))
+        ImageDraw.Draw(im).text((im.width / 2, im.height / 2), text, font=f, fill=WHITE, anchor="mm")
+        return im
+
+    @staticmethod
+    def geometry(q: float) -> dict:
+        """Asettelu kohdassa q (1 = iso, 0 = normaali): luvut lineaarisesti välistä."""
+        S, B = PANEL_SMALL, PANEL_BIG
+        out = {}
+        for k in S:
+            if isinstance(S[k], tuple):
+                out[k] = tuple(s + (b - s) * q for s, b in zip(S[k], B[k]))
+            else:
+                out[k] = S[k] + (B[k] - S[k]) * q
+        return out
+
+    def draw(self, frame: Image.Image, top: float, q: float, t: float, k: float, cell_k: list[float]) -> None:
+        """Piirtää paneelin ruutuun: yläreuna `top`, koko `q`, näkyvyys `k`, sarakkeiden näkyvyydet `cell_k`."""
+        from .weather_fx import icon, paste_f
+
+        g = self.geometry(q)
+        w, h = g["w"], g["h"]
+        left = (WIDTH - w) / 2
+        box = Image.new("RGBA", (WIDTH, int(h) + 8), (0, 0, 0, 0))
+        ImageDraw.Draw(box).rounded_rectangle([left, 3, left + w, 3 + h], radius=28 + 8 * q,
+                                              fill=(8, 12, 10, 120), outline=(255, 255, 255, 46), width=2)
+        paste_f(frame, _fade(box, k), 0, top - 3)
+
+        def put(im: Image.Image, cx: float, cy: float, size: float, big: float, kk: float) -> None:
+            f = size / big
+            if abs(f - 1) > 0.002:
+                im = im.resize((max(1, round(im.width * f)), max(1, round(im.height * f))), Image.Resampling.LANCZOS)
+            paste_f(frame, _fade(im, kk), cx - im.width / 2, top + cy - im.height / 2)
+
+        put(self.title, WIDTH / 2, g["title"][0], g["title"][1], PANEL_BIG["title"][1], k)
+        col = w / max(len(self.cols), 1)
+        for i, (label, temp, extra, isky) in enumerate(self.cols):
+            kc = cell_k[i] * k
+            if kc <= 0:
+                continue
+            cx = left + col * (i + 0.5)
+            dy = 20 * (1 - cell_k[i])
+            put(label, cx, g["label"][0] + dy, g["label"][1], PANEL_BIG["label"][1], kc)
+            size = g["icon"][1]
+            ic = icon(isky, t + i * 0.4, self.accent, PANEL_BIG["icon"][1])
+            put(ic, cx, g["icon"][0] + size / 2 + dy, size, PANEL_BIG["icon"][1], kc)
+            put(temp, cx, g["temp"][0] + dy, g["temp"][1], PANEL_BIG["temp"][1], kc)
+            if extra is not None:
+                put(extra, cx, g["extra"][0] + dy, g["extra"][1], PANEL_BIG["extra"][1], kc)
+
+
+def _two_columns(probe, names: list[str], font, width: int) -> list[str]:
+    """Lähiradat kahteen sarakkeeseen: palauttaa rivit, joissa vasen ja oikea nimi erotettuna tabilla."""
+    names = [_fit(probe, n, font, width / 2 - 20) for n in names]
+    half = (len(names) + 1) // 2
+    left, right = names[:half], names[half:]
+    return [f"{l}\t{right[i] if i < len(right) else ''}" for i, l in enumerate(left)]
+
+
+def _list_layer(probe, title: str, items: list[str], width: int) -> Image.Image:
+    """Lähiratalista: otsikko ja nimet kahdessa sarakkeessa (yksi nimi: keskelle)."""
+    head = _soft_text([(t, _font(42, True), WHITE) for t in _wrap(probe, title, _font(42, True), width, 2)], gap=10)
+    font = _font(G_LIST_FONT)
+    if len(items) <= 2 and all(probe.textlength(n, font=font) <= width for n in items):
+        body = _soft_text([(n, font, WHITE) for n in items], gap=10)
+    else:
+        rows = _two_columns(probe, items, font, width)
+        line_h = G_LIST_FONT + 12
+        body = Image.new("RGBA", (WIDTH, line_h * len(rows) + 12), (0, 0, 0, 0))
+        for side, cx in ((0, WIDTH / 2 - width / 4), (1, WIDTH / 2 + width / 4)):
+            col = [r.split("\t")[side] for r in rows]
+            im = Image.new("RGBA", body.size, (0, 0, 0, 0))
+            for i, n in enumerate(col):
+                if n:
+                    ImageDraw.Draw(im).text((cx, 3 + i * line_h + G_LIST_FONT / 2), n, font=font, fill=WHITE, anchor="mm")
+            sh = Image.new("RGBA", body.size, (0, 0, 0, 0))
+            sh.putalpha(im.getchannel("A").point(lambda a: a * 150 // 255))
+            body.alpha_composite(sh.filter(ImageFilter.GaussianBlur(4)), (0, 3))
+            body.alpha_composite(im)
+    out = Image.new("RGBA", (WIDTH, head.height + body.height + 4), (0, 0, 0, 0))
+    out.alpha_composite(head, (0, 0))
+    out.alpha_composite(body, (0, head.height + 4))
+    return out
+
+
+def _greeting_story_frames(brand: Brand, g: Greeting, photo: str, seconds: float = GREETING_SECONDS,
+                           fps: int = VIDEO_FPS):
+    """Kelitervehdys (15 s): alku kuten ennen, sitten iso tuntiennuste, kelin teksti ja lopuksi lähiradat."""
+    from .weather_fx import icon, paste_f
+
+    sky = g.sky or "puolipilvi"
+    accent = brand.accent
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    width = WIDTH - 2 * MARGIN
+
+    # --- logot, iso kuvake ja lämpötila: samat paikat kuin ennen ---
+    logo = _header_logo(brand, PHOTO_LOGO_WIDTH) or _soft_text([(brand.club_name.upper(), _font(64, True), accent)])
+    logo_layer = Image.new("RGBA", (logo.width + 6, logo.height + 6), (0, 0, 0, 0))
+    logo_layer.alpha_composite(logo, (3, 3))
+    course_logo = _course_logo(brand, PHOTO_LOGO_WIDTH)
+    course_layer = None
+    if course_logo is not None:
+        course_layer = Image.new("RGBA", (course_logo.width + 6, course_logo.height + 6), (0, 0, 0, 0))
+        course_layer.alpha_composite(course_logo, (3, 3))
+    logo_h = max(logo.height, course_logo.height if course_logo is not None else 0)
+    icon_y = PHOTO_LOGO_Y + logo_h + 34
+    temp_txt = _temp_text(g.temperature)
+    tf = _font(124, True)
+    tw = int(probe.textlength(temp_txt, font=tf)) if temp_txt else 0
+    icon_x = (WIDTH - BIG_ICON - (24 + tw if tw else 0)) // 2
+    temp_layer = Image.new("RGBA", (WIDTH, BIG_ICON + 6), (0, 0, 0, 0))
+    if temp_txt:
+        sh = Image.new("RGBA", temp_layer.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sh).text((icon_x + BIG_ICON + 24, BIG_ICON // 2 + 7), temp_txt, font=tf, fill=(0, 0, 0, 140), anchor="lm")
+        temp_layer.alpha_composite(sh.filter(ImageFilter.GaussianBlur(5)))
+        ImageDraw.Draw(temp_layer).text((icon_x + BIG_ICON + 24, BIG_ICON // 2 + 3), temp_txt, font=tf, fill=WHITE, anchor="lm")
+
+    # --- tuuli ja päivän kulku ---
+    weather = g.weather
+    if temp_txt and weather[:1] in "+-−" and ", " in weather:
+        weather = weather.split(", ", 1)[1]
+    y = icon_y + BIG_ICON + 6
+    intro: list[tuple[Image.Image, float, float]] = []
+    if weather:
+        intro.append((_soft_text([(weather, _font(36), WHITE)]), y, PHOTO_TEXT_AT[0]))
+        y += intro[-1][0].height + (2 if g.day else 16)
+    if g.day:
+        intro.append((_soft_text([(t, _font(32), WHITE) for t in _wrap(probe, g.day, _font(32), width, 2)], gap=10), y,
+                      PHOTO_TEXT_AT[0] + 0.3))
+        y += intro[-1][0].height + 10
+
+    # --- tuntiennuste: ensin isona keskellä, sitten normaalikokoisena päivän kulun alla ---
+    hours = tuple(g.hours)
+    fc_y = y + 6
+    bottom = FOOTER_Y - 20
+    panel = _Panel(hours, accent) if hours else None
+    if panel is not None:
+        big_y = max(fc_y, (fc_y + bottom) / 2 - PANEL_BIG["h"] / 2 - 40)
+        area_top = fc_y + PANEL_H + 30
+    else:
+        area_top = fc_y
+
+    # --- kelin teksti (vaihe 3) ja lähiradat (vaihe 4) samaan kohtaan ---
+    case = [_soft_text([(t, _font(64, True), WHITE) for t in _wrap(probe, g.title, _font(64, True), width, 2)], gap=10)]
+    if g.sub:
+        case.append(_soft_text([(t, _font(50, True), accent) for t in _wrap(probe, g.sub, _font(50, True), width, 2)], gap=10))
+    listing = _list_layer(probe, g.list_title, list(g.items), width) if g.items else None
+    case_h = sum(im.height - 4 for im in case)
+    area_h = max(case_h, listing.height if listing is not None else 0)
+    sun_layer = _soft_text([(_fit(probe, g.daylight, _font(36), width), _font(36), WHITE)]) if g.daylight else None
+    sun_y = area_top + area_h + 24
+    used = sun_y + (sun_layer.height if sun_layer is not None else 0) - area_top
+    shift = max(0.0, (bottom - area_top - used) / 2 - 30)      # tekstit tyhjän tilan keskelle (vähän yläpuolelle)
+    area_top, sun_y = area_top + shift, sun_y + shift
+    if sun_layer is not None and sun_y + sun_layer.height > bottom:      # ei mahdu: lista lyhyemmäksi
+        sun_y = max(area_top + case_h + 8, bottom - sun_layer.height)
+
+    foot = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    if g.sources:
+        _source_row(foot, g.sources, dict(brand.source_logos))
+    elif g.footer:
+        _footer(ImageDraw.Draw(foot), _fit(probe, g.footer, _font(21), width))
+    foot_box = foot.getbbox()
+    foot = foot.crop((0, foot_box[1] - 3, WIDTH, foot_box[3] + 3)) if foot_box else None
+    foot_y = foot_box[1] - 3 if foot_box else 0
+
+    swap = listing is not None
+    for n, bg in enumerate(background_frames(brand, photo, sky, seconds, fps)):
+        t = n / fps
+        frame = bg.convert("RGBA")
+        k = _ease((t - PHOTO_LOGO_AT) / 1.0)
+        if k > 0:
+            out = _ease((t - G_LOGO_SWAP_AT) / LOGO_OUT_FOR) if course_layer is not None else 0.0
+            into = _ease((t - G_LOGO_SWAP_AT - LOGO_OUT_FOR) / LOGO_IN_FOR) if course_layer is not None else 0.0
+            dy = 20 * (1 - k)
+            if out < 1:
+                paste_f(frame, _fade(logo_layer, k * (1 - out)), (WIDTH - logo_layer.width) / 2,
+                        PHOTO_LOGO_Y - 3 + (logo_h - logo.height) / 2 + dy)
+            if into > 0:
+                paste_f(frame, _fade(course_layer, k * into), (WIDTH - course_layer.width) / 2,
+                        PHOTO_LOGO_Y - 3 + (logo_h - course_logo.height) / 2 + dy)
+            if foot is not None:
+                frame.alpha_composite(_fade(foot, k), (0, foot_y))
+        k = _ease((t - PHOTO_ICON_AT) / 0.9)
+        if k > 0 and g.sky:
+            dy = 30 * (1 - k)
+            paste_f(frame, _fade(icon(g.icon or sky, t, accent, BIG_ICON), k), icon_x, icon_y + dy)
+            paste_f(frame, _fade(temp_layer, k), 0, icon_y - 3 + dy)
+        for im, yy, start in intro:
+            k = _ease((t - start) / 0.9)
+            if k > 0:
+                paste_f(frame, _fade(im, k), 0, yy - 3 + 36 * (1 - k))
+
+        if panel is not None:
+            k = _ease((t - G_PANEL_AT) / 0.9)
+            if k > 0:
+                p = _smooth((t - G_SHRINK_AT) / G_SHRINK_FOR)
+                cell_k = [_ease((t - G_CELL_AT - G_CELL_GAP * i) / 0.8) for i in range(len(hours))]
+                panel.draw(frame, big_y + (fc_y - big_y) * p + 30 * (1 - k), 1 - p, t, k, cell_k)
+
+        # kelin teksti: tulee ennusteen pienennyttyä, väistyy lähiratojen tieltä
+        out = _ease((t - G_SWAP_AT) / G_SWAP_OUT) if swap else 0.0
+        yy = area_top
+        for im, start in zip(case, (G_TITLE_AT, G_SUB_AT)):
+            k = _ease((t - start) / 0.9) * (1 - out)
+            if k > 0:
+                paste_f(frame, _fade(im, k), 0, yy - 3 + 36 * (1 - min(1.0, _ease((t - start) / 0.9))) - 24 * out)
+            yy += im.height - 4
+        if swap:
+            k = _ease((t - G_SWAP_AT - G_SWAP_OUT * 0.6) / G_LIST_IN)
+            if k > 0:
+                paste_f(frame, _fade(listing, k), 0, area_top - 3 + 36 * (1 - k))
+        if sun_layer is not None:
+            k = _ease((t - G_DAYLIGHT_AT) / 0.9)
+            if k > 0:
+                paste_f(frame, _fade(sun_layer, k), 0, sun_y - 3 + 36 * (1 - k))
+        yield frame.convert("RGB")
 
 
 # ------------------------------------------------------------------ #
@@ -1631,7 +1901,7 @@ def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps
     if not brand.template and not brand.video:
         photo = _pick_photo(brand)
         if photo:
-            yield from _photo_greeting_frames(brand, g, photo, seconds, fps)
+            yield from _greeting_story_frames(brand, g, photo, GREETING_SECONDS, fps)
             return
     total = int(seconds * fps)
     media = _media(brand, total, fps)

@@ -50,6 +50,15 @@ def sky_for_symbol(symbol: int | None) -> str:
     return "sade"                           # vesi-, räntä- ja ukkossateet
 
 
+def icon_for_symbol(symbol: int | None) -> str:
+    """WeatherSymbol3 -> sääkuvake. Kuin sky_for_symbol, mutta räntä ja ukkonen saavat omat kuvakkeensa."""
+    if symbol is not None and 61 <= symbol <= 64:
+        return "ukkonen"
+    if symbol is not None and 71 <= symbol <= 83:
+        return "räntä"
+    return sky_for_symbol(symbol)
+
+
 @lru_cache(maxsize=4)
 def _noise(width: int, height: int, seed: int) -> Image.Image:
     """Pehmeä pilvikohina (L-kuva): satunnaistasoja eri mittakaavoissa päällekkäin."""
@@ -427,8 +436,25 @@ def icon(sky: str, t: float, accent: tuple[int, int, int] = (255, 205, 0), size:
             d.rounded_rectangle([S * 0.16 + off, y, S * 0.84 + off, y + S * 0.06], radius=S * 0.03, fill=white)
     else:
         cy = S * 0.36 + bob
-        _icon_cloud(d, S / 2, cy, S * 0.9, (226, 230, 236, 255) if sky == "sade" else white)
+        _icon_cloud(d, S / 2, cy, S * 0.9, white if sky == "lumi" else (226, 230, 236, 255))
         bottom, fall = cy + S * 0.36, S * 0.30
+        if sky == "ukkonen":                       # salama välähtää välillä
+            flash = 0.55 + 0.45 * max(0.0, math.sin(t * 2.2)) ** 6
+            x0, y0 = S * 0.52, bottom - S * 0.02
+            bolt = [(x0, y0), (x0 - S * 0.10, y0 + S * 0.16), (x0 - S * 0.02, y0 + S * 0.16),
+                    (x0 - S * 0.09, y0 + S * 0.32), (x0 + S * 0.08, y0 + S * 0.11), (x0, y0 + S * 0.11),
+                    (x0 + S * 0.06, y0)]
+            d.polygon(bolt, fill=sun[:3] + (int(255 * flash),))
+        if sky == "räntä":                         # vesipisaroita ja hiutaleita vuorotellen
+            for i, x in enumerate((0.32, 0.5, 0.68)):
+                p = (t * 1.1 + i * 0.37) % 1.0
+                y = bottom + p * fall
+                a = int(255 * (1 - p))
+                if i % 2:
+                    r = S * 0.026
+                    d.ellipse([S * x - r, y - r, S * x + r, y + r], fill=(255, 255, 255, a))
+                else:
+                    d.line([(S * x, y), (S * x - S * 0.03, y + S * 0.08)], fill=(150, 200, 255, a), width=int(S * 0.028))
         if sky == "sade":
             for i, x in enumerate((0.34, 0.5, 0.66)):
                 p = (t * 1.4 + i * 0.37) % 1.0
