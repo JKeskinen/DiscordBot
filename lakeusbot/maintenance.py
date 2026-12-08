@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -73,14 +74,35 @@ async def git_head() -> str:
     return res.output if res.ok else "?"
 
 
-def git_head_sync() -> str:
-    """Sama kuin git_head, mutta käynnistyksessä ilman tapahtumasilmukkaa."""
+def _git_sync(*args: str) -> str | None:
     try:
-        res = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO_DIR,
-                             capture_output=True, text=True, timeout=15)
+        res = subprocess.run(["git", *args], cwd=REPO_DIR, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", timeout=15)
     except (OSError, subprocess.SubprocessError):
-        return "?"
-    return res.stdout.strip() if res.returncode == 0 else "?"
+        return None
+    return res.stdout.strip() if res.returncode == 0 else None
+
+
+# "Merge pull request #63 from …" (tavallinen yhdistäminen) tai "Otsikko (#63)" (squash).
+_PR_RE = re.compile(r"^Merge pull request #(\d+)|\(#(\d+)\)$")
+
+
+def version_from_subjects(subjects: list[str]) -> str | None:
+    """Versionumero 1.<PR> viimeisimmästä mainiin yhdistetystä pull requestista.
+
+    `subjects` on commitien otsikot uusin ensin (git log --first-parent)."""
+    for subject in subjects:
+        if m := _PR_RE.search(subject.strip()):
+            return f"1.{m.group(1) or m.group(2)}"
+    return None
+
+
+def version_sync() -> str:
+    """Botin versio, esim. "1.63 (a1b2c3d)". Luetaan gitistä käynnistyksessä."""
+    commit = _git_sync("rev-parse", "--short", "HEAD") or "?"
+    log_out = _git_sync("log", "--first-parent", "--format=%s", "-100") or ""
+    number = version_from_subjects(log_out.splitlines())
+    return f"{number} ({commit})" if number else commit
 
 
 @dataclass

@@ -77,7 +77,7 @@ class LakeusBot(commands.Bot):
         self.metrix: MetrixAccount | None = None   # kirjautunut Metrix-haku pelaajasivuille
         self.pdga_api = PdgaApi()                  # PDGA:n virallinen API (rating)
         self.restart_requested = False             # /botti: käynnistä uudelleen sammumisen jälkeen
-        self.version = maintenance.git_head_sync() # gitin commit, näkyy /tila-komennossa
+        self.version = maintenance.version_sync()   # 1.<PR> (commit), näkyy /tila-komennossa
 
     def now(self) -> datetime:
         return datetime.now(self.config.timezone)
