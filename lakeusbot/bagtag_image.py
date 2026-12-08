@@ -34,10 +34,11 @@ NUMBER_FONT = FONTS / "DejaVuSans-Bold.ttf"
 TEXT_FONT = FONTS / "Orbitron-Black.ttf"
 WHITE = (242, 242, 242)
 SIZE = 800          # still-kuvan koko (px)
-ANIM_SIZE = 240     # animaation koko (px); Juho 8.12.: 480 px oli liian iso
+ANIM_SIZE = 100     # animaation koko (px); Juho 8.12.: enintään 100x100
 ANIM_FPS = 20
 ANIM_SECONDS = 1.6  # yksi pyörähdys, sitten tagi jää paikalleen (ei silmukkaa)
-CACHE_VERSION = 2   # kasvata, kun ulkoasu muuttuu (vanhat animaatiot tehdään uudelleen)   # kasvata, kun ulkoasu muuttuu (vanhat animaatiot tehdään uudelleen)
+ANIM_SUPERSAMPLE = 3  # piirretään näin monta kertaa isompana ja pienennetään
+CACHE_VERSION = 3   # kasvata, kun ulkoasu muuttuu (vanhat animaatiot tehdään uudelleen)
 
 # Tunnuksen mitat 812 px:n mittakaavassa (mitattu seuran logosta)
 _U = 812
@@ -311,7 +312,9 @@ def animation_gif(number: int, season: int, logo_path: str = "", cache_dir: str 
     if out.is_file():
         return out
     out.parent.mkdir(parents=True, exist_ok=True)
-    frames = animation_frames(number, season, logo_path)
+    # Piirretään 3x isompana ja pienennetään: 100 px:n kuvaan tulee terävät, pehmeät reunat.
+    frames = [f.resize((ANIM_SIZE, ANIM_SIZE), Image.LANCZOS)
+              for f in animation_frames(number, season, logo_path, size=ANIM_SIZE * ANIM_SUPERSAMPLE)]
     exe = _ffmpeg()
     tmp = out.with_suffix(".tmp.gif")
     if exe:
