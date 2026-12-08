@@ -161,3 +161,10 @@ def test_record_embed_and_date():
     assert "Ennätystä ei ole" in record_embed([], "", None, "46755").description
     assert parse_date("8.9.2026").isoformat() == "2026-09-08"
     assert parse_date("huomenna") is None
+
+
+def test_layout_names_from_settings(monkeypatch):
+    from lakeusbot import config as cfg
+    monkeypatch.setenv("RECORD_LAYOUTS", "46755=Ahonkylä NEW 2026, 18711")
+    assert cfg._layouts("RECORD_LAYOUTS", cfg.DEFAULT_LAYOUTS) == (("46755", "Ahonkylä NEW 2026"), ("18711", ""))
+    assert "layout" not in record_embed([], "", None, "46755").title

@@ -83,6 +83,22 @@ def _list(name: str, default: tuple[str, ...] = ()) -> tuple[str, ...]:
     return tuple(p.strip() for p in raw.split(",") if p.strip())
 
 
+DEFAULT_LAYOUTS = ("46755=Ahonkylä NEW 2026",)
+
+
+def _layouts(name: str, default: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    """"46755=Ahonkylä NEW 2026,18711" -> (("46755", "Ahonkylä NEW 2026"), ("18711", "")).
+
+    Layoutin nimi on vapaaehtoinen: se näytetään ennätysviesteissä Metrix-numeron sijaan.
+    """
+    pairs = []
+    for part in _list(name, default):
+        layout_id, _, label = part.partition("=")
+        if layout_id.strip():
+            pairs.append((layout_id.strip(), label.strip()))
+    return tuple(pairs)
+
+
 WEEKDAY_NAMES = ("ma", "ti", "ke", "to", "pe", "la", "su")
 
 
@@ -226,6 +242,7 @@ class Config:
     visitor_report_hour: int = 10        # kävijäraportit ma (viikko) ja kuun 1. (kuukausi) tähän aikaan, -1 = ei
     comp_evening_hour: int = 21          # PDGA-kisojen illan tulokset tästä alkaen (klo 23 asti), -1 = ei automaattista
     record_layouts: tuple[str, ...] = ("46755",)   # layoutit, joille pidetään rataennätystä (46755 = Ahonkylä NEW 2026)
+    record_layout_names: tuple[tuple[str, str], ...] = (("46755", "Ahonkylä NEW 2026"),)   # layoutin näyttönimi
     record_competitions: tuple[str, ...] = ("viikkari", "seuranmestaruus")   # ennätykseen kelpaavat kisat nimen osalla (+ PDGA)
 
     @classmethod
@@ -324,7 +341,8 @@ class Config:
             or "data/google-palvelutili.json",
             big_names=_list("BIG_NAMES", ("European Open", "Nokia Open", "Finnish Open")),
             calendar_days=_int("CALENDAR_DAYS", 180),
-            record_layouts=_list("RECORD_LAYOUTS", ("46755",)),
+            record_layouts=tuple(i for i, _ in _layouts("RECORD_LAYOUTS", DEFAULT_LAYOUTS)),
+            record_layout_names=_layouts("RECORD_LAYOUTS", DEFAULT_LAYOUTS),
             record_competitions=_list("RECORD_COMPETITIONS", ("viikkari", "seuranmestaruus")),
         )
 
