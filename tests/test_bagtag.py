@@ -115,3 +115,32 @@ async def test_historical_ratings_and_multi_round_marking(db):
     assert [(t, i) for t, i, _, _ in await db.bagtags(2026)] == [(1, "a"), (2, "b")]
     await db.reset_bagtags(2026)
     assert await db.bagtags(2026) == [] and not await db.bagtag_processed("11")
+
+
+async def test_jaa_bagtagit_script_runs(tmp_path, monkeypatch, capsys, now):
+    """Kertajakoskripti päästä päähän ilman verkkoa (ei Metrix-kirjautumista)."""
+    import importlib.util
+    from pathlib import Path
+    from types import SimpleNamespace
+    from lakeusbot.db import Database
+    from lakeusbot.models import CompetitionResults, Kind
+    from tests.conftest import TZ
+
+    path = tmp_path / "botti.sqlite3"
+    db = Database(path, TZ)
+    await db.open()
+    await db.set_setting(bt.MEMBERS_KEY, "a,b")
+    for cid, day, a, b in (("1", "2026-06-16", "52", "55"), ("2", "2026-06-23", "58", "54")):
+        res = CompetitionResults(cid, f"Viikkokisat 2026 → Viikkarit #{cid}", holes=18, par=61, rows=[
+            ResultRow(1, "A", "", total=a, metrix_id="a", holes=18), ResultRow(2, "B", "", total=b, metrix_id="b", holes=18)])
+        await db.archive_results(res, Kind.VIIKKOKISA, day, False, now)
+    await db.close()
+
+    spec = importlib.util.spec_from_file_location("jaa", Path(__file__).parent.parent / "scripts" / "jaa_bagtagit.py")
+    jaa = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(jaa)
+    cfg = SimpleNamespace(db_path=path, timezone=TZ, metrix_email="", metrix_password="", metrix_cookie="")
+    monkeypatch.setattr(jaa.Config, "load", staticmethod(lambda **kw: cfg))
+    await jaa.run(2026, False)
+    out = capsys.readouterr().out
+    assert "#1   B" in out and "#2   A" in out
