@@ -74,17 +74,11 @@ async def test_process_saves_once_per_competition_and_season(db):
     assert await db.bagtags(2028) == []   # uusi kausi alkaa tyhjästä
 
 
-def test_render_tag_size_and_opaque_face():
+def test_render_tag_still_on_black_background():
     img = render_tag(12, 2027, "", size=200)
-    assert img.size == (200, 200) and img.mode == "RGBA"
-    assert img.getpixel((100, 100))[3] == 255   # pinta ei saa olla läpikuultava (reuna näkyisi läpi)
-
-
-def test_animation_loops_and_front_is_visible():
-    from lakeusbot.bagtag_image import animation_frames
-    frames = animation_frames(5, 2027, "", size=160, fps=4, seconds=1.0)
-    assert len(frames) == 5                   # alku + 4 ruutua, viimeinen edestä
-    r, g, b = frames[0].getpixel((80, 80))     # ensimmäinen ruutu: tumma etupinta, ei kultainen reuna
+    assert img.size == (200, 200) and img.mode == "RGB"
+    assert max(img.getpixel((2, 2))) < 40       # musta tausta tagin ympärillä
+    r, g, b = img.getpixel((100, 160))          # tumma metallipinta, ei kultainen reuna
     assert max(r, g, b) < 120
 
 
@@ -161,6 +155,7 @@ async def test_bagtag_command_only_for_linked_and_private(db, now, tmp_path, mon
     from lakeusbot.cogs.bagtag import NOT_LINKED, Bagtag
 
     sent = []
+    sent_embeds = []
 
     class Resp:
         async def send_message(self, content=None, *, embed=None, view=None, ephemeral=False):
@@ -169,20 +164,14 @@ async def test_bagtag_command_only_for_linked_and_private(db, now, tmp_path, mon
         async def defer(self, ephemeral=False, **kw):
             pass
 
-        async def send(self, content=None, *, file=None, view=None, ephemeral=False):
+        async def send(self, content=None, *, embed=None, file=None, view=None, ephemeral=False):
             sent.append(("file", file, ephemeral))
+            sent_embeds.append(embed)
 
     resp = Resp()
     inter = SimpleNamespace(user=SimpleNamespace(id=1), response=resp, followup=resp)
     bot = SimpleNamespace(db=db, now=lambda: now, config=SimpleNamespace(club_logo="", db_path=tmp_path / "b.sqlite3"))
-    from lakeusbot import bagtag_image
 
-    def fake_gif(number, season, logo, cache):
-        p = Path(cache) / f"bagtag-{season}-{number}.gif"
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_bytes(b"GIF89a")
-        return p
-    monkeypatch.setattr(bagtag_image, "animation_gif", fake_gif)
     cog = Bagtag(bot)
     await cog.bagtag.callback(cog, inter)
     assert sent[-1] == (NOT_LINKED, None, True)          # ei linkitystä: ei listaa
@@ -198,4 +187,5 @@ async def test_bagtag_command_only_for_linked_and_private(db, now, tmp_path, mon
                      lambda m, t, r: [bt.Entry("a", "A", 50), bt.Entry("b", "B", 55)])
     await cog.bagtag.callback(cog, inter)                 # oma tagi pelkkänä kuvana
     kind, file, ephemeral = sent[-1]
-    assert kind == "file" and file.filename == "bagtag-1.gif" and not ephemeral
+    assert kind == "file" and file.filename == "bagtag-1.png" and not ephemeral
+    assert sent_embeds[-1].thumbnail.url == "attachment://bagtag-1.png"   # pieni pikkukuva, ei venytetty liite
