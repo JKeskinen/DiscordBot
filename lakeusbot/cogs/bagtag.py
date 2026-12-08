@@ -1,6 +1,6 @@
 """`/bagtag`: seuran virtuaaliset bagtagit (säännöt: lakeusbot/bagtag.py).
 
-`/bagtag` näyttää pelkän oman (tai valitun käyttäjän) tagin pyörivänä 3D-animaationa (GIF); kuvan alla on nappi
+`/bagtag` näyttää pelkän oman (tai valitun käyttäjän) tagin kuvana (still); kuvan alla on nappi
 "Näytä lista". `/bagtag nayta: Lista` antaa suoraan kauden listan. Komentoa voi
 käyttää vain Metrix-numeronsa linkittänyt, mutta vastaus näkyy kanavalla kaikille.
 Tagit päivittyvät automaattisesti tulosten haun yhteydessä (jobs._bagtag).
@@ -8,8 +8,7 @@ Tagit päivittyvät automaattisesti tulosten haun yhteydessä (jobs._bagtag).
 from __future__ import annotations
 
 import asyncio
-import logging
-from pathlib import Path
+import io
 from typing import TYPE_CHECKING
 
 import discord
@@ -19,14 +18,13 @@ from discord.ext import commands
 from .. import formatting as fmt
 from .. import bagtag_image
 
-log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
 
-LIST_LINES = 40
+LIST_LINES = 40   # listassa näytetään enintään näin monta tagia
 NOT_LINKED = ("Bagtag-lista näkyy vain Metrix-numeronsa linkittäneille seuran jäsenille. "
-              "Linkitä omasi komennolla /pelaaja linkita metrix:<numero tai profiililinkki>.")   # listassa näytetään enintään näin monta tagia
+              "Linkitä omasi komennolla /pelaaja linkita metrix:<numero tai profiililinkki>.")
 
 
 def bagtag_embed(season: int, tags: list[tuple[int, str, str, str]], highlight: str | None = None) -> discord.Embed:
@@ -105,16 +103,15 @@ class Bagtag(commands.Cog):
                 f"{who} ei ole vielä bagtagia kaudella {season}. Tagi tulee, kun pelaat samassa kisassa "
                 "toisen seuran jäsenen kanssa.", view=view)
             return
-        await interaction.response.defer()   # ensimmäinen animaatio tagille vie ~10 s, sitten välimuistista
-        cache = Path(self.bot.config.db_path).parent / "bagtag"
-        try:
-            path = await asyncio.to_thread(bagtag_image.animation_gif, mine[0], season, self.bot.config.club_logo, cache)
-        except Exception:
-            log.exception("Bagtag-animaation teko epäonnistui, lähetetään kuva")
-            path = cache / f"bagtag-{season}-{mine[0]}.png"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(await asyncio.to_thread(bagtag_image.tag_png, mine[0], season))
-        await interaction.followup.send(file=discord.File(path, filename=f"bagtag-{mine[0]}{path.suffix}"), view=view)
+        await interaction.response.defer()
+        png = await asyncio.to_thread(bagtag_image.tag_png, mine[0], season, self.bot.config.club_logo)
+        # Kuva embedin pikkukuvana: Discord näyttää sen pienenä eikä venytä sitä viestin
+        # levyiseksi kuten pelkän liitteen (Juho 8.12.: pienempi kuva).
+        filename = f"bagtag-{mine[0]}.png"
+        e = discord.Embed(title=f"Bagtag #{mine[0]}", description=f"{fmt.escape(mine[2])} · kausi {season}",
+                          color=fmt.RESULTS)
+        e.set_thumbnail(url=f"attachment://{filename}")
+        await interaction.followup.send(embed=e, file=discord.File(io.BytesIO(png), filename=filename), view=view)
 
 async def setup(bot: "LakeusBot") -> None:
     await bot.add_cog(Bagtag(bot))

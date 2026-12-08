@@ -1,61 +1,41 @@
-"""Virtuaalisen bagtagin kuva ja 3D-animaatio (`/bagtag`).
+"""Virtuaalisen bagtagin kuva (`/bagtag`).
 
-Ulkoasu (Juho 8.12.2026, hyväksytty mockupeina, project files lakeusbot/bagtag/):
+Pyöreä tagi mustalla taustalla: tumma harjattu metalli, kultainen reunus ja
+ripustusreikä, iso valkoinen numero (DejaVu Sans Bold), seuran logo numeron alla ja
+valkoinen teksti "BAGTAG <vuosi>" (Orbitron Black, lähin vapaa fontti logon DISC GOLF
+-tekstille). Kaikki tagit näyttävät
+samalta, myös ykkönen (Juho 8.12.2026). Logoa käytetään alkuperäisenä: ei värjäystä,
+ei läpinäkyvyyttä.
 
-- Tagi on Lakeuden L-ympyrän muotoinen: kultainen rengas, kultainen L ja harmaa
-  (harjattu teräs) L kohokuviona tunnuksen mittasuhteilla. Ripustusreikä renkaassa ylhäällä.
-- Valkoinen numero L:n sisällä oikeassa yläkulmassa (DejaVu Sans Bold).
-- Valkoinen teksti "BAGTAG <vuosi>" L:n alla, fontti Orbitron Black (lähin vapaa
-  vastine logon "DISC GOLF" -tekstille).
-- Takapuolella sama rengas ja seuran logo alkuperäisenä (ei värjäystä, ei läpinäkyvyyttä).
-- Animaatio: tagi pyörähtää kerran pystyakselinsa ympäri oikeassa perspektiivissä ja jää
-  paikalleen edestä katsottuna. Reunalla on paksuus, pinta tummuu valosta poispäin ja
-  heijastus liukuu pinnan yli. 240 px, toistetaan kerran (Juho 8.12.).
-
-Kaikki tagit näyttävät samalta, myös ykkönen. Fontit ovat kansiossa lakeusbot/assets/fonts.
-Animaatio tehdään kerran tagia kohden ja tallennetaan välimuistiin (data/bagtag/).
+Ulkoasu hyväksyttiin mockupina (project files lakeusbot/bagtag/). Juho 8.12.2026: still-kuva,
+ei animaatiota eikä L-elementtejä. Fontit ovat kansiossa lakeusbot/assets/fonts/.
 """
 from __future__ import annotations
 
 import io
 import logging
-import math
-import subprocess
-import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 log = logging.getLogger(__name__)
 
 FONTS = Path(__file__).parent / "assets" / "fonts"
 NUMBER_FONT = FONTS / "DejaVuSans-Bold.ttf"
 TEXT_FONT = FONTS / "Orbitron-Black.ttf"
+BACKGROUND = (17, 18, 20)   # musta tausta tagin ympärillä
 WHITE = (242, 242, 242)
-SIZE = 800          # still-kuvan koko (px)
-ANIM_SIZE = 100     # animaation koko (px); Juho 8.12.: enintään 100x100
-ANIM_FPS = 20
-ANIM_SECONDS = 1.6  # yksi pyörähdys, sitten tagi jää paikalleen (ei silmukkaa)
-ANIM_SUPERSAMPLE = 3  # piirretään näin monta kertaa isompana ja pienennetään
-CACHE_VERSION = 3   # kasvata, kun ulkoasu muuttuu (vanhat animaatiot tehdään uudelleen)
-
-# Tunnuksen mitat 812 px:n mittakaavassa (mitattu seuran logosta)
-_U = 812
-_RING_W = 60
-_GOLD_L = ((200, 70, 264, 650), (200, 596, 780, 650))
-_GREY_L = ((336, 60, 400, 500), (336, 452, 735, 500))
-_HOLE = (406, 32, 20)
-_NUMBER_AREA = (410, 120, 700, 440)
-_TEXT_Y = 672
+SIZE = 240     # valmiin kuvan leveys ja korkeus (px); Discord näyttää sen embedin pikkukuvana
 
 
+@lru_cache(maxsize=16)
 def _font(path: Path, size: int) -> ImageFont.FreeTypeFont:
     try:
         return ImageFont.truetype(str(path), size)
     except OSError:
         log.warning("Fonttia ei löytynyt: %s", path)
-        return ImageFont.load_default()
+        return ImageFont.load_default(size)
 
 
 def _gradient(size: int, c1, c2, angle: float = 30) -> Image.Image:
@@ -66,7 +46,6 @@ def _gradient(size: int, c1, c2, angle: float = 30) -> Image.Image:
 
 
 def _metal(size: int, dark, light) -> Image.Image:
-    """Harjattu metallipinta: liukuväri, vaakasuuntainen harjaus ja pehmeä kiilto."""
     base = _gradient(size, light, dark)
     noise = Image.effect_noise((max(size // 8, 1), size), 40).resize((size, size), Image.BILINEAR)
     base = ImageChops.blend(base, ImageChops.overlay(base, noise.convert("RGB")), 0.25)
@@ -75,19 +54,6 @@ def _metal(size: int, dark, light) -> Image.Image:
         [(0, size * .30), (size, size * .02), (size, size * .16), (0, size * .44)], fill=38)
     sheen = sheen.filter(ImageFilter.GaussianBlur(size // 10))
     return Image.composite(Image.new("RGB", (size, size), (255, 255, 255)), base, sheen)
-
-
-def _shadow(img: Image.Image, mask: Image.Image, strength: int) -> None:
-    """Musta varjo maskin mukaan kuvan päälle (läpinäkyvyys ei muutu)."""
-    layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    layer.putalpha(mask.point(lambda v: v * strength // 255))
-    img.alpha_composite(layer)
-
-
-def _mask(size: int, draw) -> Image.Image:
-    m = Image.new("L", (size, size), 0)
-    draw(ImageDraw.Draw(m))
-    return m
 
 
 @lru_cache(maxsize=4)
@@ -99,235 +65,63 @@ def _logo(path: str) -> Image.Image | None:
         return None
 
 
-def _base(S: int):
-    """Yhteiset osat: (rengas, sisäpinta, reikä) maskeina ja mittakaava."""
-    k = S / _U
-    c, R = S / 2, S / 2 - 2
-    rw = _RING_W * k
-    hx, hy, hr = (v * k for v in _HOLE)
-    disc = _mask(S, lambda d: d.ellipse((c - R, c - R, c + R, c + R), fill=255))
-    hole = _mask(S, lambda d: d.ellipse((hx - hr, hy - hr, hx + hr, hy + hr), fill=255))
-    inner = _mask(S, lambda d: d.ellipse((c - R + rw, c - R + rw, c + R - rw, c + R - rw), fill=255))
-    ring = ImageChops.subtract(ImageChops.subtract(disc, inner), hole)
-    return k, ring, inner, hole, (hx, hy, hr)
+def render_tag(number: int, season: int, logo_path: str = "", size: int = SIZE) -> Image.Image:
+    """Piirtää tagin mustalle taustalle (RGB)."""
+    S = size * 2                       # piirretään kaksinkertaisena ja pienennetään (pehmeät reunat)
+    cx = cy = S // 2
+    R = int(S * 0.47)
+    face = _metal(S, (20, 21, 24), (70, 72, 78))
+    rim = _metal(S, (170, 120, 0), (255, 236, 120))
+    img = Image.new("RGBA", (S, S), BACKGROUND + (255,))
+    hr, hy = int(S * 0.04), cy - R + int(S * 0.085)
 
+    def disc(r: int) -> Image.Image:
+        m = Image.new("L", (S, S), 0)
+        d = ImageDraw.Draw(m)
+        d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
+        d.ellipse((cx - hr, hy - hr, cx + hr, hy + hr), fill=0)
+        return m
 
-def _gold(S: int) -> Image.Image:
-    return _metal(S, (176, 124, 0), (255, 228, 70))
+    shadow = disc(R).filter(ImageFilter.GaussianBlur(S // 60)).point(lambda v: v * 170 // 255)
+    img.paste((0, 0, 0, 255), (int(S * .012), int(S * .02)), shadow)
+    img.paste(rim, (0, 0), disc(R))
+    img.paste(face, (0, 0), disc(R - int(S * 0.028)))
+    ring = Image.new("L", (S, S), 0)
+    rd = ImageDraw.Draw(ring)
+    w = int(S * .012)
+    rd.ellipse((cx - hr - w, hy - hr - w, cx + hr + w, hy + hr + w), fill=255)
+    rd.ellipse((cx - hr, hy - hr, cx + hr, hy + hr), fill=0)
+    img.paste(rim, (0, 0), ring)
 
-
-def front(number: int, season: int, size: int = SIZE) -> Image.Image:
-    """Tagin etupuoli (RGBA, läpinäkyvä tausta)."""
-    S = size * 2   # piirretään kaksinkertaisena ja pienennetään (pehmeät reunat)
-    k, ring, inner, hole, (hx, hy, hr) = _base(S)
-    gold = _gold(S)
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    img.paste(_metal(S, (18, 19, 22), (62, 64, 70)), (0, 0), inner)
-
-    def bars(rects):
-        m = _mask(S, lambda d: [d.rectangle([v * k for v in r], fill=255) for r in rects])
-        return ImageChops.multiply(m, inner)
-
-    gold_l, grey_l = bars(_GOLD_L), bars(_GREY_L)
-    for m in (gold_l, grey_l):   # kohokuvion varjo (alpha_composite: pinta pysyy läpinäkymättömänä)
-        _shadow(img, ImageChops.multiply(ImageChops.offset(m.filter(ImageFilter.GaussianBlur(S * .006)),
-                                                           int(S * .006), int(S * .009)), inner), 150)
-    img.paste(_metal(S, (120, 122, 128), (235, 236, 240)), (0, 0), grey_l)
-    img.paste(gold, (0, 0), gold_l)
-    img.paste(gold, (0, 0), ring)
-    w = S * .008
-    rim = _mask(S, lambda d: d.ellipse((hx - hr - w, hy - hr - w, hx + hr + w, hy + hr + w), fill=255))
-    img.paste((120, 85, 0, 255), (0, 0), ImageChops.subtract(rim, hole))
-
-    # Numero L:n sisällä
+    # Numero kaiverretun näköisenä
     d = ImageDraw.Draw(img)
     num = str(number)
-    x0, y0, x1, y1 = (v * k for v in _NUMBER_AREA)
-    fs = int((y1 - y0) * (0.95 if len(num) <= 2 else 0.7))
-    font = _font(NUMBER_FONT, fs)
-    while d.textlength(num, font=font) > (x1 - x0) * 0.95 and fs > 10:
-        fs = int(fs * 0.92)
-        font = _font(NUMBER_FONT, fs)
+    font = _font(NUMBER_FONT, int(S * (0.40 if len(num) == 1 else 0.34 if len(num) == 2 else 0.26)))
     bb = d.textbbox((0, 0), num, font=font)
-    x = (x0 + x1) / 2 - (bb[2] - bb[0]) / 2 - bb[0]
-    y = (y0 + y1) / 2 - (bb[3] - bb[1]) / 2 - bb[1]
-    txt = _mask(S, lambda dd: dd.text((x, y), num, font=font, fill=255))
-    _shadow(img, ImageChops.offset(txt.filter(ImageFilter.GaussianBlur(4)), int(S * .005), int(S * .008)), 200)
+    x = cx - (bb[2] - bb[0]) // 2 - bb[0]
+    y = cy - int(S * 0.02) - (bb[3] - bb[1]) // 2 - bb[1]
+    txt = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(txt).text((x, y), num, font=font, fill=255)
+    hi = ImageChops.offset(txt, 4, 6).filter(ImageFilter.GaussianBlur(3))
+    lo = ImageChops.offset(txt, -4, -6).filter(ImageFilter.GaussianBlur(3))
+    img.paste((255, 255, 255, 255), (0, 0), ImageChops.subtract(hi, txt).point(lambda v: v * 90 // 255))
+    img.paste((0, 0, 0, 255), (0, 0), ImageChops.subtract(lo, txt).point(lambda v: v * 200 // 255))
     img.paste(WHITE + (255,), (0, 0), txt)
 
-    label = f"BAGTAG {season}"
-    small = _font(TEXT_FONT, int(S * 0.04))
-    d.text((S / 2 - d.textlength(label, font=small) / 2, _TEXT_Y * k), label, font=small, fill=WHITE)
-    img.putalpha(ImageChops.multiply(img.getchannel("A"), ImageChops.invert(hole)))
-    return img.resize((size, size), Image.LANCZOS)
-
-
-def back(logo_path: str = "", size: int = SIZE) -> Image.Image:
-    """Takapuoli: kultainen rengas, tumma pinta ja seuran logo alkuperäisenä."""
-    S = size * 2
-    _, ring, inner, hole, _ = _base(S)
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    img.paste(_metal(S, (18, 19, 22), (62, 64, 70)), (0, 0), inner)
-    img.paste(_gold(S), (0, 0), ring)
+    # Seuran logo alkuperäisenä numeron alla
     logo = _logo(logo_path)
     if logo is not None:
-        lw = int(S * 0.62)
+        lw = int(S * 0.46)
         lh = round(lw * logo.height / logo.width)
-        img.alpha_composite(logo.resize((lw, lh), Image.LANCZOS), (S // 2 - lw // 2, S // 2 - lh // 2))
-    img.putalpha(ImageChops.multiply(img.getchannel("A"), ImageChops.invert(hole)))
-    return img.resize((size, size), Image.LANCZOS)
-
-
-def render_tag(number: int, season: int, logo_path: str = "", size: int = SIZE) -> Image.Image:
-    """Etupuoli tummalla taustalla (still-kuva)."""
-    return front(number, season, size)
+        img.alpha_composite(logo.resize((lw, lh), Image.LANCZOS), (cx - lw // 2, cy + int(S * 0.215)))
+    label = f"BAGTAG {season}"
+    small = _font(TEXT_FONT, int(S * 0.034))
+    d.text((cx - d.textlength(label, font=small) / 2, cy + R - int(S * 0.098)), label, font=small, fill=WHITE)
+    return img.convert("RGB").resize((size, size), Image.LANCZOS)
 
 
 def tag_png(number: int, season: int, logo_path: str = "", size: int = SIZE) -> bytes:
+    """Tagi PNG-tiedostona Discordiin."""
     buf = io.BytesIO()
     render_tag(number, season, logo_path, size).save(buf, "PNG")
     return buf.getvalue()
-
-
-# ------------------------------------------------------------------ #
-# 3D-animaatio
-# ------------------------------------------------------------------ #
-def _solve(a: list[list[float]], b: list[float]) -> list[float]:
-    """Lineaarinen yhtälöryhmä (Gaussin eliminointi), 8×8 perspektiivimuunnokseen."""
-    n = len(b)
-    m = [row[:] + [b[i]] for i, row in enumerate(a)]
-    for col in range(n):
-        piv = max(range(col, n), key=lambda r: abs(m[r][col]))
-        m[col], m[piv] = m[piv], m[col]
-        p = m[col][col]
-        for r in range(n):
-            if r != col and m[r][col]:
-                f = m[r][col] / p
-                m[r] = [x - f * y for x, y in zip(m[r], m[col])]
-    return [m[i][n] / m[i][i] for i in range(n)]
-
-
-def _coeffs(dst, src) -> list[float]:
-    a, b = [], []
-    for (x, y), (u, v) in zip(dst, src):
-        a += [[x, y, 1, 0, 0, 0, -u * x, -u * y], [0, 0, 0, x, y, 1, -v * x, -v * y]]
-        b += [u, v]
-    return _solve(a, b)
-
-
-def animation_frames(number: int, season: int, logo_path: str = "", size: int = ANIM_SIZE,
-                     fps: int = ANIM_FPS, seconds: float = ANIM_SECONDS) -> list[Image.Image]:
-    """Yksi täysi kierros: nopea alku, pehmeä pysähdys etupuoli kameraan päin.
-
-    Viimeinen ruutu on tagi suoraan edestä, ja GIF jää siihen (toistetaan kerran).
-    """
-    tex = int(size * 0.8)
-    W = H = size
-    R = tex / 2
-    D = tex * 2.6               # kameran etäisyys
-    T = tex * 0.035             # tagin paksuus
-    light = math.radians(-35)
-    face_f = front(number, season, tex)
-    face_b = back(logo_path, tex).transpose(Image.FLIP_LEFT_RIGHT)   # takaa katsottuna oikein päin
-    sil = face_f.getchannel("A")
-    corners = [(-R, -R), (R, -R), (R, R), (-R, R)]
-    src = [(0, 0), (tex, 0), (tex, tex), (0, tex)]
-
-    def proj(x, y, z, th):
-        X = x * math.cos(th) + z * math.sin(th)
-        Z = -x * math.sin(th) + z * math.cos(th)
-        s = D / (D - Z)
-        return (W / 2 + X * s, H / 2 + y * s), Z
-
-    def place(img, z, th):
-        dst = [proj(x, y, z, th)[0] for x, y in corners]
-        if max(p[0] for p in dst) - min(p[0] for p in dst) < 1.5:
-            return None
-        return img.transform((W, H), Image.PERSPECTIVE, _coeffs(dst, src), Image.BICUBIC)
-
-    def shade(img, k):
-        rgb = ImageEnhance.Brightness(img.convert("RGB")).enhance(k)
-        rgb.putalpha(img.getchannel("A"))
-        return rgb
-
-    bg = Image.new("RGBA", (W, H), (14, 16, 18, 255))
-    glow = _mask(W, lambda d: d.ellipse((W * .15, H * .1, W * .85, H * .9), fill=45))
-    bg = Image.composite(Image.new("RGBA", (W, H), (42, 44, 48, 255)), bg, glow.filter(ImageFilter.GaussianBlur(W // 8)))
-    frames = []
-    count = int(fps * seconds)
-    steps = 12
-    for i in range(count + 1):
-        t = i / count
-        th = 2 * math.pi * (1 - (1 - t) ** 3)   # hidastuu loppua kohti ja pysähtyy edestä
-        frame = bg.copy()
-        w = abs(math.cos(th)) * R + abs(math.sin(th)) * T / 2
-        shadow = _mask(W, lambda d: d.ellipse((W / 2 - w - 6, H * 0.93 - 8, W / 2 + w + 6, H * 0.93 + 8), fill=140))
-        frame.paste((0, 0, 0, 255), (0, 0), shadow.filter(ImageFilter.GaussianBlur(10)))
-        nz = math.cos(th)
-        edge_k = 0.55 + 0.45 * abs(math.sin(th - light))
-        gold = Image.new("RGBA", (W, H), (int(190 * edge_k), int(140 * edge_k), int(10 * edge_k), 255))
-        # Reunakerrokset kaukaisimmasta lähimpään, sitten kameraan päin oleva pinta päällimmäiseksi.
-        layers = sorted((proj(0, 0, -T / 2 + T * j / steps, th)[1], -T / 2 + T * j / steps) for j in range(steps + 1))
-        for _, z in layers:
-            m = place(sil, z, th)
-            if m is not None:
-                frame.paste(gold, (0, 0), m)
-        if nz > 0:
-            f = place(shade(face_f, 0.62 + 0.45 * max(0.0, math.cos(th - light))), T / 2, th)
-        else:
-            f = place(shade(face_b, 0.62 + 0.45 * max(0.0, math.cos(th + math.pi - light))), -T / 2, th)
-        if f is not None:
-            frame.alpha_composite(f)
-        # heijastus: valojuova liukuu kiertymän mukaan ja kirkastuu kohti valoa
-        visible = face_f if nz > 0 else face_b
-        a = place(visible.getchannel("A"), T / 2 if nz > 0 else -T / 2, th)
-        if a is not None:
-            facing = th if nz > 0 else th + math.pi
-            rel = math.atan2(math.sin(facing - light), math.cos(facing - light))
-            spec = max(0.0, math.cos(rel)) ** 3
-            x = W * (0.2 + 0.6 * (0.5 + rel / (math.pi / 2) * 0.6))
-            bw = W * 0.09
-            band = _mask(W, lambda d: d.polygon([(x, 0), (x + bw, 0), (x + bw - 0.5 * H, H), (x - 0.5 * H, H)],
-                                                fill=int(170 * spec)))
-            band = ImageChops.multiply(band.filter(ImageFilter.GaussianBlur(W * 0.03)), a)
-            frame.paste((255, 255, 255, 255), (0, 0), band)
-        frames.append(frame.convert("RGB"))
-    return frames
-
-
-def _ffmpeg() -> str | None:
-    try:
-        import imageio_ffmpeg  # type: ignore[import-not-found]
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception:  # noqa: BLE001 - paketti puuttuu
-        return None
-
-
-def animation_gif(number: int, season: int, logo_path: str = "", cache_dir: str | Path = "data/bagtag") -> Path:
-    """Animoitu GIF (Discord toistaa sen automaattisesti). Tehdään kerran ja tallennetaan.
-
-    ffmpegillä (imageio-ffmpeg) GIF saa tarkan väripaletin; ilman sitä käytetään Pillowia.
-    """
-    out = Path(cache_dir) / f"bagtag-{season}-{number}-v{CACHE_VERSION}.gif"
-    if out.is_file():
-        return out
-    out.parent.mkdir(parents=True, exist_ok=True)
-    # Piirretään 3x isompana ja pienennetään: 100 px:n kuvaan tulee terävät, pehmeät reunat.
-    frames = [f.resize((ANIM_SIZE, ANIM_SIZE), Image.LANCZOS)
-              for f in animation_frames(number, season, logo_path, size=ANIM_SIZE * ANIM_SUPERSAMPLE)]
-    exe = _ffmpeg()
-    tmp = out.with_suffix(".tmp.gif")
-    if exe:
-        with tempfile.TemporaryDirectory() as d:
-            for i, f in enumerate(frames):
-                f.save(Path(d) / f"f{i:03d}.png")
-            subprocess.run(
-                [exe, "-loglevel", "error", "-y", "-framerate", str(ANIM_FPS), "-i", str(Path(d) / "f%03d.png"),
-                 "-vf", "split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",
-                 "-loop", "-1", str(tmp)],   # -1 = toistetaan kerran, jää viimeiseen ruutuun
-                check=True, timeout=300,
-            )
-    else:
-        frames[0].save(tmp, save_all=True, append_images=frames[1:], duration=int(1000 / ANIM_FPS))   # ei silmukkaa
-    tmp.replace(out)
-    return out
