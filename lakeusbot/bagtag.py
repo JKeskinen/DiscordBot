@@ -93,19 +93,22 @@ def entries_from_totals(totals, members: set[str], tags: dict[str, int],
             for i, name, total, full in totals if i in members]
 
 
-async def process(db, competition_id: str, name: str, played_on: str, entries_for) -> str:
+async def process(db, competition_id: str, name: str, played_on: str, entries_for,
+                  historical: bool = False) -> str:
     """Käsittelee yhden kisan: jakaa tagit ja tallentaa ne. Palauttaa viestin tai "".
 
     `entries_for(members, tags, ratings)` palauttaa kisan Entry-listan nykyisillä tageilla ja
     ratingeilla. Sama kisa käsitellään vain kerran. Kausi = pelipäivän vuosi.
+    Monikierroksisen kisan kierrokset annetaan pilkuilla: "id1,id2".
+    `historical` = tasatulokset ratkaistaan pelipäivän ratingilla (jälkikäteen jaettaessa).
     """
-    if await db.bagtag_processed(competition_id):
+    if await db.bagtag_processed(competition_id.split(",")[0]):
         return ""
     season = int(played_on[:4])
     current = await db.bagtags(season)
     tags = {metrix_id: tag for tag, metrix_id, _, _ in current}
     members = set(filter(None, (await db.get_setting(MEMBERS_KEY) or "").split(",")))
-    ratings = await db.latest_ratings(members)
+    ratings = await (db.ratings_on(members, played_on) if historical else db.latest_ratings(members))
     entries = entries_for(members, tags, ratings)
     next_free = max(tags.values(), default=0) + 1
     changes = redistribute(entries, next_free)
@@ -113,6 +116,31 @@ async def process(db, competition_id: str, name: str, played_on: str, entries_fo
         return ""
     await db.save_bagtag_changes(season, competition_id, name, played_on, changes)
     return changes_text(name, changes)
+
+
+def season_groups(comps: list[tuple[str, str, str, str]]) -> list[tuple[list[str], str, str]]:
+    """Arkistoidut kisat (db.archived_season) bagtag-kisoiksi: ([idt], nimi, päivä), pelijärjestyksessä.
+
+    Saman kisan kierrokset ("Ahonkylä Open 2026 → Kierros 1/2") yhdistetään yhdeksi kisaksi
+    (yhteistulos), ja jos myös pääkisa on arkistoitu, se ohitetaan. Parikisat jätetään pois.
+    """
+    from .records import competition_title
+    rounds: dict[str, dict] = {}
+    mains: list[tuple[str, str, str]] = []
+    for cid, name, played_on, kind in comps:
+        if kind == "PARIKISA":
+            continue
+        title = competition_title(name)
+        if ", kierros " in title:
+            key = title.split(", kierros ")[0]
+            g = rounds.setdefault(key, {"ids": [], "date": played_on})
+            g["ids"].append(cid)
+            g["date"] = max(g["date"], played_on)
+        else:
+            mains.append((cid, title, played_on))
+    out = [(g["ids"], key, g["date"]) for key, g in rounds.items()]
+    out += [([cid], title, day) for cid, title, day in mains if title not in rounds]
+    return sorted(out, key=lambda x: (x[2], x[0][0]))
 
 
 def changes_text(competition: str, changes: list[Change]) -> str:

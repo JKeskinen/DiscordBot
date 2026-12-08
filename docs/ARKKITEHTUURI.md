@@ -61,6 +61,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/services/pdga_discs.py` | PDGA:n hyväksyttyjen kiekkojen CSV ja kiekon kuva |
 | `lakeusbot/services/weather.py` | Sääennuste Ilmatieteen laitoksen avoimesta datasta |
 | `lakeusbot/services/fgr.py` | frisbeegolfradat.fi:n rajapinta: radan tila (sulkutiedotteet, talvi) ja lähiradat |
+| `scripts/jaa_bagtagit.py` | Kertajako: kauden bagtagit arkistoiduista kisoista |
 | `scripts/hae_tulokset.py` | Kertahaku: vanhojen kisojen tulokset arkistoon (Metrix antaa vain vuoden ajalta) |
 | `scripts/migrate_old_db.py` | Vanhan botin linkitysten ja lentonumeroiden siirto |
 | `tests/` | Testit; `tests/samples/` sisältää lyhennetyt esimerkkisivut |

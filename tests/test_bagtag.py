@@ -88,3 +88,30 @@ async def test_round_totals_sum_rounds(db, now):
         await db.archive_results(res, Kind.MUU, "2027-08-01", False, now)
     totals = sorted(await db.round_totals(["r1", "r2"]))
     assert totals == [("a", "A", 102, True), ("b", "B", 110, False)]
+
+
+def test_season_groups_merge_rounds_and_skip_doubles():
+    comps = [
+        ("1", "Viikkokisat 2026 → Viikkarit #1", "2026-06-16", "VIIKKOKISA"),
+        ("2", "Viikkokisat 2026 → Parikisa", "2026-06-23", "PARIKISA"),
+        ("10", "Ahonkylä Open 2026", "2026-07-04", "PDGA"),
+        ("11", "Ahonkylä Open 2026 → Kierros 1", "2026-07-04", "PDGA"),
+        ("12", "Ahonkylä Open 2026 → Kierros 2", "2026-07-05", "PDGA"),
+        ("3", "Viikkokisat 2026 → Viikkarit #3", "2026-06-30", "VIIKKOKISA"),
+    ]
+    groups = bt.season_groups(comps)
+    assert [(ids, day) for ids, _, day in groups] == [
+        (["1"], "2026-06-16"), (["3"], "2026-06-30"), (["11", "12"], "2026-07-05")]
+
+
+async def test_historical_ratings_and_multi_round_marking(db):
+    from datetime import date
+    await db.save_ratings("a", [(date(2026, 5, 1), 850.0), (date(2026, 9, 1), 900.0)])
+    assert await db.ratings_on(["a", "b"], "2026-06-01") == {"a": 850.0}
+    await db.set_setting(bt.MEMBERS_KEY, "a,b")
+    entries = lambda m, t, r: [bt.Entry("a", "A", 100, rating=r.get("a")), bt.Entry("b", "B", 100, rating=r.get("b"))]
+    await bt.process(db, "11,12", "Open", "2026-06-01", entries, historical=True)
+    assert await db.bagtag_processed("12")
+    assert [(t, i) for t, i, _, _ in await db.bagtags(2026)] == [(1, "a"), (2, "b")]
+    await db.reset_bagtags(2026)
+    assert await db.bagtags(2026) == [] and not await db.bagtag_processed("11")
