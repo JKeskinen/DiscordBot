@@ -935,6 +935,7 @@ class Greeting:
     day: str = ""                               # päivän kulku: "Aamupäivällä on aurinkoista, illasta alkaa satamaan."
     level: str = ""                             # kelin taso (services/weather.py: LEVELS)
     icon: str = ""                              # ison sääkuvakkeen tyyppi (weather_fx.icon_for_symbol), tyhjä = sky
+    sun: tuple[str, str, str] = ()              # (nousu, lasku, aloita viimeistään) "HH.MM" (services/sun.py: sun_times)
 
 
 # Kelitervehdyksen tekstit kelin tason mukaan (services/weather.py: Forecast.level): (otsikko, alarivi).
@@ -956,7 +957,7 @@ NEARBY_TITLE = "Suuntaa lähiradoille heittämään:"
 
 def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limits: "WeatherLimits | None",
                    nearby: list[str], next_comp: str = "", reason: str = "", footer: str = "",
-                   now: datetime | None = None, daylight: str = "") -> Greeting:
+                   now: datetime | None = None, daylight: str = "", sun: tuple[str, str, str] = ()) -> Greeting:
     """Tervehdyksen sisältö radan tilan ja kelin tason mukaan (OPEN_TEXTS).
 
     Kun rata on kiinni, videon lopussa näytetään lähiradat (ei enää "rata on kiinni" -riviä, Juho 8.12.2026).
@@ -990,7 +991,8 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
         list_title = NEARBY_TITLE if items else ""
     return Greeting(title, sub, weather, list_title, items, nice, sky, footer, hours, temperature=temp,
                     daylight=daylight if nice and not storm else "", day=day, level=level or "",
-                    icon=icon_for_symbol(forecast.symbol) if forecast is not None else "")
+                    icon=icon_for_symbol(forecast.symbol) if forecast is not None else "",
+                    sun=tuple(sun) if nice and not storm and sun and all(sun) else ())
 
 
 def _genitive(name: str) -> str:
@@ -1539,6 +1541,41 @@ def _list_layer(probe, title: str, items: list[str], width: int) -> Image.Image:
     return out
 
 
+class _SunRow:
+    """Auringonnousu ja -lasku animoiduin kuvakkein sekä "Aloita kierros viimeistään klo HH.MM" (Juho 8.12.2026)."""
+
+    ICON, H = 150, 260
+
+    def __init__(self, sun: tuple[str, str, str], accent: RGB):
+        self.accent = accent
+        rise, down, start = sun
+        self.static = Image.new("RGBA", (WIDTH, self.H), (0, 0, 0, 0))
+        im = self.static
+        for cx, (tm, lbl) in zip(self._centers(), ((rise, "Nousu"), (down, "Lasku"))):
+            self._text(im, (cx + 50, 58), tm, _font(46, True), WHITE)
+            self._text(im, (cx + 50, 105), lbl, _font(28), WHITE)
+        self._text(im, (WIDTH / 2, 200), f"Aloita kierros viimeistään klo {start}", _font(38, True), accent)
+
+    @staticmethod
+    def _centers() -> tuple[float, float]:
+        return WIDTH / 2 - 190, WIDTH / 2 + 190
+
+    @staticmethod
+    def _text(im: Image.Image, xy: tuple[float, float], text: str, font, fill) -> None:
+        sh = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sh).text((xy[0], xy[1] + 3), text, font=font, fill=(0, 0, 0, 150), anchor="mm")
+        im.alpha_composite(sh.filter(ImageFilter.GaussianBlur(4)))
+        ImageDraw.Draw(im).text(xy, text, font=font, fill=fill, anchor="mm")
+
+    def layer(self, t: float) -> Image.Image:
+        from .weather_fx import sun_event_icon
+
+        im = self.static.copy()
+        for cx, rise in zip(self._centers(), (True, False)):
+            im.alpha_composite(sun_event_icon(rise, t, self.accent, self.ICON), (int(cx - self.ICON / 2 - 100), 3))
+        return im
+
+
 def _greeting_story_frames(brand: Brand, g: Greeting, photo: str, seconds: float = GREETING_SECONDS,
                            fps: int = VIDEO_FPS):
     """Kelitervehdys (15 s): alku kuten ennen, sitten iso tuntiennuste, kelin teksti ja lopuksi lähiradat."""
@@ -1603,7 +1640,9 @@ def _greeting_story_frames(brand: Brand, g: Greeting, photo: str, seconds: float
     listing = _list_layer(probe, g.list_title, list(g.items), width) if g.items else None
     case_h = sum(im.height - 4 for im in case)
     area_h = max(case_h, listing.height if listing is not None else 0)
-    sun_layer = _soft_text([(_fit(probe, g.daylight, _font(36), width), _font(36), WHITE)]) if g.daylight else None
+    sun_row = _SunRow(g.sun, accent) if g.sun else None
+    sun_layer = sun_row.static if sun_row is not None else (
+        _soft_text([(_fit(probe, g.daylight, _font(36), width), _font(36), WHITE)]) if g.daylight else None)
     sun_y = area_top + area_h + 24
     used = sun_y + (sun_layer.height if sun_layer is not None else 0) - area_top
     shift = max(0.0, (bottom - area_top - used) / 2 - 30)      # tekstit tyhjän tilan keskelle (vähän yläpuolelle)
@@ -1669,7 +1708,8 @@ def _greeting_story_frames(brand: Brand, g: Greeting, photo: str, seconds: float
         if sun_layer is not None:
             k = _ease((t - G_DAYLIGHT_AT) / 0.9)
             if k > 0:
-                paste_f(frame, _fade(sun_layer, k), 0, sun_y - 3 + 36 * (1 - k))
+                im = sun_row.layer(t) if sun_row is not None else sun_layer
+                paste_f(frame, _fade(im, k), 0, sun_y - 3 + 36 * (1 - k))
         yield frame.convert("RGB")
 
 
