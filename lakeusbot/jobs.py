@@ -14,7 +14,8 @@
 |                      | (RESULTS_HOUR/MINUTE)| palkintosijoista. Puuttuvia yritetään seuraavana iltana   |
 |                      |                      | uudelleen (enintään 5 vrk). Lopuksi pelanneiden seuran    |
 |                      |                      | jäsenten Metrix-ratingit (1 haku/pelaaja, 3 s välein).    |
-| refresh_club_members | kerran päivässä klo 3| seuran Metrix-jäsenlista ja CLUB-roolit                   |
+| refresh_club_members | kerran päivässä klo 3| seuran Metrix-jäsenlista ja CLUB-roolit. Maanantaisin     |
+|                      |                      | lisäksi kaikkien jäsenten Metrix-ratingit (3 s välein).   |
 | refresh_discs        | KERRAN PÄIVÄSSÄ      | kaikki PDGA-haut: kiekkolista (uudet kiekot ja niiden     |
 |                      | (klo PDGA_HOUR)      | kuvat) ja linkitettyjen pelaajien PDGA-profiilit          |
 | daily_digest         | klo 7.00             | aamukooste: tulevat PDGA-kisat ja viikon viikkarit        |
@@ -61,6 +62,7 @@ if TYPE_CHECKING:
     from .db import CompRow
 
 CLUB_MEMBERS_HOUR = 3   # seuran Metrix-jäsenlista haetaan kerran yössä tähän aikaan
+CLUB_RATINGS_WEEKDAY = 0   # maanantaina jäsenlistan jälkeen haetaan kaikkien jäsenten ratingit
 log = logging.getLogger(__name__)
 
 DETAILS_HORIZON_DAYS = 120       # kuinka pitkälle eteenpäin kisasivuja tarkistetaan
@@ -515,6 +517,13 @@ class Jobs(commands.Cog):
             await self.update_club_members()
         except Exception:
             log.exception("Seuran jäsenlistan päivitys epäonnistui")
+        if self.bot.now().weekday() == CLUB_RATINGS_WEEKDAY and self.bot.metrix is not None:
+            # Kerran viikossa kaikkien nykyisten jäsenten ratingit (seuran keskiarvo ja sijat).
+            try:
+                ids = [i for i in (await self.db.get_setting("club.metrix_members") or "").split(",") if i]
+                await self.update_ratings(ids)
+            except Exception:
+                log.exception("Seuran ratingien päivitys epäonnistui")
 
     # ------------------------------------------------------------------ #
     # 5. Päivittäinen kooste (vanhan botin "digest")

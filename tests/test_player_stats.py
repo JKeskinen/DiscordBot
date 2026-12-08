@@ -65,3 +65,29 @@ async def test_ratings_stored_and_latest(db):
     assert await db.rating_history("1") == [(date(2026, 1, 1), 850.0), (date(2026, 9, 1), 871.0)]
     assert await db.latest_ratings({"1", "2", "3"}) == {"1": 871.0, "2": 900.0}
     assert await db.latest_ratings(set()) == {}
+
+
+async def test_weekly_club_ratings_only_on_monday(db, monkeypatch):
+    from types import SimpleNamespace
+    from lakeusbot import jobs as jobs_mod
+
+    calls = []
+
+    class FakeJobs:
+        refresh = jobs_mod.Jobs.refresh_club_members.coro
+
+        def __init__(self, day):
+            self.db = db
+            self.bot = SimpleNamespace(now=lambda: datetime(2026, 12, day, 3, tzinfo=timezone.utc), metrix=object())
+
+        async def update_club_members(self):
+            return 0
+
+        async def update_ratings(self, ids):
+            calls.append(list(ids))
+
+    await db.set_setting("club.metrix_members", "1,2")
+    await FakeJobs(8).refresh()    # tiistai
+    assert calls == []
+    await FakeJobs(7).refresh()    # maanantai
+    assert calls == [["1", "2"]]
