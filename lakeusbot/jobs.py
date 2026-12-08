@@ -14,6 +14,7 @@
 |                      | (RESULTS_HOUR/MINUTE)| palkintosijoista. Puuttuvia yritetään seuraavana iltana   |
 |                      |                      | uudelleen (enintään 5 vrk). Lopuksi pelanneiden seuran    |
 |                      |                      | jäsenten Metrix-ratingit (1 haku/pelaaja, 3 s välein).    |
+|                      |                      | Bagtagit vaihtuvat tuloksista (bagtag.py, ei verkkoa).    |
 | refresh_club_members | kerran päivässä klo 3| seuran Metrix-jäsenlista ja CLUB-roolit. Maanantaisin     |
 |                      |                      | lisäksi kaikkien jäsenten Metrix-ratingit (3 s välein).   |
 | refresh_discs        | KERRAN PÄIVÄSSÄ      | kaikki PDGA-haut: kiekkolista (uudet kiekot ja niiden     |
@@ -53,7 +54,7 @@ from .services.metrix_club import fetch_club_members
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
 from .services.metrix_results import fetch_results, fetch_results_with_rounds
-from . import records
+from . import bagtag, records
 from .records import RecordNews
 from .weekly_report import clean_title
 
@@ -327,12 +328,14 @@ class Jobs(commands.Cog):
             if results is None:
                 if round_news or (rounds and all([await self.db.is_archived(r) for r in rounds])):
                     await self.db.mark([row.id], "results_posted")   # kierrokset on arkistoitu
+                    await self._bagtag(row, None, rounds, now)
                 continue
             found += 1
             played.update(r.metrix_id for r in results.rows if r.metrix_id in members)
             await self.db.save_results(results, now)
             news = await self._archive(row, results, now)
             await self.db.mark([row.id], "results_posted")
+            await self._bagtag(row, results, rounds, now)
             podiums = await self._record_club_results(row, results, members)
             social = self.bot.get_cog("Social")
             home_weekly = social is not None and social.is_home_weekly(row)
@@ -394,6 +397,29 @@ class Jobs(commands.Cog):
             if news and (news.new or news.tied):
                 lines.append(f"{clean_title(res.name or row.name)}: {news.line}")
         return lines
+
+    async def _bagtag(self, row: "CompRow", results, rounds: list[str], now) -> None:
+        """Bagtagien vaihto kisan tuloksista (bagtag.py). Monikierroksisessa kisassa yhteistulos."""
+        if row.kind is Kind.PARIKISA or (results is not None and results.metrix_type in records.METRIX_TYPE_DOUBLES):
+            return
+        try:
+            played_on = (results.date if results else "") or (
+                row.start_at.date().isoformat() if row.start_at else now.date().isoformat())
+            name = clean_title((results.name if results else "") or row.name)
+            archived = rounds and all([await self.db.is_archived(r) for r in rounds])
+            if archived:
+                totals = await self.db.round_totals(rounds)
+                entries_for = lambda members, tags, ratings: bagtag.entries_from_totals(totals, members, tags, ratings)
+            elif results is not None:
+                entries_for = lambda members, tags, ratings: bagtag.entries_from_rows(
+                    results.rows, results.holes, members, tags, ratings)
+            else:
+                return
+            text = await bagtag.process(self.db, row.id, name, played_on, entries_for)
+            if text:
+                await self.bot.send_to("results", content=text)
+        except Exception:
+            log.exception("Bagtagien päivitys epäonnistui (%s)", row.id)
 
     async def _archive(self, row: "CompRow", results, now) -> "RecordNews | None":
         """Tulosarkisto ja rataennätys (records.py). Virhe ei estä tulosten julkaisua."""

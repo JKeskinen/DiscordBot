@@ -235,6 +235,29 @@ CREATE TABLE IF NOT EXISTS metrix_ratings (
     PRIMARY KEY (metrix_id, rated_on)
 );
 
+-- Bagtag-kilpailu (bagtag.py). Kausi = kalenterivuosi; tagit nollautuvat 1.1.
+CREATE TABLE IF NOT EXISTS bagtags (
+    season    INTEGER NOT NULL,
+    metrix_id TEXT NOT NULL,
+    name      TEXT NOT NULL,
+    tag       INTEGER NOT NULL,
+    since     TEXT NOT NULL,          -- ISO-päivä, jolloin tagi saatiin
+    PRIMARY KEY (season, metrix_id)
+);
+CREATE TABLE IF NOT EXISTS bagtag_competitions (
+    competition_id TEXT PRIMARY KEY,  -- käsitelty kisa (ei käsitellä kahdesti)
+    season         INTEGER NOT NULL,
+    name           TEXT NOT NULL,
+    played_on      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bagtag_changes (
+    competition_id TEXT NOT NULL,
+    metrix_id      TEXT NOT NULL,
+    old_tag        INTEGER,
+    new_tag        INTEGER NOT NULL,
+    PRIMARY KEY (competition_id, metrix_id)
+);
+
 CREATE TABLE IF NOT EXISTS manual_records (
     course_id   TEXT NOT NULL,
     total       INTEGER NOT NULL,
@@ -804,6 +827,94 @@ class Database:
             f") m ON m.metrix_id = r.metrix_id AND m.d = r.rated_on", ids,
         ) as cur:
             return {i: r for i, r in await cur.fetchall()}
+
+    # ------------------------------------------------------------------ #
+    # Bagtag (bagtag.py)
+    # ------------------------------------------------------------------ #
+    async def bagtags(self, season: int) -> list[tuple[int, str, str, str]]:
+        """Kauden tagit järjestyksessä: (tagi, metrix_id, nimi, saatu)."""
+        async with self.db.execute(
+            "SELECT tag, metrix_id, name, since FROM bagtags WHERE season = ? ORDER BY tag", (season,),
+        ) as cur:
+            return [tuple(r) for r in await cur.fetchall()]
+
+    async def round_totals(self, round_ids: list[str]) -> list[tuple[str, str, int | None, bool]]:
+        """Monikierroksisen kisan yhteistulokset arkistosta: (metrix_id, nimi, heitot yhteensä, täysi).
+
+        Täysi = pelaaja pelasi jokaisen kierroksen kaikki väylät.
+        """
+        if not round_ids:
+            return []
+        marks = ",".join("?" * len(round_ids))
+        async with self.db.execute(
+            f"""
+            SELECT r.metrix_id, MAX(r.name), SUM(r.total), COUNT(*),
+                   SUM(CASE WHEN r.total IS NOT NULL AND c.holes > 0 AND r.holes >= c.holes THEN 1 ELSE 0 END)
+            FROM archived_results r JOIN archived_competitions c USING (competition_id)
+            WHERE r.competition_id IN ({marks}) AND r.metrix_id != ''
+            GROUP BY r.metrix_id
+            """, round_ids,
+        ) as cur:
+            rows = await cur.fetchall()
+        n = len(round_ids)
+        return [(i, name, total, played == n and full == n) for i, name, total, played, full in rows]
+
+    async def ratings_on(self, metrix_ids: set[str] | list[str], day: str) -> dict[str, float]:
+        """Kunkin pelaajan viimeisin tallennettu rating päivänä `day` (ISO) tai sitä ennen."""
+        ids = list(metrix_ids)
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        async with self.db.execute(
+            f"SELECT r.metrix_id, r.rating FROM metrix_ratings r JOIN ("
+            f"  SELECT metrix_id, MAX(rated_on) AS d FROM metrix_ratings"
+            f"  WHERE metrix_id IN ({marks}) AND rated_on <= ? GROUP BY metrix_id"
+            f") m ON m.metrix_id = r.metrix_id AND m.d = r.rated_on", [*ids, day],
+        ) as cur:
+            return {i: r for i, r in await cur.fetchall()}
+
+    async def archived_season(self, season: int) -> list[tuple[str, str, str, str]]:
+        """Kauden arkistoidut kisat pelijärjestyksessä: (id, nimi, pelipäivä, kind)."""
+        async with self.db.execute(
+            "SELECT competition_id, name, played_on, kind FROM archived_competitions "
+            "WHERE played_on LIKE ? ORDER BY played_on, competition_id", (f"{season}-%",),
+        ) as cur:
+            return [tuple(r) for r in await cur.fetchall()]
+
+    async def reset_bagtags(self, season: int) -> None:
+        """Poistaa kauden tagit ja käsittelymerkinnät (uudelleenjako alusta)."""
+        await self.db.execute(
+            "DELETE FROM bagtag_changes WHERE competition_id IN "
+            "(SELECT competition_id FROM bagtag_competitions WHERE season = ?)", (season,))
+        await self.db.execute("DELETE FROM bagtag_competitions WHERE season = ?", (season,))
+        await self.db.execute("DELETE FROM bagtags WHERE season = ?", (season,))
+        await self.db.commit()
+
+    async def bagtag_processed(self, competition_id: str) -> bool:
+        async with self.db.execute(
+            "SELECT 1 FROM bagtag_competitions WHERE competition_id = ?", (competition_id,),
+        ) as cur:
+            return await cur.fetchone() is not None
+
+    async def save_bagtag_changes(self, season: int, competition_id: str, name: str, played_on: str,
+                                  changes: list) -> None:
+        """Tallentaa kisan tagivaihdot (bagtag.Change-lista) ja merkitsee kisan käsitellyksi."""
+        for cid in competition_id.split(","):   # monikierroksinen: kaikki kierrokset käsitellyiksi
+            await self.db.execute(
+                "INSERT OR IGNORE INTO bagtag_competitions VALUES (?,?,?,?)", (cid, season, name, played_on),
+            )
+        for c in changes:
+            await self.db.execute(
+                "INSERT INTO bagtags VALUES (?,?,?,?,?) ON CONFLICT(season, metrix_id) DO UPDATE SET "
+                "name = excluded.name, since = CASE WHEN bagtags.tag = excluded.tag THEN bagtags.since "
+                "ELSE excluded.since END, tag = excluded.tag",
+                (season, c.metrix_id, c.name, c.new, played_on),
+            )
+            await self.db.execute(
+                "INSERT OR REPLACE INTO bagtag_changes VALUES (?,?,?,?)",
+                (competition_id.split(",")[0], c.metrix_id, c.old, c.new),
+            )
+        await self.db.commit()
 
     async def club_member_ids(self) -> set[str]:
         async with self.db.execute("SELECT metrix_id FROM club_members") as cur:

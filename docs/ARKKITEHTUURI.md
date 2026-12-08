@@ -46,6 +46,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/records.py` | Tulosarkisto ja rataennätys: mitkä kierrokset lasketaan, nykyinen ennätys, historia ja uutisrivi raportteihin |
 | `lakeusbot/cogs/records.py` | `/rataennatys nayta`, `/rataennatys aseta`, `/rataennatys poista` |
 | `lakeusbot/player_stats.py` | Pelaajan rating-infoteksti (`/pelaaja profiili`), seuran keskiarvo ja sija; ratinghistoria tauluun `metrix_ratings` |
+| `lakeusbot/bagtag.py` · `bagtag_image.py` · `cogs/bagtag.py` | Bagtag-kilpailu: vaihtosäännöt, tagin kuva ja `/bagtag`. Tagit päivittyvät tulosten haussa (`jobs._bagtag`) |
 | `lakeusbot/cogs/players.py` | `/pelaaja profiili`, `/pelaaja linkita`, `/pelaaja poista` |
 | `lakeusbot/cogs/discs.py` | `/kiekko`, `/lentonumerot` |
 | `lakeusbot/cogs/admin.py` | `/ohje`, `/tila`, `/paivita`, `/asetukset` |
@@ -60,6 +61,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/services/pdga_discs.py` | PDGA:n hyväksyttyjen kiekkojen CSV ja kiekon kuva |
 | `lakeusbot/services/weather.py` | Sääennuste Ilmatieteen laitoksen avoimesta datasta |
 | `lakeusbot/services/fgr.py` | frisbeegolfradat.fi:n rajapinta: radan tila (sulkutiedotteet, talvi) ja lähiradat |
+| `scripts/jaa_bagtagit.py` | Kertajako: kauden bagtagit arkistoiduista kisoista |
 | `scripts/hae_tulokset.py` | Kertahaku: vanhojen kisojen tulokset arkistoon (Metrix antaa vain vuoden ajalta) |
 | `scripts/migrate_old_db.py` | Vanhan botin linkitysten ja lentonumeroiden siirto |
 | `tests/` | Testit; `tests/samples/` sisältää lyhennetyt esimerkkisivut |
