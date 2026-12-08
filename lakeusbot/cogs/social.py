@@ -78,6 +78,7 @@ from ..models import Kind
 from ..services.sun import daylight_note, sun_times, sunset
 from ..services.weather import Forecast, Observation, fetch_forecast, fetch_observation, forecast_url
 from ..visitors import VisitorError
+from .. import records
 from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
 from ..weather_fx import SKIES
 from ..stories import (
@@ -416,8 +417,14 @@ class Social(commands.Cog):
             hosts, season = await self.weekly_hosts(row, results)
         weather = await self.weekly_weather(row)
         next_when = await self.next_home_weekly(row)
+        record = ""
+        try:
+            news = await records.news_for(self.db, row.id)
+            record = news.line if news else ""
+        except Exception as exc:
+            log.warning("Rataennätystä ei saatu raporttiin (%s): %s", row.id, exc)
         return build_report(results, row.start_at, row.url, hosts, weather, next_when, name=results.name or row.name,
-                            season=season)
+                            season=season, record=record)
 
     async def weekly_hosts(self, row: "CompRow", results: "CompetitionResults") -> tuple[list, list[str]]:
         """(viikon isännät, kauden muut isännät).

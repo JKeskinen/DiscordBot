@@ -12,12 +12,13 @@ from lakeusbot.cogs.competitions import Competitions, time_window
 from lakeusbot.cogs.discs import Discs
 from lakeusbot.cogs.found_discs import FoundDiscs
 from lakeusbot.cogs.players import Players
+from lakeusbot.cogs.records import Records
 from lakeusbot.cogs.results import Results
 from lakeusbot.cogs.social import Social
 from lakeusbot.cogs.visitors import Visitors
 from lakeusbot.cogs.welcome import Welcome
 
-COGS = [Admin, Calendar, Club, CompetitionDay, Competitions, Discs, FoundDiscs, Players, Results, Social, Visitors, Welcome]
+COGS = [Admin, Calendar, Club, CompetitionDay, Competitions, Discs, FoundDiscs, Players, Records, Results, Social, Visitors, Welcome]
 
 
 def all_commands() -> dict[str, list[str]]:
@@ -33,6 +34,7 @@ def all_commands() -> dict[str, list[str]]:
 def test_command_tree():
     assert all_commands() == {
         "kisat": [], "haku": [], "ilmot": [], "tulokset": [], "kalenteri": [], "edut": [], "rata": [],
+        "rataennatys": ["nayta", "aseta", "poista"],
         "seura": ["tilasto", "pisteet", "jasenet", "lisaa", "poista"],
         "pelaaja": ["profiili", "linkita", "poista"],
         "kiekko": [], "lentonumerot": [], "löysin": [], "löytökiekot": [], "kadonnut": ["ilmoita", "löytyi"],

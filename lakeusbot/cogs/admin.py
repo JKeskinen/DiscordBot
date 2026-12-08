@@ -43,6 +43,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/seura jasenet", "seuratut seuran pelaajat"),
         ("/edut", "seuran jäsenedut (seuran jäsenille)"),
         ("/rata", "onko kotirata auki ja kävijälaskurin tilanne"),
+        ("/rataennatys nayta", "kotiradan rataennätys: kuka, milloin, missä kisassa ja tulos"),
     ]),
     ("👤 Pelaajat", [
         ("/pelaaja profiili", "PDGA- ja Metrix-profiili (oma, toisen tai numerolla)"),
@@ -63,6 +64,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/taustavideo", "lisää kuva, josta tehdään tarinoiden taustavideo valmiiksi (ylläpitäjä)"),
         ("/rata aseta", "merkitse kotirata auki tai kiinni (ylläpitäjä)"),
         ("/seura lisaa · /seura poista", "hallitse seuran pelaajia (ylläpitäjä)"),
+        ("/rataennatys aseta · /rataennatys poista", "syötä vanha rataennätys käsin tai poista käsin syötetyt (ylläpitäjä)"),
         ("/lentonumerot", "tallenna kiekon lentonumerot (ylläpitäjä)"),
         ("/infopaketti", "lähetä kanavalle infopaketti toiminnoista ja säännöistä (ylläpitäjä)"),
     ]),

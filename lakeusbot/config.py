@@ -225,6 +225,8 @@ class Config:
     calendar_days: int = 180             # kuinka pitkälle eteenpäin kisat viedään kalenteriin
     visitor_report_hour: int = 10        # kävijäraportit ma (viikko) ja kuun 1. (kuukausi) tähän aikaan, -1 = ei
     comp_evening_hour: int = 21          # PDGA-kisojen illan tulokset tästä alkaen (klo 23 asti), -1 = ei automaattista
+    record_layouts: tuple[str, ...] = ("46755",)   # layoutit, joille pidetään rataennätystä (46755 = Ahonkylä NEW 2026)
+    record_competitions: tuple[str, ...] = ("viikkari", "seuranmestaruus")   # ennätykseen kelpaavat kisat nimen osalla (+ PDGA)
 
     @classmethod
     def load(cls, env_file: str | os.PathLike | None = None, require_token: bool = True) -> "Config":
@@ -322,6 +324,8 @@ class Config:
             or "data/google-palvelutili.json",
             big_names=_list("BIG_NAMES", ("European Open", "Nokia Open", "Finnish Open")),
             calendar_days=_int("CALENDAR_DAYS", 180),
+            record_layouts=_list("RECORD_LAYOUTS", ("46755",)),
+            record_competitions=_list("RECORD_COMPETITIONS", ("viikkari", "seuranmestaruus")),
         )
 
     @property

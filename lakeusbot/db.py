@@ -17,6 +17,9 @@ Taulut lyhyesti:
     discs, discs_fts     PDGA:n hyväksymät kiekot
     flight_numbers       itse ylläpidetyt lentonumerot
     settings             palvelimen asetukset (esim. ilmoituskanavat)
+    archived_competitions  tulosarkisto: jokainen haettu kisa (rata, layout, par, tyyppi)
+    archived_results       tulosarkisto: jokaisen kisan jokainen tulosrivi (tilastot, rataennätykset)
+    manual_records       käsin syötetyt vanhat rataennätykset (/rataennatys aseta)
 
 Ajat tallennetaan Unix-aikaleimoina (sekunteja), jolloin vertailut ovat nopeita.
 Kaikki tietokantakutsut ovat asynkronisia (aiosqlite).
@@ -32,6 +35,7 @@ from zoneinfo import ZoneInfo
 
 import aiosqlite
 
+from .records import RecordRound
 from .scoring import ClubResult
 from .models import Competition, CompetitionDetails, CompetitionResults, HandicapRow, Kind, ResultRow
 from .services.metrix_competition import ClassInfo
@@ -192,12 +196,68 @@ CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+-- Tulosarkisto (records.py). Metrix antaa tulokset vain noin vuoden ajalta, joten kaikki
+-- haetut tulokset tallennetaan tänne pysyvästi.
+CREATE TABLE IF NOT EXISTS archived_competitions (
+    competition_id  TEXT PRIMARY KEY,
+    name            TEXT NOT NULL,
+    played_on       TEXT NOT NULL,       -- ISO-päivä "2026-09-08"
+    course_id       TEXT NOT NULL DEFAULT '',   -- layoutin Metrix-numero
+    course          TEXT NOT NULL DEFAULT '',
+    kind            TEXT NOT NULL,       -- Kind: VIIKKOKISA | PARIKISA | PDGA | MUU
+    par             INTEGER,
+    holes           INTEGER NOT NULL DEFAULT 0,
+    record_eligible INTEGER NOT NULL DEFAULT 0,   -- kelpaako rataennätykseen (records.record_eligible)
+    fetched_at      INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_archived_course ON archived_competitions(course_id, played_on);
+
+CREATE TABLE IF NOT EXISTS archived_results (
+    competition_id TEXT NOT NULL,
+    metrix_id      TEXT NOT NULL DEFAULT '',     -- tyhjä parikisoissa
+    name           TEXT NOT NULL,
+    class_name     TEXT NOT NULL DEFAULT '',
+    place          INTEGER,
+    total          INTEGER,
+    to_par         INTEGER,
+    holes          INTEGER NOT NULL DEFAULT 0,   -- pelatut väylät
+    PRIMARY KEY (competition_id, metrix_id, name, class_name)
+);
+CREATE INDEX IF NOT EXISTS ix_archived_player ON archived_results(metrix_id);
+
+CREATE TABLE IF NOT EXISTS manual_records (
+    course_id   TEXT NOT NULL,
+    total       INTEGER NOT NULL,
+    to_par      INTEGER NOT NULL,
+    name        TEXT NOT NULL,
+    competition TEXT NOT NULL DEFAULT '',
+    played_on   TEXT NOT NULL,
+    PRIMARY KEY (course_id, played_on, name)
+);
 """
 
 _COMP_COLUMNS = (
     "id, name, url, tier, kind, series, start_at, end_at, date_raw, course, region, city, players, "
     "registration_status, reg_opens_at, reg_closes_at, max_players, registered, tjing_url"
 )
+
+
+def _int_or_none(text) -> int | None:
+    try:
+        return int(str(text).strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def _to_par(text: str, total: int | None, par: int | None) -> int | None:
+    """Tulos parin suhteen numerona: "-3" -> -3, "E" -> 0. Jos puuttuu, lasketaan parista."""
+    t = (text or "").strip().replace("−", "-")
+    if t.upper() == "E":
+        return 0
+    if (n := _int_or_none(t.lstrip("+"))) is not None:
+        return n
+    return total - par if total is not None and par is not None else None
 
 
 def _ts(dt: datetime | None) -> int | None:
@@ -605,6 +665,81 @@ class Database:
             if res := await self.get_results(row.id):
                 out.append((row, res))
         return out
+
+    # ------------------------------------------------------------------ #
+    # Tulosarkisto ja rataennätykset (records.py)
+    # ------------------------------------------------------------------ #
+    async def archive_results(self, results: CompetitionResults, kind: Kind, played_on: str,
+                              eligible: bool, now: datetime) -> None:
+        """Tallentaa kisan kaikki tulosrivit arkistoon (korvaa saman kisan aiemmat rivit)."""
+        await self.db.execute(
+            "INSERT INTO archived_competitions VALUES (?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(competition_id) DO UPDATE SET name=excluded.name, played_on=excluded.played_on, "
+            "course_id=excluded.course_id, course=excluded.course, kind=excluded.kind, par=excluded.par, "
+            "holes=excluded.holes, record_eligible=excluded.record_eligible, fetched_at=excluded.fetched_at",
+            (results.competition_id, results.name, played_on, results.course_id, results.course, kind.value,
+             results.par, results.holes, int(eligible), int(now.timestamp())),
+        )
+        await self.db.execute("DELETE FROM archived_results WHERE competition_id = ?", (results.competition_id,))
+        rows = []
+        for r in results.rows:
+            total = _int_or_none(r.total)
+            rows.append((results.competition_id, r.metrix_id, r.name, r.class_name, r.place, total,
+                         _to_par(r.to_par, total, results.par), r.holes))
+        await self.db.executemany("INSERT OR REPLACE INTO archived_results VALUES (?,?,?,?,?,?,?,?)", rows)
+        await self.db.commit()
+
+    async def archived_info(self, comp_id: str) -> tuple[str, bool] | None:
+        """(layoutin numero, kelpaako ennätykseen) arkistoidulle kisalle."""
+        async with self.db.execute(
+            "SELECT course_id, record_eligible FROM archived_competitions WHERE competition_id = ?", (comp_id,)
+        ) as cur:
+            row = await cur.fetchone()
+        return (row[0], bool(row[1])) if row else None
+
+    async def is_archived(self, comp_id: str) -> bool:
+        return bool(await self._scalar("SELECT 1 FROM archived_competitions WHERE competition_id = ?", (comp_id,)))
+
+    async def record_rounds(self, course_id: str) -> list[RecordRound]:
+        """Kaikki layoutin ennätykseen kelpaavat täydet kierrokset ja käsin syötetyt ennätykset."""
+        out: list[RecordRound] = []
+        async with self.db.execute(
+            """
+            SELECT c.course_id, r.total, r.to_par, r.name, c.name, c.played_on, c.competition_id, r.metrix_id
+            FROM archived_results r JOIN archived_competitions c USING (competition_id)
+            WHERE c.course_id = ? AND c.record_eligible = 1 AND c.holes > 0 AND r.holes = c.holes
+              AND r.total > 0 AND r.to_par IS NOT NULL
+            """,
+            (course_id,),
+        ) as cur:
+            out += [RecordRound(*row) for row in await cur.fetchall()]
+        async with self.db.execute(
+            "SELECT course_id, total, to_par, name, competition, played_on FROM manual_records WHERE course_id = ?",
+            (course_id,),
+        ) as cur:
+            out += [RecordRound(*row) for row in await cur.fetchall()]
+        return out
+
+    async def add_manual_record(self, record: RecordRound) -> None:
+        await self.db.execute(
+            "INSERT OR REPLACE INTO manual_records VALUES (?,?,?,?,?,?)",
+            (record.course_id, record.total, record.to_par, record.name, record.competition, record.played_on),
+        )
+        await self.db.commit()
+
+    async def remove_manual_records(self, course_id: str) -> int:
+        cur = await self.db.execute("DELETE FROM manual_records WHERE course_id = ?", (course_id,))
+        await self.db.commit()
+        return cur.rowcount
+
+    async def course_par(self, course_id: str) -> tuple[int | None, str]:
+        """(par, radan nimi) arkistosta, esim. (61, "Ahonkylä Disc Golf → NEW 2026")."""
+        async with self.db.execute(
+            "SELECT par, course FROM archived_competitions WHERE course_id = ? AND par IS NOT NULL "
+            "ORDER BY played_on DESC LIMIT 1", (course_id,),
+        ) as cur:
+            row = await cur.fetchone()
+        return (row[0], row[1]) if row else (None, "")
 
     # ------------------------------------------------------------------ #
     # Pelaajat (Discord-käyttäjän linkitykset)
