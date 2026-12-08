@@ -17,9 +17,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from datetime import date
 
 from .http import FetchError, HttpClient
-from .players import METRIX_PLAYER_URL, MetrixPlayer, parse_metrix_player
+from .players import METRIX_PLAYER_URL, METRIX_RATING_URL, MetrixPlayer, parse_metrix_player, parse_rating_history
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ class MetrixAccount:
         self._lock = asyncio.Lock()
         self._cache: dict[str, tuple[float, MetrixPlayer]] = {}   # metrix_id -> (hakuaika, profiili)
         self._login_failed_at: float | None = None
+        self._rating_cache: dict[str, tuple[float, list[tuple[date, float]]]] = {}
 
     @property
     def configured(self) -> bool:
@@ -72,6 +74,20 @@ class MetrixAccount:
         if player.available:
             self._cache[metrix_id] = (time.monotonic(), player)
         return player
+
+    async def fetch_rating_history(self, metrix_id: str) -> list[tuple[date, float]]:
+        """Pelaajan Metrix-ratingin historia (vanhin ensin). Tyhjä, jos haku ei onnistu.
+
+        Yksi kevyt JSON-haku; tulos pidetään muistissa `CACHE_SECONDS` sekuntia.
+        """
+        cached = self._rating_cache.get(metrix_id)
+        if cached and time.monotonic() - cached[0] < CACHE_SECONDS:
+            return cached[1]
+        text = await self.fetch_page(METRIX_RATING_URL.format(id=metrix_id))
+        history = parse_rating_history(text or "")
+        if history:
+            self._rating_cache[metrix_id] = (time.monotonic(), history)
+        return history
 
     async def fetch_page(self, url: str) -> str | None:
         """Hakee kirjautumista vaativan sivun (esim. seuran aktiivisuussyöte) tekstinä.

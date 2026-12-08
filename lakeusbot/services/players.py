@@ -11,7 +11,9 @@ Huomioita:
 from __future__ import annotations
 
 import html
+import json
 import re
+from datetime import date, datetime, timezone
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -24,6 +26,10 @@ if TYPE_CHECKING:
 
 PDGA_PLAYER_URL = "https://www.pdga.com/player/{number}"
 METRIX_PLAYER_URL = "https://discgolfmetrix.com/player/{id}"
+# Profiilin "Ratingit"-kaavion data (vaatii kirjautumisen). Vastaus on JSON-lista, jossa on kolme
+# sarjaa: [quick rating, Metrix-rating, radan rating -kierrokset]; jokainen piste on [ms, arvo, ""].
+METRIX_RATING_URL = "https://discgolfmetrix.com/mystat_server_rating.php?user_id={id}&other=1&course_id=0"
+METRIX_RATING_SERIES = 1
 
 
 # --------------------------------------------------------------------------- #
@@ -191,3 +197,29 @@ def parse_metrix_player(text: str, metrix_id: str) -> MetrixPlayer:
                 player.rounds.append(RatingRound(date=tds[2], competition=tds[0], rating=max(candidates)))
         break
     return player
+
+
+def parse_rating_history(text: str) -> list[tuple[date, float]]:
+    """Metrix-ratingin historia profiilin kaaviosta, vanhin ensin, yksi arvo päivää kohden.
+
+    Saman päivän useasta pisteestä jää viimeinen. Tuntematon tai rikkinäinen vastaus -> [].
+    """
+    try:
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(data, list) or len(data) <= METRIX_RATING_SERIES:
+        return []
+    series = data[METRIX_RATING_SERIES]
+    by_day: dict[date, float] = {}
+    for point in series if isinstance(series, list) else []:
+        if not isinstance(point, list) or len(point) < 2:
+            continue
+        try:
+            ms, value = float(point[0]), float(point[1])
+        except (TypeError, ValueError):
+            continue
+        if value <= 0:
+            continue
+        by_day[datetime.fromtimestamp(ms / 1000, tz=timezone.utc).date()] = value
+    return sorted(by_day.items())
