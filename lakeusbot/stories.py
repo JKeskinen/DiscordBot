@@ -75,8 +75,8 @@ TEXT: RGB = (250, 250, 246)
 MUTED: RGB = (255, 255, 255)           # toissijainen teksti; harmaa ei erottunut kuvan päällä
 CARD: RGB = (44, 44, 50)
 MAX_UPCOMING = 4
-VIDEO_SECONDS, VIDEO_FPS = 9, 30     # 30 kuvaa/s: Instagram näyttää tarinat 30 kuvan sekuntinopeudella
-VIDEO_CRF = 26                         # 9 s 30 fps -video jää alle Discordin 10 Mt:n rajan
+VIDEO_SECONDS, VIDEO_FPS = 15, 30    # kaikki tarinavideot 15 s; 30 kuvaa/s: Instagram näyttää tarinat 30 kuvan sekuntinopeudella
+VIDEO_CRF = 26                         # 15 s 30 fps -video jää alle Discordin 10 Mt:n rajan
 ENCODE_PRESET = "medium"               # x264-nopeus: "slow" pakkaa hieman paremmin mutta on selvästi hitaampi
 INTRO_SECONDS = 1.6             # taustakuva/-video näkyy ensin kirkkaana, sitten tummuu tekstien alle
 DARKEN_SECONDS = 1.0
@@ -688,7 +688,7 @@ def _render_rows(brand: Brand, title: str, subtitle: str, count: int, make_lines
 
 # Tulostarinan animaatio, samaan tapaan kuin kelitervehdyksessä: kuva näkyy ensin kirkkaana,
 # tummuu ja sumenee hieman, ja tekstit tulevat esiin rivi kerrallaan.
-ROWS_SECONDS, ROWS_FPS = 9, 30
+ROWS_SECONDS, ROWS_FPS = VIDEO_SECONDS, VIDEO_FPS   # sama pituus kuin kaikissa tarinoissa
 ROWS_TEXT_START = 0.4        # s tummennuksen alusta, kun logo ja otsikko alkavat näkyä
 ROWS_STAGGER = 0.12          # s rivien välillä
 ROWS_FADE = 0.5              # s yhden rivin esiin tulo
@@ -1425,7 +1425,7 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
 #   7,2     ennuste pienenee ja liukuu päivän kulun alle
 #   7,8     kelin otsikko, vinkki ja auringonlasku
 #   11,4    otsikko ja vinkki vaihtuvat lähiratoihin (tai seuraavaan kisaan)
-GREETING_SECONDS = 15
+GREETING_SECONDS = VIDEO_SECONDS     # kaikki tarinat ovat yhtä pitkiä (15 s)
 G_PANEL_AT, G_CELL_AT, G_CELL_GAP = 4.0, 4.3, 0.16
 G_SHRINK_AT, G_SHRINK_FOR = 7.2, 0.9
 G_TITLE_AT, G_SUB_AT, G_DAYLIGHT_AT = 7.8, 8.1, 8.4
@@ -1860,7 +1860,7 @@ def _render_background(brand: Brand, photo: str, sky: str, seconds: float, fps: 
 # Discordista lisätyt taustakuvat (/taustavideo, ylläpitäjä)
 # ------------------------------------------------------------------ #
 # Ylläpitäjä lähettää kuvan, botti tallentaa sen kansioon data/kuvat/lisatyt/<käyttö>/ ja laskee
-# siitä heti valmiin taustavideon (VIDEO_SECONDS ≈ 9 s). Seuraavat julkaisut lukevat valmiin
+# siitä heti valmiin taustavideon (VIDEO_SECONDS = 15 s). Seuraavat julkaisut lukevat valmiin
 # taustan, joten ne valmistuvat nopeasti. Kuvan saa pois poistamalla tiedoston kansiosta.
 ADDED_PHOTO_KINDS = {
     "kesa": "Kesä: kelitervehdys huhti–lokakuussa",
@@ -1910,8 +1910,7 @@ def save_added_photo(data: bytes, kind: str, base: Path | None = None, now: date
 def render_backgrounds(brand: Brand, photo: str, skies: tuple[str, ...], seconds: float = VIDEO_SECONDS) -> int:
     """Laskee kuvasta valmiit taustavideot annetuille säille. Palauttaa uusien määrän.
 
-    Kelitervehdyksen kuville (kesä, talvi) seconds = GREETING_SECONDS: taustan pituus on osa
-    tiedoston nimeä, joten 9 s tausta ei kelpaa 15 s tervehdykselle."""
+    Taustan pituus on osa tiedoston nimeä: kaikki tarinat käyttävät samaa pituutta (VIDEO_SECONDS)."""
     made = 0
     for sky in skies:
         if not background_path(brand, photo, sky, seconds, VIDEO_FPS).is_file():
@@ -1933,8 +1932,8 @@ def warm_backgrounds(brand: Brand, today: date | None = None, skies: tuple[str, 
                      greeting_limit: int = GREETING_WARM_PER_NIGHT) -> int:
     """Laskee valmiiksi taustavideot (yöllä), ettei päivän julkaisu odota.
 
-    - Tarinoiden kuvat (9 s, sää "puolipilvi"), kuten ennenkin.
-    - Kelitervehdyksen kauden kuvat (15 s) kaikille säille, enintään greeting_limit uutta
+    - Tarinoiden kuvat (sää "puolipilvi").
+    - Kelitervehdyksen kauden kuvat kaikille säille, enintään greeting_limit uutta
       yössä. Valmis tausta lasketaan vain kerran: se säilyy, kunnes kuva vaihtuu.
     Palauttaa uusien taustojen määrän.
     """
@@ -1944,9 +1943,9 @@ def warm_backgrounds(brand: Brand, today: date | None = None, skies: tuple[str, 
     winter = (today or date.today()).month in WINTER_MONTHS
     order = GREETING_WARM_ORDER["talvi" if winter else "kesa"]
     todo = [(p, sky) for sky in order for p in _season_photos(brand, today)
-            if not background_path(brand, p, sky, GREETING_SECONDS, VIDEO_FPS).is_file()]
+            if not background_path(brand, p, sky, VIDEO_SECONDS, VIDEO_FPS).is_file()]
     for photo, sky in todo[:greeting_limit]:
-        made += render_backgrounds(brand, photo, (sky,), GREETING_SECONDS)
+        made += render_backgrounds(brand, photo, (sky,))
     return made
 
 
@@ -2071,7 +2070,7 @@ def greeting_caption(brand: Brand, g: Greeting) -> str:
     return "\n".join(lines)
 
 
-def still_video(png: bytes, seconds: int = 7, fps: int = 30) -> bytes:
+def still_video(png: bytes, seconds: int = VIDEO_SECONDS, fps: int = VIDEO_FPS) -> bytes:
     """Kuvatarina (PNG) lyhyeksi MP4-videoksi Instagram-julkaisua varten.
 
     Instagramin rajapinta ottaa koneelta suoraan vain videoita, joten kuva näytetään

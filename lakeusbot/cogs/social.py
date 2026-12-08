@@ -83,8 +83,6 @@ from ..weather_fx import SKIES
 from ..stories import (
     ADDED_PHOTO_KINDS,
     Brand,
-    GREETING_SECONDS,
-    VIDEO_SECONDS,
     render_backgrounds,
     save_added_photo,
     with_added_photos,
@@ -714,7 +712,7 @@ class Social(commands.Cog):
     @app_commands.default_permissions(manage_guild=True)
     async def taustavideo(self, interaction: discord.Interaction, kuva: discord.Attachment,
                           kaytto: app_commands.Choice[str]) -> None:
-        """Tallentaa kuvan ja laskee siitä heti valmiin ~9 s taustavideon, jotta julkaisut ovat nopeita."""
+        """Tallentaa kuvan ja laskee siitä heti valmiin 15 s taustavideon, jotta julkaisut ovat nopeita."""
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             path = await asyncio.to_thread(save_added_photo, await kuva.read(), kaytto.value)
@@ -722,15 +720,12 @@ class Social(commands.Cog):
             await interaction.followup.send(f"Kuvaa ei voitu tallentaa: {exc}", ephemeral=True)
             return
         # Kelitervehdys käyttää päivän säätä, joten kesä- ja talvikuvista lasketaan kaikki säät.
-        # Kelitervehdys on 15 s, muut tarinat 9 s: taustan pituuden pitää täsmätä.
-        greeting = kaytto.value in ("kesa", "talvi")
-        skies = SKIES if greeting else ("puolipilvi",)
-        seconds = GREETING_SECONDS if greeting else VIDEO_SECONDS
+        skies = SKIES if kaytto.value in ("kesa", "talvi") else ("puolipilvi",)
         await interaction.followup.send(
             f"Kuva tallennettu ({kaytto.name}). Lasken taustavideot ({len(skies)} kpl, muutama minuutti/kpl). "
             "Kuva on käytössä heti, ja valmiit videot nopeuttavat julkaisuja.", ephemeral=True)
         try:
-            made = await asyncio.to_thread(render_backgrounds, self.brand, path, skies, seconds)
+            made = await asyncio.to_thread(render_backgrounds, self.brand, path, skies)
             text = f"Valmis: {made} taustavideota laskettu kuvasta {Path(path).name}."
         except Exception as exc:
             log.exception("Taustavideon laskeminen epäonnistui")
