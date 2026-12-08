@@ -11,6 +11,7 @@ vanhaa lukkotiedostoa ei tarvitse koskaan poistaa käsin.
 from __future__ import annotations
 
 import os
+import time
 from pathlib import Path
 from typing import IO
 
@@ -43,3 +44,16 @@ def acquire(db_path: Path) -> IO[bytes]:
             "Sammuta vanha botti ennen uuden käynnistämistä."
         ) from None
     return handle
+
+
+def acquire_wait(db_path: Path, timeout: float, interval: float = 1.0) -> IO[bytes]:
+    """Kuten acquire, mutta odottaa enintään `timeout` sekuntia, että vanha botti
+    sammuu ja vapauttaa lukon (käytetään uudelleenkäynnistyksessä)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return acquire(db_path)
+        except AlreadyRunning:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(interval)

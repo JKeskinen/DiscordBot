@@ -2,6 +2,8 @@
 
 Valinnat:
     python -m lakeusbot                 käynnistää botin
+    python -m lakeusbot --odota-lukkoa  käynnistää botin, kun edellinen on sammunut
+                                        (/botti-komennon uudelleenkäynnistys käyttää tätä)
     python -m lakeusbot --scrape-only   hakee kisat, kisasivut, tulokset ja kiekot
                                         tietokantaan ilman Discord-yhteyttä
                                         (hyvä testi asennuksen jälkeen)
@@ -15,7 +17,9 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 
-from . import instance_lock
+import sys
+
+from . import instance_lock, maintenance
 from .bot import LakeusBot
 from .config import Config
 from .db import Database
@@ -80,6 +84,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="lakeusbot", description="LakeusBotti – frisbeegolfbotti Discordiin")
     parser.add_argument("--scrape-only", action="store_true", help="hae tiedot tietokantaan ilman Discordia")
     parser.add_argument("--env", default=None, help="polku .env-tiedostoon (oletus: .env)")
+    parser.add_argument(maintenance.WAIT_FLAG, dest="wait_lock", action="store_true",
+                        help="odota (enintään 2 min), että edellinen botti sammuu")
     args = parser.parse_args()
 
     config = Config.load(args.env, require_token=not args.scrape_only)
@@ -89,13 +95,21 @@ def main() -> None:
         asyncio.run(scrape_only(config))
         return
     try:
-        lock = instance_lock.acquire(config.db_path)
+        if args.wait_lock:
+            lock = instance_lock.acquire_wait(config.db_path, timeout=120)
+        else:
+            lock = instance_lock.acquire(config.db_path)
     except instance_lock.AlreadyRunning as exc:
         logging.getLogger("lakeusbot").error("%s", exc)
         raise SystemExit(str(exc)) from None
     bot = LakeusBot(config)
     bot.instance_lock = lock  # lukko pysyy voimassa niin kauan kuin botti on käynnissä
     bot.run(config.token, log_handler=None)  # lokitus on jo asetettu yllä
+    if bot.restart_requested:
+        lock.close()   # vapautetaan lukko heti, jotta uusi botti pääsee käyntiin
+        if maintenance.under_systemd():
+            sys.exit(1)   # systemd käynnistää uudelleen (Restart=on-failure)
+        maintenance.spawn_successor()
 
 
 if __name__ == "__main__":

@@ -1,8 +1,12 @@
-"""Ylläpito ja ohje: /ohje, /tila, /paivita, /asetukset.
+"""Ylläpito ja ohje: /ohje, /tila, /paivita, /asetukset, /botti.
 
-/ohje ja /tila näkyvät kaikille. /paivita ja /asetukset näkyvät oletuksena vain
+/ohje ja /tila näkyvät kaikille. /paivita, /asetukset ja /botti näkyvät oletuksena vain
 käyttäjille, joilla on "Hallitse palvelinta" -oikeus (Discordin
 Palvelinasetukset → Integraatiot → botti -näkymästä oikeuksia voi muuttaa).
+
+/botti (koodin päivitys git pullilla ja uudelleenkäynnistys) tarkistaa lisäksi,
+että käyttäjällä on Järjestelmänvalvoja-oikeus tai hän omistaa botin Discordin
+Developer Portalissa, koska komento ajaa ohjelmia botin koneella.
 """
 from __future__ import annotations
 
@@ -14,6 +18,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import formatting as fmt
+from .. import maintenance
 from ..bot import CHANNEL_KEYS
 from ..models import Kind
 
@@ -53,6 +58,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/ohje · /tila", "tämä komentolista ja botin tila"),
         ("/paivita", "hae tiedot, päivitä kalenterit ja CLUB-roolit tai lähetä aamukooste heti (ylläpitäjä)"),
         ("/asetukset", "valitse ilmoituskanavat (ylläpitäjä)"),
+        ("/botti", "päivitä botin koodi GitHubista (git pull) ja/tai käynnistä botti uudelleen (ylläpitäjä)"),
         ("/julkaisu", "tarinat ja yhteystesti: esikatselu, Discord ja/tai Instagram (ylläpitäjä)"),
         ("/taustavideo", "lisää kuva, josta tehdään tarinoiden taustavideo valmiiksi (ylläpitäjä)"),
         ("/rata aseta", "merkitse kotirata auki tai kiinni (ylläpitäjä)"),
@@ -72,6 +78,12 @@ REFRESH_CHOICES = [
     app_commands.Choice(name="Päivittäinen kooste (lähetä nyt)", value="digest"),
     app_commands.Choice(name="Nettisivun kisakalenterit", value="calendar"),
     app_commands.Choice(name="Seuran jäsenet ja CLUB-roolit (Metrix)", value="club"),
+]
+
+BOT_ACTIONS = [
+    app_commands.Choice(name="Päivitä koodi ja käynnistä uudelleen", value="update_restart"),
+    app_commands.Choice(name="Päivitä koodi (git pull), ei uudelleenkäynnistystä", value="update"),
+    app_commands.Choice(name="Käynnistä uudelleen", value="restart"),
 ]
 
 
@@ -101,6 +113,7 @@ class Admin(commands.Cog):
         e.add_field(name="Kisoja tietokannassa", value=counts)
         e.add_field(name="Kiekkoja", value=str(await self.db.count_discs()))
         e.add_field(name="Viive", value=f"{self.bot.latency * 1000:.0f} ms")
+        e.add_field(name="Versio", value=self.bot.version)
 
         channels = []
         for key, label in CHANNEL_KEYS.items():
@@ -175,6 +188,51 @@ class Admin(commands.Cog):
         await self.db.set_setting(f"channel.{tyyppi.value}", str(kanava.id) if kanava else "")
         text = f"{tyyppi.name}: {kanava.mention}" if kanava else f"{tyyppi.name}: kanava poistettu (käytetään .env-asetusta, jos on)"
         await interaction.response.send_message(text, ephemeral=True)
+
+    @app_commands.command(name="botti", description="Päivitä botin koodi (git pull) ja/tai käynnistä uudelleen (ylläpitäjä)")
+    @app_commands.describe(toiminto="Mitä tehdään")
+    @app_commands.choices(toiminto=BOT_ACTIONS)
+    @app_commands.default_permissions(administrator=True)
+    async def botti(self, interaction: discord.Interaction, toiminto: app_commands.Choice[str]) -> None:
+        if not await self._may_control_bot(interaction):
+            await interaction.response.send_message("Tämä komento on vain botin ylläpitäjälle.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        log.info("/botti %s: %s", toiminto.value, interaction.user)
+        lines: list[str] = []
+        restart = toiminto.value == "restart"
+        if toiminto.value in ("update", "update_restart"):
+            result = await maintenance.update_code()
+            lines.append(result.text)
+            if not result.ok:
+                await interaction.followup.send(_clip("\n".join(lines)), ephemeral=True)
+                return
+            if toiminto.value == "update_restart":
+                restart = result.changed
+                if not result.changed:
+                    lines.append("Uudelleenkäynnistystä ei tarvita. Valitse Käynnistä uudelleen, jos haluat silti.")
+            elif result.changed:
+                lines.append("Muutokset tulevat voimaan, kun botti käynnistetään uudelleen.")
+        if restart:
+            lines.append("Käynnistetään uudelleen… Botti on poissa muutaman sekunnin. "
+                         "Kun se palaa, ylläpidon kanavalle tulee ilmoitus.")
+            await self.db.set_setting("restart.pending", "1")
+        await interaction.followup.send(_clip("\n".join(lines)), ephemeral=True)
+        if restart:
+            self.bot.restart_requested = True
+            await self.bot.close()   # __main__ käynnistää uuden botin, kun tämä on sammunut
+
+    async def _may_control_bot(self, interaction: discord.Interaction) -> bool:
+        """Järjestelmänvalvoja tai botin omistaja (Developer Portal)."""
+        perms = getattr(interaction.user, "guild_permissions", None)
+        if perms and perms.administrator:
+            return True
+        return await self.bot.is_owner(interaction.user)
+
+
+def _clip(text: str, limit: int = 1900) -> str:
+    """Discordin viestissä saa olla enintään 2000 merkkiä."""
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 async def setup(bot: "LakeusBot") -> None:
