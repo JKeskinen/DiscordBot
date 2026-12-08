@@ -144,3 +144,24 @@ async def test_jaa_bagtagit_script_runs(tmp_path, monkeypatch, capsys, now):
     await jaa.run(2026, False)
     out = capsys.readouterr().out
     assert "#1   B" in out and "#2   A" in out
+
+
+async def test_bagtag_command_only_for_linked_and_private(db, now):
+    from types import SimpleNamespace
+    from lakeusbot.cogs.bagtag import NOT_LINKED, Bagtag
+
+    sent = []
+
+    class Resp:
+        async def send_message(self, content=None, *, embed=None, ephemeral=False):
+            sent.append((content, embed, ephemeral))
+
+    inter = SimpleNamespace(user=SimpleNamespace(id=1), response=Resp())
+    bot = SimpleNamespace(db=db, now=lambda: now, config=SimpleNamespace(club_logo=""))
+    cog = Bagtag(bot)
+    await cog.bagtag.callback(cog, inter)
+    assert sent[-1] == (NOT_LINKED, None, True)          # ei linkitystä: ei listaa
+    await db.set_player(1, metrix="a")
+    await cog.bagtag.callback(cog, inter)
+    content, embed, ephemeral = sent[-1]
+    assert embed is not None and ephemeral                # lista vain kysyjälle

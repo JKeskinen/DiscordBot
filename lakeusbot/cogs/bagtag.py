@@ -1,6 +1,7 @@
 """`/bagtag`: seuran virtuaaliset bagtagit (säännöt: lakeusbot/bagtag.py).
 
-Näyttää oman (tai valitun käyttäjän) tagin kuvana ja kauden tagilistan.
+Näyttää oman (tai valitun käyttäjän) tagin kuvana ja kauden tagilistan. Näkyy vain Metrix-numeronsa
+linkittäneille, ja vastaus näkyy vain kysyjälle.
 Tagit päivittyvät automaattisesti tulosten haun yhteydessä (jobs._bagtag).
 """
 from __future__ import annotations
@@ -19,7 +20,9 @@ from ..bagtag_image import tag_png
 if TYPE_CHECKING:
     from ..bot import LakeusBot
 
-LIST_LINES = 40   # listassa näytetään enintään näin monta tagia
+LIST_LINES = 40
+NOT_LINKED = ("Bagtag-lista näkyy vain Metrix-numeronsa linkittäneille seuran jäsenille. "
+              "Linkitä omasi komennolla /pelaaja linkita metrix:<numero tai profiililinkki>.")   # listassa näytetään enintään näin monta tagia
 
 
 def bagtag_embed(season: int, tags: list[tuple[int, str, str, str]], highlight: str | None = None) -> discord.Embed:
@@ -49,22 +52,27 @@ class Bagtag(commands.Cog):
     @app_commands.command(name="bagtag", description="Seuran bagtagit: oma tagisi ja kauden lista")
     @app_commands.describe(kayttaja="Näytä tämän käyttäjän tagi (oletus: sinä)")
     async def bagtag(self, interaction: discord.Interaction, kayttaja: discord.User | None = None) -> None:
+        # Lista näkyy vain Metrix-numeronsa linkittäneille, ja vastaus näkyy vain kysyjälle
+        # (Juho 8.12.2026), jotta lista ei näy kanavalla muille.
+        _, own_metrix = await self.db.get_player(interaction.user.id)
+        if not own_metrix:
+            await interaction.response.send_message(NOT_LINKED, ephemeral=True)
+            return
         season = self.bot.now().year
         tags = await self.db.bagtags(season)
-        _, metrix_id = await self.db.get_player((kayttaja or interaction.user).id)
+        metrix_id = own_metrix
+        if kayttaja is not None:
+            _, metrix_id = await self.db.get_player(kayttaja.id)
         mine = next((t for t in tags if t[1] == metrix_id), None) if metrix_id else None
         embed = bagtag_embed(season, tags, metrix_id)
         if mine is None:
-            if metrix_id is None and kayttaja is None:
-                embed.add_field(name="Oma tagi", value="Linkitä Metrix-numerosi (/pelaaja linkita), niin näet oman tagisi.")
-            await interaction.response.send_message(embed=embed)
+            await interaction.response.send_message(embed=embed, ephemeral=True)
             return
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True)
         png = await asyncio.to_thread(tag_png, mine[0], season, self.bot.config.club_logo)
         file = discord.File(io.BytesIO(png), filename="bagtag.png")
         embed.set_image(url="attachment://bagtag.png")
-        await interaction.followup.send(embed=embed, file=file)
-
+        await interaction.followup.send(embed=embed, file=file, ephemeral=True)
 
 async def setup(bot: "LakeusBot") -> None:
     await bot.add_cog(Bagtag(bot))
