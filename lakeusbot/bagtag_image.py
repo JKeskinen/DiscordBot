@@ -8,8 +8,9 @@ Ulkoasu (Juho 8.12.2026, hyväksytty mockupeina, project files lakeusbot/bagtag/
 - Valkoinen teksti "BAGTAG <vuosi>" L:n alla, fontti Orbitron Black (lähin vapaa
   vastine logon "DISC GOLF" -tekstille).
 - Takapuolella sama rengas ja seuran logo alkuperäisenä (ei värjäystä, ei läpinäkyvyyttä).
-- Animaatio: tagi pyörii tasaisesti pystyakselinsa ympäri oikeassa perspektiivissä,
-  reunalla on paksuus, pinta tummuu valosta poispäin ja heijastus liukuu pinnan yli.
+- Animaatio: tagi pyörähtää kerran pystyakselinsa ympäri oikeassa perspektiivissä ja jää
+  paikalleen edestä katsottuna. Reunalla on paksuus, pinta tummuu valosta poispäin ja
+  heijastus liukuu pinnan yli. 240 px, toistetaan kerran (Juho 8.12.).
 
 Kaikki tagit näyttävät samalta, myös ykkönen. Fontit ovat kansiossa lakeusbot/assets/fonts.
 Animaatio tehdään kerran tagia kohden ja tallennetaan välimuistiin (data/bagtag/).
@@ -33,10 +34,11 @@ NUMBER_FONT = FONTS / "DejaVuSans-Bold.ttf"
 TEXT_FONT = FONTS / "Orbitron-Black.ttf"
 WHITE = (242, 242, 242)
 SIZE = 800          # still-kuvan koko (px)
-ANIM_SIZE = 480     # animaation koko (px); Discord näyttää GIFin automaattisesti
+ANIM_SIZE = 100     # animaation koko (px); Juho 8.12.: enintään 100x100
 ANIM_FPS = 20
-ANIM_SECONDS = 4.0
-CACHE_VERSION = 1   # kasvata, kun ulkoasu muuttuu (vanhat animaatiot tehdään uudelleen)
+ANIM_SECONDS = 1.6  # yksi pyörähdys, sitten tagi jää paikalleen (ei silmukkaa)
+ANIM_SUPERSAMPLE = 3  # piirretään näin monta kertaa isompana ja pienennetään
+CACHE_VERSION = 3   # kasvata, kun ulkoasu muuttuu (vanhat animaatiot tehdään uudelleen)
 
 # Tunnuksen mitat 812 px:n mittakaavassa (mitattu seuran logosta)
 _U = 812
@@ -215,7 +217,10 @@ def _coeffs(dst, src) -> list[float]:
 
 def animation_frames(number: int, season: int, logo_path: str = "", size: int = ANIM_SIZE,
                      fps: int = ANIM_FPS, seconds: float = ANIM_SECONDS) -> list[Image.Image]:
-    """Saumaton silmukka: yksi täysi kierros tasaisella nopeudella."""
+    """Yksi täysi kierros: nopea alku, pehmeä pysähdys etupuoli kameraan päin.
+
+    Viimeinen ruutu on tagi suoraan edestä, ja GIF jää siihen (toistetaan kerran).
+    """
     tex = int(size * 0.8)
     W = H = size
     R = tex / 2
@@ -251,8 +256,9 @@ def animation_frames(number: int, season: int, logo_path: str = "", size: int = 
     frames = []
     count = int(fps * seconds)
     steps = 12
-    for i in range(count):
-        th = 2 * math.pi * i / count
+    for i in range(count + 1):
+        t = i / count
+        th = 2 * math.pi * (1 - (1 - t) ** 3)   # hidastuu loppua kohti ja pysähtyy edestä
         frame = bg.copy()
         w = abs(math.cos(th)) * R + abs(math.sin(th)) * T / 2
         shadow = _mask(W, lambda d: d.ellipse((W / 2 - w - 6, H * 0.93 - 8, W / 2 + w + 6, H * 0.93 + 8), fill=140))
@@ -306,7 +312,9 @@ def animation_gif(number: int, season: int, logo_path: str = "", cache_dir: str 
     if out.is_file():
         return out
     out.parent.mkdir(parents=True, exist_ok=True)
-    frames = animation_frames(number, season, logo_path)
+    # Piirretään 3x isompana ja pienennetään: 100 px:n kuvaan tulee terävät, pehmeät reunat.
+    frames = [f.resize((ANIM_SIZE, ANIM_SIZE), Image.LANCZOS)
+              for f in animation_frames(number, season, logo_path, size=ANIM_SIZE * ANIM_SUPERSAMPLE)]
     exe = _ffmpeg()
     tmp = out.with_suffix(".tmp.gif")
     if exe:
@@ -315,11 +323,11 @@ def animation_gif(number: int, season: int, logo_path: str = "", cache_dir: str 
                 f.save(Path(d) / f"f{i:03d}.png")
             subprocess.run(
                 [exe, "-loglevel", "error", "-y", "-framerate", str(ANIM_FPS), "-i", str(Path(d) / "f%03d.png"),
-                 "-vf", "split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=sierra2_4a",
-                 "-loop", "0", str(tmp)],
+                 "-vf", "split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",
+                 "-loop", "-1", str(tmp)],   # -1 = toistetaan kerran, jää viimeiseen ruutuun
                 check=True, timeout=300,
             )
     else:
-        frames[0].save(tmp, save_all=True, append_images=frames[1:], duration=int(1000 / ANIM_FPS), loop=0)
+        frames[0].save(tmp, save_all=True, append_images=frames[1:], duration=int(1000 / ANIM_FPS))   # ei silmukkaa
     tmp.replace(out)
     return out
