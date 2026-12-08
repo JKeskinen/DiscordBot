@@ -69,7 +69,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
   uusi botti aukeaa omaan komentoikkunaansa (lokit myös `data/logs/lakeusbot.log`).
   systemd-palvelussa botti vain sammuu ja systemd käynnistää sen uudelleen.
 - Kun botti palaa, ylläpidon kanavalle tulee viesti "LakeusBotti käynnistyi uudelleen, versio …".
-  `/tila` näyttää nykyisen version.
+  `/tila` näyttää nykyisen version muodossa 1.<PR-numero> (esim. 1.63), perässä commitin tunniste.
 - Jos botin koneella on muokattu gitin seuraamia tiedostoja (esim. `asetukset.env`), `git pull`
   keskeytyy eikä mitään muuteta. Tee muutokset pull requestilla tai palauta tiedosto (`git checkout -- tiedosto`).
 

@@ -92,3 +92,18 @@ def test_acquire_wait_gives_up(tmp_path):
             instance_lock.acquire_wait(db, timeout=0.3, interval=0.1)
     finally:
         old.close()
+
+
+def test_version_from_subjects():
+    subjects = ["Paikallinen korjaus", "Merge pull request #63 from JKeskinen/x", "Merge pull request #62 from y"]
+    assert maintenance.version_from_subjects(subjects) == "1.63"
+    assert maintenance.version_from_subjects(["Uusi komento (#64)", "Merge pull request #63 from x"]) == "1.64"
+    assert maintenance.version_from_subjects(["alku"]) is None
+
+
+def test_version_sync(repos):
+    dev, bot = repos
+    assert "(" not in maintenance.version_sync()          # ei PR:iä: pelkkä commit
+    push_change(dev, msg="Merge pull request #7 from JKeskinen/haara")
+    subprocess.run(["git", "pull", "-q"], cwd=bot, check=True)
+    assert maintenance.version_sync().startswith("1.7 (")
