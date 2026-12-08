@@ -469,3 +469,38 @@ def icon(sky: str, t: float, accent: tuple[int, int, int] = (255, 205, 0), size:
                 r = S * 0.026
                 d.ellipse([xx - r, y - r, xx + r, y + r], fill=(255, 255, 255, int(255 * (1 - p))))
     return im.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def sun_event_icon(rise: bool, t: float, accent: tuple[int, int, int] = (255, 205, 0), size: int = 96) -> Image.Image:
+    """Auringonnousu (rise) tai -lasku: puoliaurinko horisontin takana, säteet sykkivät ja aurinko liikkuu
+    hitaasti ylös (nousu) tai alas (lasku). Pieni nuoli kertoo suunnan."""
+    S = size * 3
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    sun = accent + (255,)
+    white = (250, 250, 248, 255)
+    horizon = S * 0.66
+    p = (t * 0.45) % 1.0                                  # 0→1 silmukka (noin 2,2 s)
+    ease = p * p * (3 - 2 * p)
+    lift = (ease if rise else 1 - ease) * S * 0.10        # nousu: ylös, lasku: alas
+    cx, cy, r = S / 2, horizon + S * 0.04 - lift, S * 0.17
+    sky = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(sky)
+    for i in range(7):                                    # säteet vain horisontin yläpuolelle
+        a = math.radians(180 + i * 30)
+        grow = 1.0 + 0.10 * math.sin(t * 3 + i)
+        r1, r2 = r * 1.35, r * 1.85 * grow
+        sd.line([(cx + math.cos(a) * r1, cy + math.sin(a) * r1), (cx + math.cos(a) * r2, cy + math.sin(a) * r2)],
+                fill=sun, width=int(S * 0.035))
+    sd.ellipse([cx - r, cy - r, cx + r, cy + r], fill=sun)
+    mask = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(mask).rectangle([0, 0, S, horizon], fill=255)
+    im.paste(sky, (0, 0), Image.composite(sky.getchannel("A"), Image.new("L", (S, S), 0), mask))
+    d.rounded_rectangle([S * 0.12, horizon, S * 0.88, horizon + S * 0.035], radius=S * 0.02, fill=white)
+    ax, ay, w = S * 0.5, horizon + S * 0.17, S * 0.07      # nuoli horisontin alla
+    a = int(255 * (0.55 + 0.45 * math.sin(t * 2.4) ** 2))
+    if rise:
+        d.polygon([(ax, ay - w), (ax - w, ay + w * 0.4), (ax + w, ay + w * 0.4)], fill=white[:3] + (a,))
+    else:
+        d.polygon([(ax, ay + w), (ax - w, ay - w * 0.4), (ax + w, ay - w * 0.4)], fill=white[:3] + (a,))
+    return im.resize((size, size), Image.Resampling.LANCZOS)
