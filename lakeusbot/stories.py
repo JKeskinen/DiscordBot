@@ -1924,7 +1924,7 @@ def warm_backgrounds(brand: Brand, today: date | None = None, skies: tuple[str, 
     return made
 
 
-def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps: int = VIDEO_FPS):
+def greeting_frames(brand: Brand, g: Greeting, seconds: int = GREETING_SECONDS, fps: int = VIDEO_FPS):
     """Tuottaa videon ruudut (PIL-kuvia) yksi kerrallaan.
 
     Aikajana, kun taustakuva tai -video on asetettu:
@@ -1942,7 +1942,7 @@ def greeting_frames(brand: Brand, g: Greeting, seconds: int = VIDEO_SECONDS, fps
     if not brand.template and not brand.video:
         photo = _pick_photo(brand)
         if photo:
-            yield from _greeting_story_frames(brand, g, photo, GREETING_SECONDS, fps)
+            yield from _greeting_story_frames(brand, g, photo, seconds, fps)
             return
     total = int(seconds * fps)
     media = _media(brand, total, fps)
@@ -2029,7 +2029,9 @@ def greeting_caption(brand: Brand, g: Greeting) -> str:
         lines = [g.title if g.title.endswith("!") else f"{g.title}.", g.sub]
     if g.sky == "aurinko":
         lines[0] += " ☀️"
-    if g.daylight:
+    if g.sun:
+        lines.append(f"🌅 Aurinko nousee {g.sun[0]} ja laskee {g.sun[1]}. Aloita kierros viimeistään klo {g.sun[2]}.")
+    elif g.daylight:
         lines.append(f"🌅 {g.daylight}.")
     if g.weather:
         lines.append(f"Sää tänään: {g.weather}")

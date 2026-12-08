@@ -86,12 +86,15 @@ ja kolmas sija +2. PDGA-kisoissa pisteet tuplataan. Säännöt ovat tiedostossa 
 saatetekstin kanssa. Botti voi julkaista tarinat suoraan seuran Instagramiin Metan virallisella rajapinnalla: ohje [docs/INSTAGRAM.md](docs/INSTAGRAM.md).
 
 - **kisat** – tulevat kisat kotiradalla (`HOME_COURSE`)
-- **keli** – animoitu video kelin mukaan: "Täydellinen frisbeegolfkeli!", "Loistava keli kiekoille!",
-  "Hyvä keli heittää!", "Loistava keli silti!" (sontsa mukaan) tai "Lumista heittelyä!", sekä
-  auringonlasku ja viimeinen aloitusaika. Jos rata on kiinni, lähiratalistan
-  otsikkona on "… on tänään kiinni, joten suuntaa lähiradoille heittämään:". Tuntiennuste on
-  heti sään alla; jos tila loppuu, lähiratoja pakataan samalle riville tai jätetään pois. Rajat `.env`-tiedostossa (`WEATHER_*`). Sää tulee Ilmatieteen laitokselta,
-  radan tila ja lähiradat frisbeegolfradat.fi:stä.
+- **keli** – 15 sekunnin animoitu video: logot, iso sää ja päivän kulku, sitten tuntiennuste isona,
+  joka pienenee, ja sen alle kelin teksti. Lopuksi teksti vaihtuu lähiratoihin (rata kiinni) tai
+  seuraavaan kisaan. Alla auringonnousu ja -lasku animoiduin kuvakkein sekä "Aloita kierros viimeistään klo …".
+  Kelin tekstit (stories.py: OPEN_TEXTS, tasot services/weather.py: Forecast.level):
+  täydellinen, "Loistava keli kiekoille!", pakkanen, helle, tuulinen, sumu, lumi,
+  "Epävakaista keliä / Varaudu sateen vaaraan", "Keli on asennekysymys / Muista pukeutua oikein"
+  (räntä, sadetta suurimman osan päivää, kylmä sade tai tuulta 8–12 m/s) ja myrskyllä
+  "Älä lähde radalle / Nyt on paree pysyä kotona" (ei lähiratoja). Rajat `asetukset.env`-tiedostossa (`WEATHER_*`).
+  Sää tulee Ilmatieteen laitokselta, radan tila ja lähiradat frisbeegolfradat.fi:stä.
 - **tapahtuma** – seuran oma tapahtuma (talkoot, kisailta): otsikko, aika, paikka ja kuvaus
 
 Tarinoissa ei näytetä pelaajien nimiä, tuloksia eikä pistekisaa: ne pysyvät Discordissa.
