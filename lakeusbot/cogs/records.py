@@ -40,7 +40,7 @@ def parse_date(text: str) -> date | None:
 
 def record_embed(rounds: list[RecordRound], course: str, par: int | None, layout: str) -> discord.Embed:
     """Voimassa oleva ennätys ja sen kehitys (uusin ensin)."""
-    title = f"Rataennätys – {course or f'layout {layout}'}"
+    title = f"Rataennätys – {course or 'kotirata'}"
     if par:
         title += f" (par {par})"
     best = current_record(rounds)
@@ -72,6 +72,7 @@ class Records(commands.Cog):
     async def nayta(self, interaction: discord.Interaction, layout: str | None = None) -> None:
         course_id = self._layout(layout)
         par, course = await self.db.course_par(course_id)
+        course = dict(self.bot.config.record_layout_names).get(course_id) or course
         rounds = await self.db.record_rounds(course_id)
         await interaction.response.send_message(embed=record_embed(rounds, course, par, course_id))
 
