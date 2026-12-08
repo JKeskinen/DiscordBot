@@ -1,7 +1,8 @@
 """`/bagtag`: seuran virtuaaliset bagtagit (säännöt: lakeusbot/bagtag.py).
 
-Näyttää oman (tai valitun käyttäjän) tagin kuvana ja kauden tagilistan. Näkyy vain Metrix-numeronsa
-linkittäneille, ja vastaus näkyy vain kysyjälle.
+`/bagtag` näyttää pelkän oman (tai valitun käyttäjän) tagin kuvana; kuvan alla on nappi
+"Näytä lista". `/bagtag nayta: Lista` antaa suoraan kauden listan. Näkyy vain
+Metrix-numeronsa linkittäneille, ja vastaus näkyy vain kysyjälle.
 Tagit päivittyvät automaattisesti tulosten haun yhteydessä (jobs._bagtag).
 """
 from __future__ import annotations
@@ -44,16 +45,38 @@ def bagtag_embed(season: int, tags: list[tuple[int, str, str, str]], highlight: 
     return e
 
 
+class ListButton(discord.ui.View):
+    """Oman tagin kuvan alla nappi, joka näyttää kauden listan (vain kysyjälle)."""
+
+    def __init__(self, season: int, tags, highlight: str | None):
+        super().__init__(timeout=600)
+        self.season, self.tags, self.highlight = season, tags, highlight
+
+    @discord.ui.button(label="Näytä lista", style=discord.ButtonStyle.secondary)
+    async def show(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.send_message(
+            embed=bagtag_embed(self.season, self.tags, self.highlight), ephemeral=True)
+
+
+SHOW_CHOICES = [
+    app_commands.Choice(name="Oma tagi", value="oma"),
+    app_commands.Choice(name="Lista", value="lista"),
+]
+
+
 class Bagtag(commands.Cog):
     def __init__(self, bot: "LakeusBot"):
         self.bot = bot
         self.db = bot.db
 
-    @app_commands.command(name="bagtag", description="Seuran bagtagit: oma tagisi ja kauden lista")
-    @app_commands.describe(kayttaja="Näytä tämän käyttäjän tagi (oletus: sinä)")
-    async def bagtag(self, interaction: discord.Interaction, kayttaja: discord.User | None = None) -> None:
-        # Lista näkyy vain Metrix-numeronsa linkittäneille, ja vastaus näkyy vain kysyjälle
-        # (Juho 8.12.2026), jotta lista ei näy kanavalla muille.
+    @app_commands.command(name="bagtag", description="Oma bagtagisi (tai nayta: Lista = kauden tagilista)")
+    @app_commands.describe(nayta="Oma tagi (oletus) tai koko lista",
+                           kayttaja="Näytä tämän käyttäjän tagi (oletus: sinä)")
+    @app_commands.choices(nayta=SHOW_CHOICES)
+    async def bagtag(self, interaction: discord.Interaction, nayta: app_commands.Choice[str] | None = None,
+                     kayttaja: discord.User | None = None) -> None:
+        # Näkyy vain Metrix-numeronsa linkittäneille, ja vastaus näkyy vain kysyjälle
+        # (Juho 8.12.2026). /bagtag = pelkkä oma tagi kuvana, lista napista tai nayta: Lista.
         _, own_metrix = await self.db.get_player(interaction.user.id)
         if not own_metrix:
             await interaction.response.send_message(NOT_LINKED, ephemeral=True)
@@ -63,16 +86,21 @@ class Bagtag(commands.Cog):
         metrix_id = own_metrix
         if kayttaja is not None:
             _, metrix_id = await self.db.get_player(kayttaja.id)
+        if nayta is not None and nayta.value == "lista":
+            await interaction.response.send_message(embed=bagtag_embed(season, tags, metrix_id), ephemeral=True)
+            return
         mine = next((t for t in tags if t[1] == metrix_id), None) if metrix_id else None
-        embed = bagtag_embed(season, tags, metrix_id)
+        view = ListButton(season, tags, metrix_id)
         if mine is None:
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+            who = "Sinulla" if kayttaja is None else "Pelaajalla"
+            await interaction.response.send_message(
+                f"{who} ei ole vielä bagtagia kaudella {season}. Tagi tulee, kun pelaat samassa kisassa "
+                "toisen seuran jäsenen kanssa.", view=view, ephemeral=True)
             return
         await interaction.response.defer(ephemeral=True)
         png = await asyncio.to_thread(tag_png, mine[0], season, self.bot.config.club_logo)
-        file = discord.File(io.BytesIO(png), filename="bagtag.png")
-        embed.set_image(url="attachment://bagtag.png")
-        await interaction.followup.send(embed=embed, file=file, ephemeral=True)
+        file = discord.File(io.BytesIO(png), filename=f"bagtag-{mine[0]}.png")
+        await interaction.followup.send(file=file, view=view, ephemeral=True)
 
 async def setup(bot: "LakeusBot") -> None:
     await bot.add_cog(Bagtag(bot))

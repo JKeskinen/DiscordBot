@@ -153,15 +153,31 @@ async def test_bagtag_command_only_for_linked_and_private(db, now):
     sent = []
 
     class Resp:
-        async def send_message(self, content=None, *, embed=None, ephemeral=False):
+        async def send_message(self, content=None, *, embed=None, view=None, ephemeral=False):
             sent.append((content, embed, ephemeral))
 
-    inter = SimpleNamespace(user=SimpleNamespace(id=1), response=Resp())
+        async def defer(self, ephemeral=False):
+            pass
+
+        async def send(self, content=None, *, file=None, view=None, ephemeral=False):
+            sent.append(("file", file, ephemeral))
+
+    resp = Resp()
+    inter = SimpleNamespace(user=SimpleNamespace(id=1), response=resp, followup=resp)
     bot = SimpleNamespace(db=db, now=lambda: now, config=SimpleNamespace(club_logo=""))
     cog = Bagtag(bot)
     await cog.bagtag.callback(cog, inter)
     assert sent[-1] == (NOT_LINKED, None, True)          # ei linkitystä: ei listaa
     await db.set_player(1, metrix="a")
-    await cog.bagtag.callback(cog, inter)
+    from discord import app_commands
+    await cog.bagtag.callback(cog, inter, nayta=app_commands.Choice(name="Lista", value="lista"))
     content, embed, ephemeral = sent[-1]
     assert embed is not None and ephemeral                # lista vain kysyjälle
+    await cog.bagtag.callback(cog, inter)                 # ei tagia vielä: teksti, ei listaa
+    assert sent[-1][1] is None and "ei ole vielä bagtagia" in sent[-1][0]
+    await db.set_setting(bt.MEMBERS_KEY, "a,b")
+    await bt.process(db, "1", "Viikkarit #1", f"{now.year}-06-01",
+                     lambda m, t, r: [bt.Entry("a", "A", 50), bt.Entry("b", "B", 55)])
+    await cog.bagtag.callback(cog, inter)                 # oma tagi pelkkänä kuvana
+    kind, file, ephemeral = sent[-1]
+    assert kind == "file" and file.filename == "bagtag-1.png" and ephemeral
