@@ -1572,7 +1572,8 @@ class _SunRow:
 
         im = self.static.copy()
         for cx, rise in zip(self._centers(), (True, False)):
-            im.alpha_composite(sun_event_icon(rise, t, self.accent, self.ICON), (int(cx - self.ICON / 2 - 100), 3))
+            progress = (t - G_DAYLIGHT_AT) / max(GREETING_SECONDS - G_DAYLIGHT_AT, 0.1)
+            im.alpha_composite(sun_event_icon(rise, t, progress, self.ICON), (int(cx - self.ICON / 2 - 100), 3))
         return im
 
 
