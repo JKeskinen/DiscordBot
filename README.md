@@ -56,6 +56,22 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
 | `/infopaketti` | Lähettää kanavalle infopaketin botin toiminnoista ja säännöistä (säännöt tiedostosta `data/saannot.md`) |
+| `/botti toiminto:<…>` | Päivitä koodi GitHubista (`git pull`) ja käynnistä botti uudelleen, pelkkä päivitys tai pelkkä uudelleenkäynnistys. Vain *Järjestelmänvalvoja*-oikeudella tai botin omistajalle. Ks. alla |
+
+### Päivitys ja uudelleenkäynnistys Discordista (`/botti`)
+
+- **Päivitä koodi ja käynnistä uudelleen**: `git pull --ff-only` botin kansiossa. Jos
+  `requirements.txt` muuttui, ajetaan myös `pip install -r requirements.txt`. Uusi koodi
+  tarkistetaan ennen uudelleenkäynnistystä; jos se ei käynnisty, vanha versio jää päälle ja
+  vastaus kertoo virheen. Jos uutta koodia ei ole, bottia ei käynnistetä turhaan uudelleen.
+- **Käynnistä uudelleen**: botti käynnistää itsestään uuden kopion ja sammuu. Uusi kopio
+  odottaa, että vanha on sammunut (`--odota-lukkoa`), joten tuplabottia ei synny. Windowsissa
+  uusi botti aukeaa omaan komentoikkunaansa (lokit myös `data/logs/lakeusbot.log`).
+  systemd-palvelussa botti vain sammuu ja systemd käynnistää sen uudelleen.
+- Kun botti palaa, ylläpidon kanavalle tulee viesti "LakeusBotti käynnistyi uudelleen, versio …".
+  `/tila` näyttää nykyisen version.
+- Jos botin koneella on muokattu gitin seuraamia tiedostoja (esim. `asetukset.env`), `git pull`
+  keskeytyy eikä mitään muuteta. Tee muutokset pull requestilla tai palauta tiedosto (`git checkout -- tiedosto`).
 
 ### Komentojen yhdistäminen (joulukuu 2026)
 

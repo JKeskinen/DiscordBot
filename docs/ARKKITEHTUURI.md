@@ -25,7 +25,8 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 
 | Tiedosto | Sisältö |
 |---|---|
-| `lakeusbot/__main__.py` | Käynnistys (`python -m lakeusbot`), lokitus, `--scrape-only` |
+| `lakeusbot/__main__.py` | Käynnistys (`python -m lakeusbot`), lokitus, `--scrape-only`, `--odota-lukkoa` |
+| `lakeusbot/maintenance.py` | `/botti`: koodin päivitys (`git pull`), tarkistus ja uudelleenkäynnistys |
 | `lakeusbot/config.py` | Asetukset `.env`-tiedostosta, maakuntalyhenteet (`REGIONS`) |
 | `lakeusbot/bot.py` | `LakeusBot`: tietokanta, HTTP-asiakas, komentojen lataus, ilmoituskanavat, virheenkäsittely |
 | `lakeusbot/models.py` | Tietorakenteet: `Kind` (kisatyyppi), `Competition`, `CompetitionDetails`, tulokset |

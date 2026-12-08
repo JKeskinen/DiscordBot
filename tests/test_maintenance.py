@@ -1,0 +1,94 @@
+"""/botti-komennon apuneuvot: git pull, uuden koodin tarkistus ja uudelleenkäynnistys."""
+import subprocess
+import sys
+import threading
+import time
+
+import pytest
+
+from lakeusbot import instance_lock, maintenance
+
+
+def git(cwd, *args):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+@pytest.fixture
+def repos(tmp_path, monkeypatch):
+    """Paikallinen 'GitHub' (origin), botin kopio (bot) ja kehittäjän kopio (dev)."""
+    origin, bot, dev = tmp_path / "origin.git", tmp_path / "bot", tmp_path / "dev"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    git(tmp_path, "clone", "-q", str(origin), str(dev))
+    for repo_args in (("config", "user.email", "t@t"), ("config", "user.name", "t")):
+        git(dev, *repo_args)
+    (dev / "requirements.txt").write_text("")
+    git(dev, "add", ".")
+    git(dev, "commit", "-q", "-m", "alku")
+    git(dev, "push", "-q", "origin", "HEAD:main")
+    git(tmp_path, "clone", "-q", str(origin), str(bot))
+    monkeypatch.setattr(maintenance, "REPO_DIR", bot)
+    monkeypatch.setattr(maintenance, "CHECK_CODE", "pass")
+    return dev, bot
+
+
+def push_change(dev, name="uusi.py", text="x = 1\n", msg="Uusi ominaisuus"):
+    (dev / name).write_text(text)
+    git(dev, "add", ".")
+    git(dev, "commit", "-q", "-m", msg)
+    git(dev, "push", "-q", "origin", "HEAD:main")
+
+
+async def test_no_new_code(repos):
+    res = await maintenance.update_code()
+    assert res.ok and not res.changed
+    assert "Ei uutta koodia" in res.text
+
+
+async def test_pull_new_code(repos):
+    dev, bot = repos
+    push_change(dev)
+    res = await maintenance.update_code()
+    assert res.ok and res.changed and res.old != res.new
+    assert "Uusi ominaisuus" in res.text
+    assert (bot / "uusi.py").exists()
+
+
+async def test_local_changes_block_pull(repos):
+    dev, bot = repos
+    push_change(dev, "asetukset.env", "A=1\n")
+    (bot / "asetukset.env").write_text("A=2\n")    # käsin muokattu botin koneella
+    res = await maintenance.update_code()
+    assert not res.ok and "git pull epäonnistui" in res.text
+    assert (bot / "asetukset.env").read_text() == "A=2\n"
+
+
+async def test_broken_code_is_not_restarted(repos, monkeypatch):
+    dev, _ = repos
+    push_change(dev)
+    monkeypatch.setattr(maintenance, "CHECK_CODE", "raise SystemExit('rikki')")
+    res = await maintenance.update_code()
+    assert not res.ok and res.changed and "vanha versio jää päälle" in res.text
+
+
+def test_successor_keeps_options():
+    cmd = maintenance.successor_command(["--env", "testi.env", maintenance.WAIT_FLAG])
+    assert cmd == [sys.executable, "-m", "lakeusbot", "--env", "testi.env", maintenance.WAIT_FLAG]
+
+
+def test_acquire_wait_gets_lock_after_release(tmp_path):
+    db = tmp_path / "botti.sqlite3"
+    old = instance_lock.acquire(db)
+    threading.Timer(0.5, old.close).start()      # vanha botti sammuu hetken päästä
+    start = time.monotonic()
+    instance_lock.acquire_wait(db, timeout=5, interval=0.1).close()
+    assert time.monotonic() - start >= 0.4
+
+
+def test_acquire_wait_gives_up(tmp_path):
+    db = tmp_path / "botti.sqlite3"
+    old = instance_lock.acquire(db)
+    try:
+        with pytest.raises(instance_lock.AlreadyRunning):
+            instance_lock.acquire_wait(db, timeout=0.3, interval=0.1)
+    finally:
+        old.close()

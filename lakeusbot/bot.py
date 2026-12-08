@@ -17,6 +17,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .config import Config
+from . import maintenance
 from .db import Database
 from .services.http import HttpClient, new_session
 from .services.metrix_login import MetrixAccount
@@ -75,6 +76,8 @@ class LakeusBot(commands.Bot):
         self.http_client: HttpClient | None = None
         self.metrix: MetrixAccount | None = None   # kirjautunut Metrix-haku pelaajasivuille
         self.pdga_api = PdgaApi()                  # PDGA:n virallinen API (rating)
+        self.restart_requested = False             # /botti: käynnistä uudelleen sammumisen jälkeen
+        self.version = maintenance.git_head_sync() # gitin commit, näkyy /tila-komennossa
 
     def now(self) -> datetime:
         return datetime.now(self.config.timezone)
@@ -110,7 +113,21 @@ class LakeusBot(commands.Bot):
         await super().close()
 
     async def on_ready(self) -> None:
-        log.info("Yhdistetty Discordiin käyttäjänä %s", self.user)
+        log.info("Yhdistetty Discordiin käyttäjänä %s (versio %s)", self.user, self.version)
+        await self._report_restart()
+
+    async def _report_restart(self) -> None:
+        """Jos botti käynnistettiin uudelleen /botti-komennolla, kerrotaan siitä ylläpidon kanavalle."""
+        if not await self.db.get_setting("restart.pending"):
+            return
+        await self.db.set_setting("restart.pending", "")
+        cid = await self.channel_id("admin")
+        channel = self.get_channel(cid) if cid else None
+        if channel:
+            try:
+                await channel.send(f"🔄 LakeusBotti käynnistyi uudelleen, versio {self.version}.")
+            except discord.HTTPException:
+                log.warning("Uudelleenkäynnistysilmoitusta ei voitu lähettää")
 
     async def on_app_command_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
         """Kaikkien komentojen yhteinen virheenkäsittely: käyttäjälle lyhyt viesti, lokiin koko virhe."""
