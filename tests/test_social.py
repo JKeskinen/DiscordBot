@@ -743,7 +743,7 @@ def test_warm_greeting_backgrounds_limited(tmp_path, monkeypatch):
     Image.new("RGB", (400, 700)).save(tmp_path / "a.jpg")
     brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", photos_winter=str(tmp_path))
     calls = []
-    monkeypatch.setattr(stories, "render_backgrounds",
-                        lambda b, p, skies, seconds=stories.VIDEO_SECONDS: calls.append((skies, seconds)) or 0)
+    monkeypatch.setattr(stories, "render_backgrounds", lambda b, p, skies: calls.append(skies) or 0)
     stories.warm_backgrounds(brand, date(2026, 12, 8), greeting_limit=2)
-    assert [c for c in calls if c[1] == stories.GREETING_SECONDS] == [(("pilvi",), 15), (("puolipilvi",), 15)]
+    assert calls == [("puolipilvi",), ("pilvi",), ("puolipilvi",)]   # tarinatausta, sitten 2 kelitaustaa
+    assert stories.GREETING_SECONDS == stories.ROWS_SECONDS == stories.VIDEO_SECONDS == 15
