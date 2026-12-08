@@ -1,6 +1,6 @@
 """`/bagtag`: seuran virtuaaliset bagtagit (säännöt: lakeusbot/bagtag.py).
 
-`/bagtag` näyttää pelkän oman (tai valitun käyttäjän) tagin kuvana; kuvan alla on nappi
+`/bagtag` näyttää pelkän oman (tai valitun käyttäjän) tagin pyörivänä 3D-animaationa (GIF); kuvan alla on nappi
 "Näytä lista". `/bagtag nayta: Lista` antaa suoraan kauden listan. Komentoa voi
 käyttää vain Metrix-numeronsa linkittänyt, mutta vastaus näkyy kanavalla kaikille.
 Tagit päivittyvät automaattisesti tulosten haun yhteydessä (jobs._bagtag).
@@ -8,7 +8,8 @@ Tagit päivittyvät automaattisesti tulosten haun yhteydessä (jobs._bagtag).
 from __future__ import annotations
 
 import asyncio
-import io
+import logging
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import discord
@@ -16,7 +17,9 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import formatting as fmt
-from ..bagtag_image import tag_png
+from .. import bagtag_image
+
+log = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -102,10 +105,16 @@ class Bagtag(commands.Cog):
                 f"{who} ei ole vielä bagtagia kaudella {season}. Tagi tulee, kun pelaat samassa kisassa "
                 "toisen seuran jäsenen kanssa.", view=view)
             return
-        await interaction.response.defer()
-        png = await asyncio.to_thread(tag_png, mine[0], season, self.bot.config.club_logo)
-        file = discord.File(io.BytesIO(png), filename=f"bagtag-{mine[0]}.png")
-        await interaction.followup.send(file=file, view=view)
+        await interaction.response.defer()   # ensimmäinen animaatio tagille vie ~10 s, sitten välimuistista
+        cache = Path(self.bot.config.db_path).parent / "bagtag"
+        try:
+            path = await asyncio.to_thread(bagtag_image.animation_gif, mine[0], season, self.bot.config.club_logo, cache)
+        except Exception:
+            log.exception("Bagtag-animaation teko epäonnistui, lähetetään kuva")
+            path = cache / f"bagtag-{season}-{mine[0]}.png"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(await asyncio.to_thread(bagtag_image.tag_png, mine[0], season))
+        await interaction.followup.send(file=discord.File(path, filename=f"bagtag-{mine[0]}{path.suffix}"), view=view)
 
 async def setup(bot: "LakeusBot") -> None:
     await bot.add_cog(Bagtag(bot))
