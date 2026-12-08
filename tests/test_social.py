@@ -720,3 +720,30 @@ def test_pack_names_keeps_forecast_room():
     assert len(lines) < len(names)
     assert " · ".join(lines) == " · ".join(names)
     assert all(probe.textlength(t, font=stories._font(34)) <= width for t in lines)
+
+
+def test_greeting_prefers_ready_background(tmp_path, monkeypatch):
+    """Kelitervehdys arpoo kuvan niistä, joiden 15 s tausta on jo valmiina päivän säälle."""
+    monkeypatch.setenv("VIDEO_CACHE_DIR", str(tmp_path / "taustat"))
+    for name in ("a.jpg", "b.jpg", "c.jpg"):
+        Image.new("RGB", (400, 700), (90, 90, 90)).save(tmp_path / name)
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", str(tmp_path))
+    winter = date(2026, 12, 8)
+    ready = stories.background_path(brand, str(tmp_path / "b.jpg"), "lumi", stories.GREETING_SECONDS, stories.VIDEO_FPS)
+    ready.parent.mkdir(parents=True)
+    ready.write_bytes(b"x")
+    pick = stories._pick_greeting_photo
+    assert {pick(brand, "lumi", stories.GREETING_SECONDS, stories.VIDEO_FPS, winter) for _ in range(20)} == {str(tmp_path / "b.jpg")}
+    assert len({pick(brand, "aurinko", stories.GREETING_SECONDS, stories.VIDEO_FPS, winter) for _ in range(40)}) > 1
+
+
+def test_warm_greeting_backgrounds_limited(tmp_path, monkeypatch):
+    """Yöllä lasketaan 15 s tervehdystaustoja enintään greeting_limit kappaletta, yleisin sää ensin."""
+    monkeypatch.setenv("VIDEO_CACHE_DIR", str(tmp_path / "taustat"))
+    Image.new("RGB", (400, 700)).save(tmp_path / "a.jpg")
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", photos_winter=str(tmp_path))
+    calls = []
+    monkeypatch.setattr(stories, "render_backgrounds",
+                        lambda b, p, skies, seconds=stories.VIDEO_SECONDS: calls.append((skies, seconds)) or 0)
+    stories.warm_backgrounds(brand, date(2026, 12, 8), greeting_limit=2)
+    assert [c for c in calls if c[1] == stories.GREETING_SECONDS] == [(("pilvi",), 15), (("puolipilvi",), 15)]

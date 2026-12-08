@@ -316,6 +316,15 @@ def _pick_photo(brand: Brand, today: date | None = None) -> str | None:
     return random.choice(photos) if photos else None
 
 
+def _pick_greeting_photo(brand: Brand, sky: str, seconds: float = 15, fps: int = 30,
+                         today: date | None = None) -> str | None:
+    """Kelitervehdyksen kuva: arvotaan ensisijaisesti niistä, joiden taustavideo on jo valmiina
+    tämän päivän säälle. Valmiilla taustalla video valmistuu moninkertaisesti nopeammin."""
+    photos = _season_photos(brand, today)
+    ready = [p for p in photos if background_path(brand, p, sky, seconds, fps).is_file()]
+    return random.choice(ready or list(photos)) if photos else None
+
+
 def _story_photo(brand: Brand, kind: str, today: date | None = None) -> str | None:
     """Tarinatyypin oma kuva (STORY_PHOTOS, arvotaan jos useita), muuten vuodenajan kuva."""
     own = [path for k, path in brand.story_photos if k == kind]
@@ -1898,29 +1907,46 @@ def save_added_photo(data: bytes, kind: str, base: Path | None = None, now: date
     return str(path)
 
 
-def render_backgrounds(brand: Brand, photo: str, skies: tuple[str, ...]) -> int:
-    """Laskee kuvasta valmiit taustavideot annetuille säille. Palauttaa uusien määrän."""
+def render_backgrounds(brand: Brand, photo: str, skies: tuple[str, ...], seconds: float = VIDEO_SECONDS) -> int:
+    """Laskee kuvasta valmiit taustavideot annetuille säille. Palauttaa uusien määrän.
+
+    Kelitervehdyksen kuville (kesä, talvi) seconds = GREETING_SECONDS: taustan pituus on osa
+    tiedoston nimeä, joten 9 s tausta ei kelpaa 15 s tervehdykselle."""
     made = 0
     for sky in skies:
-        if not background_path(brand, photo, sky, VIDEO_SECONDS, VIDEO_FPS).is_file():
-            for _ in background_frames(brand, photo, sky, VIDEO_SECONDS, VIDEO_FPS):
+        if not background_path(brand, photo, sky, seconds, VIDEO_FPS).is_file():
+            for _ in background_frames(brand, photo, sky, seconds, VIDEO_FPS):
                 pass
             made += 1
     return made
 
 
-def warm_backgrounds(brand: Brand, today: date | None = None, skies: tuple[str, ...] = ("puolipilvi",)) -> int:
-    """Laskee valmiiksi kauden kuvien taustavideot (yöllä), ettei ensimmäinen julkaisu odota.
+# Kelitervehdyksen säät siinä järjestyksessä, jossa niiden taustat lasketaan valmiiksi (yleisin ensin).
+GREETING_WARM_ORDER = {
+    "talvi": ("pilvi", "puolipilvi", "lumi", "aurinko", "sumu", "sade"),
+    "kesa": ("puolipilvi", "aurinko", "pilvi", "sade", "sumu", "lumi"),
+}
+GREETING_WARM_PER_NIGHT = 6     # yhden yön enimmäismäärä, ettei kone ole tuntikausia täystyöllä
 
-    Tulostarinat käyttävät säätä "puolipilvi". Palauttaa uusien taustojen määrän.
+
+def warm_backgrounds(brand: Brand, today: date | None = None, skies: tuple[str, ...] = ("puolipilvi",),
+                     greeting_limit: int = GREETING_WARM_PER_NIGHT) -> int:
+    """Laskee valmiiksi taustavideot (yöllä), ettei päivän julkaisu odota.
+
+    - Tarinoiden kuvat (9 s, sää "puolipilvi"), kuten ennenkin.
+    - Kelitervehdyksen kauden kuvat (15 s) kaikille säille, enintään greeting_limit uutta
+      yössä. Valmis tausta lasketaan vain kerran: se säilyy, kunnes kuva vaihtuu.
+    Palauttaa uusien taustojen määrän.
     """
     made = 0
     for photo in dict.fromkeys(_season_photos(brand, today) + tuple(p for _, p in brand.story_photos)):
-        for sky in skies:
-            if not background_path(brand, photo, sky, VIDEO_SECONDS, VIDEO_FPS).is_file():
-                for _ in background_frames(brand, photo, sky, VIDEO_SECONDS, VIDEO_FPS):
-                    pass
-                made += 1
+        made += render_backgrounds(brand, photo, skies)
+    winter = (today or date.today()).month in WINTER_MONTHS
+    order = GREETING_WARM_ORDER["talvi" if winter else "kesa"]
+    todo = [(p, sky) for sky in order for p in _season_photos(brand, today)
+            if not background_path(brand, p, sky, GREETING_SECONDS, VIDEO_FPS).is_file()]
+    for photo, sky in todo[:greeting_limit]:
+        made += render_backgrounds(brand, photo, (sky,), GREETING_SECONDS)
     return made
 
 
@@ -1940,7 +1966,7 @@ def greeting_frames(brand: Brand, g: Greeting, seconds: int = GREETING_SECONDS, 
     from .weather_fx import WeatherEffect
 
     if not brand.template and not brand.video:
-        photo = _pick_photo(brand)
+        photo = _pick_greeting_photo(brand, g.sky or "puolipilvi", seconds, fps)
         if photo:
             yield from _greeting_story_frames(brand, g, photo, seconds, fps)
             return
