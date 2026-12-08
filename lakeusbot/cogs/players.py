@@ -28,7 +28,9 @@ from ..services.players import (
     MetrixPlayer,
     PdgaPlayer,
 )
+from .. import player_stats
 from ..services import pdga_cache
+from .club import MEMBERS_KEY
 from .results import metrix_id_from
 
 if TYPE_CHECKING:
@@ -128,8 +130,25 @@ class Players(commands.Cog):
                 player = pdga_cache.placeholder(pdga_number)
             embeds.append(pdga_embed(player))
         if metrix_id:
-            embeds.append(metrix_embed(await self.bot.metrix.fetch_player(metrix_id)))
+            own = not (pdga or metrix or kayttaja) or (kayttaja is not None and kayttaja.id == interaction.user.id)
+            player = await self.bot.metrix.fetch_player(metrix_id)
+            embed = metrix_embed(player)
+            if player.available:
+                embed.description = await self.rating_info(player, own)
+            embeds.append(embed)
         await interaction.followup.send(embeds=embeds)
+
+    async def rating_info(self, player: MetrixPlayer, own: bool) -> str:
+        """Tallentaa ratinghistorian ja palauttaa infotekstin (player_stats.py)."""
+        today = self.bot.now().date()
+        points = await self.bot.metrix.fetch_rating_history(player.metrix_id)
+        if not points and player.rating is not None:
+            points = [(today, player.rating)]
+        await self.db.save_ratings(player.metrix_id, points)
+        history = await self.db.rating_history(player.metrix_id)
+        members = set(filter(None, (await self.db.get_setting(MEMBERS_KEY) or "").split(",")))
+        club = player_stats.club_ratings(await self.db.latest_ratings(members), player.metrix_id, player.rating)
+        return player_stats.info_text(player, history, club, today, own=own)
 
     @pelaaja.command(name="linkita", description="Tallenna oma PDGA- ja/tai Metrix-numerosi")
     @app_commands.describe(pdga="Oma PDGA-numero", metrix="Oma Metrix-numero tai profiililinkki")

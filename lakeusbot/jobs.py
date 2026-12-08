@@ -12,8 +12,10 @@
 | refresh_results      | kerran päivässä      | hakee pelattujen viikkareiden ja PDGA-kisojen tulokset,   |
 |                      | klo 21.30            | kirjaa seuran pelaajien tulokset pistekisaan ja onnittelee|
 |                      | (RESULTS_HOUR/MINUTE)| palkintosijoista. Puuttuvia yritetään seuraavana iltana   |
-|                      |                      | uudelleen (enintään 5 vrk).                               |
-| refresh_club_members | kerran päivässä klo 3| seuran Metrix-jäsenlista ja CLUB-roolit                   |
+|                      |                      | uudelleen (enintään 5 vrk). Lopuksi pelanneiden seuran    |
+|                      |                      | jäsenten Metrix-ratingit (1 haku/pelaaja, 3 s välein).    |
+| refresh_club_members | kerran päivässä klo 3| seuran Metrix-jäsenlista ja CLUB-roolit. Maanantaisin     |
+|                      |                      | lisäksi kaikkien jäsenten Metrix-ratingit (3 s välein).   |
 | refresh_discs        | KERRAN PÄIVÄSSÄ      | kaikki PDGA-haut: kiekkolista (uudet kiekot ja niiden     |
 |                      | (klo PDGA_HOUR)      | kuvat) ja linkitettyjen pelaajien PDGA-profiilit          |
 | daily_digest         | klo 7.00             | aamukooste: tulevat PDGA-kisat ja viikon viikkarit        |
@@ -60,6 +62,7 @@ if TYPE_CHECKING:
     from .db import CompRow
 
 CLUB_MEMBERS_HOUR = 3   # seuran Metrix-jäsenlista haetaan kerran yössä tähän aikaan
+CLUB_RATINGS_WEEKDAY = 0   # maanantaina jäsenlistan jälkeen haetaan kaikkien jäsenten ratingit
 log = logging.getLogger(__name__)
 
 DETAILS_HORIZON_DAYS = 120       # kuinka pitkälle eteenpäin kisasivuja tarkistetaan
@@ -309,6 +312,7 @@ class Jobs(commands.Cog):
         now = self.bot.now()
         found = 0
         members = await self.db.club_member_ids()
+        played: set[str] = set()   # seuran jäsenet, joiden tulokset löytyivät (ratingit päivitetään lopuksi)
         for row in await self.db.needs_results(now, self.bot.config.watched_regions):
             rounds: list[str] = []
             try:
@@ -325,6 +329,7 @@ class Jobs(commands.Cog):
                     await self.db.mark([row.id], "results_posted")   # kierrokset on arkistoitu
                 continue
             found += 1
+            played.update(r.metrix_id for r in results.rows if r.metrix_id in members)
             await self.db.save_results(results, now)
             news = await self._archive(row, results, now)
             await self.db.mark([row.id], "results_posted")
@@ -344,7 +349,26 @@ class Jobs(commands.Cog):
             if podiums:
                 await self.congratulate(podiums)
             await asyncio.sleep(1)
+        if played and self.bot.metrix is not None:
+            await self.update_ratings(played)
         return found
+
+    async def update_ratings(self, metrix_ids: set[str] | list[str], delay: float = 3.0) -> int:
+        """Hakee pelaajien Metrix-ratinghistorian ja tallentaa sen (player_stats.py).
+
+        Yksi kevyt haku pelaajaa kohden, `delay` sekuntia väliä. Kutsutaan tulosten haun
+        jälkeen niille seuran jäsenille, jotka pelasivat. Palauttaa onnistuneiden määrän.
+        """
+        done = 0
+        for i, metrix_id in enumerate(sorted(metrix_ids)):
+            if i:
+                await asyncio.sleep(delay)
+            points = await self.bot.metrix.fetch_rating_history(metrix_id)
+            if points:
+                await self.db.save_ratings(metrix_id, points)
+                done += 1
+        log.info("Ratingit päivitetty: %d / %d pelaajaa", done, len(metrix_ids))
+        return done
 
     async def _archive_rounds(self, row: "CompRow", round_ids: list[str], now, limit: int = 6) -> list[str]:
         """Monikierroksisen kisan kierrokset arkistoon (esim. seuranmestaruus). Palauttaa ennätysrivit.
@@ -493,6 +517,13 @@ class Jobs(commands.Cog):
             await self.update_club_members()
         except Exception:
             log.exception("Seuran jäsenlistan päivitys epäonnistui")
+        if self.bot.now().weekday() == CLUB_RATINGS_WEEKDAY and self.bot.metrix is not None:
+            # Kerran viikossa kaikkien nykyisten jäsenten ratingit (seuran keskiarvo ja sijat).
+            try:
+                ids = [i for i in (await self.db.get_setting("club.metrix_members") or "").split(",") if i]
+                await self.update_ratings(ids)
+            except Exception:
+                log.exception("Seuran ratingien päivitys epäonnistui")
 
     # ------------------------------------------------------------------ #
     # 5. Päivittäinen kooste (vanhan botin "digest")

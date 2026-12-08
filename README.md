@@ -37,7 +37,7 @@ komennot ja niiden valinnat.
 | `/edut` | Seuran jäsenedut ja alennuskoodit (vain CLUB-roolilla). Rooli tulee seuran Metrix-jäsenille, jotka ovat linkittäneet numeronsa (`/pelaaja linkita metrix:`). Jäsenen palvelinnimeksi tulee hänen oikea nimensä Metrixistä (botille oikeus *Hallitse lempinimiä*). Seurasta lähtenyt menettää roolin seuraavassa päivittäisessä tarkistuksessa |
 | `/rataennatys nayta [layout]` | Kotiradan rataennätys (± parista, heitot suluissa) ja ennätyksen kehitys. Ennätykseen lasketaan vain viikkarit (yksilö), seuranmestaruuskisat ja SFL-/PDGA-kisat täysiltä kierroksilta (`RECORD_LAYOUTS`, `RECORD_COMPETITIONS`) |
 | `/rata` | Onko kotirata auki, ja kävijälaskurin tilanne: viimeisin päivä, viikko, kuukausi, kausi ja ennätyspäivä |
-| `/pelaaja profiili` | PDGA-profiili ja Metrix-rating: oma, toisen käyttäjän tai numerolla |
+| `/pelaaja profiili` | PDGA-profiili ja Metrix-rating: oma, toisen käyttäjän tai numerolla. Metrix-profiilin yläpuolella lyhyt infoteksti: ratingin muutos vuoden alusta, paras rating, suunta viimeisten kierrosten perusteella ja sija seurassa sekä seuran keskiarvo |
 | `/pelaaja linkita` · `/pelaaja poista` | Tallenna tai poista oma PDGA- ja/tai Metrix-numero |
 | `/kiekko` | PDGA-hyväksytyn kiekon tiedot, kuva ja lentonumerot |
 | `/löysin kuva kuvaus` | Ilmoita löytämäsi kiekko. Ylläpito voi ilmoittaa nopeammin myös kuvana ja sanelulla ilmoituskanavalle (`FOUND_DISCS_INBOX`, ks. lakeusbot/cogs/found_discs.py) |

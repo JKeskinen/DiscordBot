@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -225,6 +225,15 @@ CREATE TABLE IF NOT EXISTS archived_results (
     PRIMARY KEY (competition_id, metrix_id, name, class_name)
 );
 CREATE INDEX IF NOT EXISTS ix_archived_player ON archived_results(metrix_id);
+
+-- Pelaajien Metrix-rating päivittäin (player_stats.py). Täyttyy /pelaaja profiili -hauista
+-- ja tulosten haun jälkeen päivän pelanneista seuran jäsenistä.
+CREATE TABLE IF NOT EXISTS metrix_ratings (
+    metrix_id TEXT NOT NULL,
+    rated_on  TEXT NOT NULL,      -- ISO-päivä
+    rating    REAL NOT NULL,
+    PRIMARY KEY (metrix_id, rated_on)
+);
 
 CREATE TABLE IF NOT EXISTS manual_records (
     course_id   TEXT NOT NULL,
@@ -764,6 +773,38 @@ class Database:
     # ------------------------------------------------------------------ #
     # Seura
     # ------------------------------------------------------------------ #
+    # ------------------------------------------------------------------ #
+    # Metrix-ratingit (player_stats.py)
+    # ------------------------------------------------------------------ #
+    async def save_ratings(self, metrix_id: str, points: list[tuple[date, float]]) -> None:
+        """Tallentaa ratingpisteet (päivä, rating); saman päivän arvo korvataan."""
+        if not points:
+            return
+        await self.db.executemany(
+            "INSERT INTO metrix_ratings VALUES (?,?,?) ON CONFLICT(metrix_id, rated_on) DO UPDATE SET rating = excluded.rating",
+            [(metrix_id, d.isoformat(), float(r)) for d, r in points],
+        )
+        await self.db.commit()
+
+    async def rating_history(self, metrix_id: str) -> list[tuple[date, float]]:
+        async with self.db.execute(
+            "SELECT rated_on, rating FROM metrix_ratings WHERE metrix_id = ? ORDER BY rated_on", (metrix_id,),
+        ) as cur:
+            return [(date.fromisoformat(d), r) for d, r in await cur.fetchall()]
+
+    async def latest_ratings(self, metrix_ids: list[str] | set[str]) -> dict[str, float]:
+        """Kunkin pelaajan viimeisin tallennettu rating."""
+        ids = list(metrix_ids)
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        async with self.db.execute(
+            f"SELECT r.metrix_id, r.rating FROM metrix_ratings r JOIN ("
+            f"  SELECT metrix_id, MAX(rated_on) AS d FROM metrix_ratings WHERE metrix_id IN ({marks}) GROUP BY metrix_id"
+            f") m ON m.metrix_id = r.metrix_id AND m.d = r.rated_on", ids,
+        ) as cur:
+            return {i: r for i, r in await cur.fetchall()}
+
     async def club_member_ids(self) -> set[str]:
         async with self.db.execute("SELECT metrix_id FROM club_members") as cur:
             return {r[0] for r in await cur.fetchall()}
