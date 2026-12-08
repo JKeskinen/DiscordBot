@@ -61,13 +61,18 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 ### Päivitys ja uudelleenkäynnistys Discordista (`/botti`)
 
 - **Päivitä koodi ja käynnistä uudelleen**: `git pull --ff-only` botin kansiossa. Jos
-  `requirements.txt` muuttui, ajetaan myös `pip install -r requirements.txt`. Uusi koodi
+  `requirements.txt` muuttui tai jokin sen paketeista puuttuu koneelta, ajetaan myös
+  `pip install -r requirements.txt` samalla Pythonilla, jolla botti pyörii. Jos asennus
+  epäonnistuu, vanha botti jää päälle ja vastaus kertoo virheen. Uusi koodi
   tarkistetaan ennen uudelleenkäynnistystä; jos se ei käynnisty, vanha versio jää päälle ja
   vastaus kertoo virheen. Jos uutta koodia ei ole, bottia ei käynnistetä turhaan uudelleen.
 - **Käynnistä uudelleen**: botti käynnistää itsestään uuden kopion ja sammuu. Uusi kopio
   odottaa, että vanha on sammunut (`--odota-lukkoa`), joten tuplabottia ei synny. Windowsissa
   uusi botti aukeaa omaan komentoikkunaansa (lokit myös `data/logs/lakeusbot.log`).
   systemd-palvelussa botti vain sammuu ja systemd käynnistää sen uudelleen.
+- Puuttuvat riippuvuudet asennetaan myös pelkässä uudelleenkäynnistyksessä ja aina botin
+  käynnistyessä (`python -m lakeusbot`), joten käsin tehdyn `git pullin` jälkeen ei tarvitse
+  muistaa `pip installia`.
 - Kun botti palaa, ylläpidon kanavalle tulee viesti "LakeusBotti käynnistyi uudelleen, versio …".
   `/tila` näyttää nykyisen version muodossa 1.<PR-numero> (esim. 1.63), perässä commitin tunniste.
 - Jos botin koneella on muokattu gitin seuraamia tiedostoja (esim. `asetukset.env`), `git pull`

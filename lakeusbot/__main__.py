@@ -14,17 +14,33 @@ import argparse
 import asyncio
 import logging
 from logging.handlers import RotatingFileHandler
-from pathlib import Path
-
-
 import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
 
+# Vain standardikirjastoa käyttävät moduulit tuodaan heti; muut (discord, aiohttp …)
+# vasta main()-funktiossa, jotta puuttuvat riippuvuudet ehditään asentaa ensin.
 from . import instance_lock, maintenance
-from .bot import LakeusBot
-from .config import Config
-from .db import Database
-from .services import metrix_lists, pdga_cache, pdga_discs
-from .services.http import HttpClient, new_session
+
+if TYPE_CHECKING:
+    from .config import Config
+
+
+def install_missing_requirements() -> None:
+    """Asentaa requirements.txt:n puuttuvat paketit ennen botin käynnistystä.
+
+    Näin botti toimii, vaikka koodi olisi päivitetty käsin (git pull) ilman
+    pip installia. Jos asennus epäonnistuu, botti yrittää silti käynnistyä."""
+    missing = maintenance.missing_requirements()
+    if not missing:
+        return
+    print(f"Puuttuvia riippuvuuksia: {', '.join(missing)}. Asennetaan (pip install -r requirements.txt)…",
+          flush=True)
+    res = maintenance.pip_install_sync()
+    if res.ok:
+        print("Riippuvuudet asennettu.", flush=True)
+    else:
+        print(f"pip install epäonnistui:\n{res.output[-2000:]}", file=sys.stderr, flush=True)
 
 
 def setup_logging(log_dir: Path) -> None:
@@ -42,6 +58,9 @@ async def scrape_only(config: Config) -> None:
     """Hakee tiedot kerran ja tulostaa yhteenvedon. Ei lähetä mitään Discordiin."""
     from datetime import datetime, timedelta
 
+    from .db import Database
+    from .services import metrix_lists, pdga_cache, pdga_discs
+    from .services.http import HttpClient, new_session
     from .services.metrix_competition import parse_competition_page
 
     db = Database(config.db_path, config.timezone)
@@ -87,6 +106,10 @@ def main() -> None:
     parser.add_argument(maintenance.WAIT_FLAG, dest="wait_lock", action="store_true",
                         help="odota (enintään 2 min), että edellinen botti sammuu")
     args = parser.parse_args()
+
+    install_missing_requirements()
+    from .bot import LakeusBot
+    from .config import Config
 
     config = Config.load(args.env, require_token=not args.scrape_only)
     setup_logging(config.db_path.parent / "logs")

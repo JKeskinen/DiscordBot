@@ -107,3 +107,70 @@ def test_version_sync(repos):
     push_change(dev, msg="Merge pull request #7 from JKeskinen/haara")
     subprocess.run(["git", "pull", "-q"], cwd=bot, check=True)
     assert maintenance.version_sync().startswith("1.7 (")
+
+
+def test_missing_requirements(tmp_path):
+    req = tmp_path / "requirements.txt"
+    req.write_text(
+        "# kommentti\n"
+        "pytest>=1.0   # asennettu\n"
+        "pytest>=999   # liian vanha\n"
+        "ei-tallaista-pakettia-ole[extra]>=1.0\n"
+        "pytest; python_version < '3'\n"
+        "\n"
+    )
+    assert maintenance.missing_requirements(req) == ["pytest>=999", "ei-tallaista-pakettia-ole[extra]>=1.0"]
+    assert maintenance.missing_requirements(tmp_path / "puuttuu.txt") == []
+
+
+def fake_pip(monkeypatch, ok=True, installs=True):
+    calls = []
+
+    async def pip_install():
+        calls.append(1)
+        if installs:
+            (maintenance.REPO_DIR / "requirements.txt").write_text("")   # "asennettu"
+        return maintenance.CmdResult(ok, "" if ok else "ERROR: verkkovirhe")
+
+    monkeypatch.setattr(maintenance, "pip_install", pip_install)
+    return calls
+
+
+async def test_missing_dependency_installed_without_new_code(repos, monkeypatch):
+    """Koodi haettu aiemmin käsin, mutta pip install jäi ajamatta: asennetaan nyt."""
+    _, bot = repos
+    (bot / "requirements.txt").write_text("ei-tallaista-pakettia-ole>=1\n")
+    calls = fake_pip(monkeypatch)
+    res = await maintenance.update_code()
+    assert calls and res.ok and res.changed            # uudelleenkäynnistys tarpeen
+    assert "Riippuvuudet päivitetty" in res.text and "ei-tallaista-pakettia-ole" in res.text
+
+
+async def test_requirements_change_runs_pip(repos, monkeypatch):
+    dev, _ = repos
+    push_change(dev, "requirements.txt", "pytest\n")
+    calls = fake_pip(monkeypatch, installs=False)
+    res = await maintenance.update_code()
+    assert calls and res.ok and res.changed
+
+
+async def test_no_pip_when_nothing_missing(repos, monkeypatch):
+    dev, _ = repos
+    push_change(dev)
+    calls = fake_pip(monkeypatch)
+    res = await maintenance.update_code()
+    assert not calls and res.ok and res.changed
+
+
+async def test_pip_failure_keeps_old_bot(repos, monkeypatch):
+    dev, _ = repos
+    push_change(dev, "requirements.txt", "ei-tallaista-pakettia-ole\n")
+    fake_pip(monkeypatch, ok=False, installs=False)
+    res = await maintenance.update_code()
+    assert not res.ok and "pip install epäonnistui" in res.text and "vanha versio jää päälle" in res.text
+
+
+async def test_ensure_requirements_nothing_to_do(repos, monkeypatch):
+    calls = fake_pip(monkeypatch)
+    assert await maintenance.ensure_requirements() == (True, None)
+    assert not calls
