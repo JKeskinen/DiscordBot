@@ -106,47 +106,58 @@ def test_event_story():
 
 
 def test_genitive_course_name():
-    g = stories.greeting_texts("Ahonkylä Disc Golf", False, None, None, [], reason="talvikausi")
-    assert g.title == "Ahonkylän rata on talvikaudella suljettu"
+    assert stories._genitive("Ahonkylä Disc Golf") == "Ahonkylän"
 
 
 def test_greeting_texts():
     nice = Forecast("Seinäjoki", temperature=8, wind=3, symbol=1)
-    g = stories.greeting_texts("Ahonkylä", False, nice, None, ["Honkakylä"], reason="talvikausi")
+    g = stories.greeting_texts("Ahonkylä", False, nice, None, ["Honkakylä"], reason="talvikausi",
+                               sun=("09.44", "14.56", "12.56"))
     assert g.nice and g.title == "Loistava keli kiekoille!"
-    assert g.list_title == "Ahonkylän rata on talvikaudella suljettu, joten suuntaa lähiradoille heittämään:"
-    assert g.items == ("Honkakylä",)
+    assert g.list_title == "Suuntaa lähiradoille heittämään:"          # ei enää "rata on kiinni" -riviä
+    assert g.items == ("Honkakylä",) and g.sun == ("09.44", "14.56", "12.56")
     g = stories.greeting_texts("Ahonkylä", True, nice, None, ["Honkakylä"], next_comp="Viikkari",
-                               daylight="Aurinko laskee 15.02, joten aloita heitot 13.02")
+                               daylight="Aurinko laskee 15.02, joten aloita heitot 13.02", sun=("09.40", "15.02", "13.02"))
     assert g.nice and g.title == "Loistava keli kiekoille!" and g.items == ("Viikkari",)
     caption = stories.greeting_caption(BRAND, g)
-    assert "Aurinko laskee 15.02, joten aloita heitot 13.02" in caption
+    assert "Aloita kierros viimeistään klo 13.02" in caption
 
 
 def test_weather_levels():
-    """Kelin tasot: täydellinen, loistava (myös pakkasella), hyvä (tuulee), sade, lumi; muuten ei tervehdystä."""
-    from lakeusbot.services.weather import WeatherLimits
+    """Kelin tasot (Juho 8.12.2026): case 1 loistava, 2 epävakaa, 3 paska keli, 4 myrsky ja välitasot."""
+    from lakeusbot.services.weather import Hour, WeatherLimits
 
     def level(temp, wind, symbol, **lim):
         return Forecast("x", temperature=temp, wind=wind, symbol=symbol).level(WeatherLimits(**lim) if lim else None)
 
+    def day(symbols, temp=8.0, wind=3.0):
+        hours = [Hour(h, temp, wind, s, 0.5 if s not in (1, 2, 3) else 0.0) for h, s in zip(range(9, 19), symbols)]
+        return Forecast("x", temperature=temp, wind=wind, hours=hours, span=(9, 18)).level()
+
     assert level(22, 2, 1) == "taydellinen"
     assert level(22, 2, 2) == "loistava"               # puolipilvistä: ei täydellinen
-    assert level(-12, 2, 1) == "loistava"
-    assert level(5, 7, 3) == "hyva"
-    assert level(5, 3, 22) == "sade" and level(1, 3, 72) == "sade"
+    assert level(-3, 2, 1) == "loistava"
+    assert level(-12, 2, 1) == "pakkanen"
+    assert level(32, 2, 1) == "helle"
+    assert level(5, 6, 3) == "tuulinen"
+    assert level(5, 9, 3) == "paska"                   # tuulista
+    assert level(5, 2, 92) == "sumu"
     assert level(-3, 3, 52) == "lumi"
+    assert level(1, 3, 72) == "paska"                  # räntää
+    assert level(1, 3, 22) == "paska"                  # kylmä sade
+    assert level(10, 12, 1) == "myrsky" and level(20, 2, 63) == "myrsky"
     assert level(-16, 1, 1) is None                    # liian kylmä
-    assert level(10, 11, 1) is None                    # kova tuuli
-    assert level(20, 2, 63) is None                    # ukkosta
-    assert level(-16, 1, 1, min_temp=-20) == "loistava"
+    assert level(-16, 1, 1, min_temp=-20) == "pakkanen"
+    assert day([2, 2, 21, 21, 2, 2, 3, 3, 3, 3]) == "epavakaa"       # kuuroja osan päivää
+    assert day([31, 31, 31, 32, 32, 3, 3, 3, 31, 31]) == "paska"    # sadetta suurimman osan päivää
 
-    open_frost = stories.greeting_texts("Ahonkylä", True, Forecast("x", -8, 2, 0, 1), None, [])
-    assert open_frost.sub.startswith("Pakkasta, mutta tyyntä")
-    rain = stories.greeting_texts("Ahonkylä", True, Forecast("x", 12, 2, 1.0, 31), None, [])
-    assert rain.title == "Loistava keli silti!" and rain.sub == "Sateen vaara, joten ota sontsa mukaan"
-    windy = stories.greeting_texts("Ahonkylä", True, Forecast("x", 12, 6, 0, 1), None, [])
-    assert windy.sub == "Tuulee vähän, ota vakaampaa kiekkoa bägiin"
+    texts = {k: stories.OPEN_TEXTS[k] for k in ("loistava", "epavakaa", "paska", "myrsky")}
+    assert texts["epavakaa"][1] == "Varaudu sateen vaaraan"
+    assert texts["paska"] == ("Keli on asennekysymys", "Muista pukeutua oikein")
+    assert not any("sontsa" in t for pair in stories.OPEN_TEXTS.values() for t in pair)
+    storm = stories.greeting_texts("Ahonkylä", False, Forecast("x", 5, 14, 0, 1), None, ["Honkakylä"],
+                                   sun=("09.44", "14.56", "12.56"))
+    assert storm.nice and storm.title == "Älä lähde radalle" and not storm.items and not storm.sun
     assert not stories.greeting_texts("Ahonkylä", True, Forecast("x", -20, 2, 0, 1), None, []).nice
 
 
@@ -162,6 +173,10 @@ def test_sunset():
     note = daylight_note(date(2026, 12, 5), 62.79, 22.84, TZ)
     assert note.startswith("Aurinko laskee ") and ", joten aloita heitot 1" in note
     assert sunset(date(2026, 6, 21), 69.9, 27.0, TZ) is None                            # yötön yö Utsjoella
+    from lakeusbot.services.sun import sun_times
+    rise, down, start = sun_times(date(2026, 12, 8), 62.79, 22.84, TZ)
+    assert "09.30" <= rise <= "10.00" and "14.45" <= down <= "15.10" and start < down
+    assert sun_times(date(2026, 6, 21), 69.9, 27.0, TZ) == ("", "", "")
 
 
 def test_greeting_video_frames():
@@ -536,7 +551,7 @@ def test_play_window_ignores_rain_after_dark():
     g = stories.greeting_texts("Ahonkylä", True, play, None, [])
     assert g.sky != "sade" and "sontsa" not in g.sub and g.day
     rainy = _day({9: 1, 12: 31, 15: 2}).window(9, 15)
-    assert rainy.level() == "sade"
+    assert rainy.level() == "paska"                   # +2 °C: kylmä sade
     assert day.window(22, 23) is day
 
 

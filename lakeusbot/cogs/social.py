@@ -27,11 +27,10 @@ tarina julkaistaan Metan rajapinnalla (services/instagram.py,
 ohje docs/INSTAGRAM.md). Salasanaa ei käytetä.
 
 Kelitervehdys tehdään automaattisesti joka aamu klo GREETING_HOUR (tai heti, jos botti käynnistyy
-kolmen tunnin sisällä siitä), ellei ole liian kylmä,
-ukkosta tai kova tuuli (WEATHER_*-rajat): se julkaistaan Instagramiin (INSTAGRAM_AUTO_PUBLISH)
+kolmen tunnin sisällä siitä), ellei ole liian kylmä (WEATHER_MIN_TEMP); myrskyllä se kehottaa pysymään kotona: se julkaistaan Instagramiin (INSTAGRAM_AUTO_PUBLISH)
 ja/tai Discordin kelikanavalle (`/asetukset` → Keli ja rata), jos sellainen on asetettu.
 Teksti valitaan kelin tason mukaan (stories.py: OPEN_TEXTS), ja mukana on
-auringonlasku ja viimeinen aloitusaika (services/sun.py).
+auringonnousu ja -lasku sekä viimeinen aloitusaika (services/sun.py).
 
 Kotiradan viikkarin raportti (weekly_report.py) julkaistaan automaattisesti heti, kun tulokset
 löytyvät (jobs.py): Discordiin, Instagramiin tarinana ja Reel-videona sekä Facebook-sivulle
@@ -76,7 +75,7 @@ from ..services.metrix_activity import ACTIVITY_URL, build_week, parse_activity,
 from ..services.metrix_results import fetch_results
 from ..holidays import caption as holiday_caption, holiday_for, holiday_photos, next_holiday
 from ..models import Kind
-from ..services.sun import daylight_note, sunset
+from ..services.sun import daylight_note, sun_times, sunset
 from ..services.weather import Forecast, Observation, fetch_forecast, fetch_observation, forecast_url
 from ..visitors import VisitorError
 from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
@@ -315,6 +314,7 @@ class Social(commands.Cog):
             cfg.home_course, status.is_open, forecast, cfg.weather_limits, nearby, next_comp,
             reason="" if status.reason in ("", "suljettu") else status.reason, footer=" · ".join(t for _, t in sources),
             now=now, daylight=daylight_note(now.date(), lat, lng, cfg.timezone) if lat and lng else "",
+            sun=sun_times(now.date(), lat, lng, cfg.timezone) if lat and lng else (),
         )
         g = dataclasses.replace(g, sources=tuple(sources))
         story = await asyncio.to_thread(greeting_video, self.brand, g)

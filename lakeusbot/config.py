@@ -297,9 +297,11 @@ class Config:
             nearby_cities=_list("NEARBY_CITIES", ("ilmajoki", "seinajoki")),
             nearby_courses=_list("NEARBY_COURSES"),
             weather_limits=WeatherLimits(
-                min_temp=_float("WEATHER_MIN_TEMP", -15), max_wind=_float("WEATHER_MAX_WIND", 10),
+                min_temp=_float("WEATHER_MIN_TEMP", -15), max_wind=_float("WEATHER_MAX_WIND", 12),
                 calm_wind=_float("WEATHER_CALM_WIND", 5), perfect_wind=_float("WEATHER_PERFECT_WIND", 4),
-                perfect_temp=_float("WEATHER_PERFECT_TEMP", 20)),
+                perfect_temp=_float("WEATHER_PERFECT_TEMP", 20), rough_wind=_float("WEATHER_ROUGH_WIND", 8),
+                frost_temp=_float("WEATHER_FROST_TEMP", -5), hot_temp=_float("WEATHER_HOT_TEMP", 30),
+                cold_rain_temp=_float("WEATHER_COLD_RAIN_TEMP", 3)),
             instagram_user_id=os.environ.get("INSTAGRAM_USER_ID", "").strip(),
             instagram_token=os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip(),
             instagram_auto=_bool("INSTAGRAM_AUTO_PUBLISH", True),

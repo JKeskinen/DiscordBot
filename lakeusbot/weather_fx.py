@@ -50,6 +50,15 @@ def sky_for_symbol(symbol: int | None) -> str:
     return "sade"                           # vesi-, räntä- ja ukkossateet
 
 
+def icon_for_symbol(symbol: int | None) -> str:
+    """WeatherSymbol3 -> sääkuvake. Kuin sky_for_symbol, mutta räntä ja ukkonen saavat omat kuvakkeensa."""
+    if symbol is not None and 61 <= symbol <= 64:
+        return "ukkonen"
+    if symbol is not None and 71 <= symbol <= 83:
+        return "räntä"
+    return sky_for_symbol(symbol)
+
+
 @lru_cache(maxsize=4)
 def _noise(width: int, height: int, seed: int) -> Image.Image:
     """Pehmeä pilvikohina (L-kuva): satunnaistasoja eri mittakaavoissa päällekkäin."""
@@ -427,8 +436,25 @@ def icon(sky: str, t: float, accent: tuple[int, int, int] = (255, 205, 0), size:
             d.rounded_rectangle([S * 0.16 + off, y, S * 0.84 + off, y + S * 0.06], radius=S * 0.03, fill=white)
     else:
         cy = S * 0.36 + bob
-        _icon_cloud(d, S / 2, cy, S * 0.9, (226, 230, 236, 255) if sky == "sade" else white)
+        _icon_cloud(d, S / 2, cy, S * 0.9, white if sky == "lumi" else (226, 230, 236, 255))
         bottom, fall = cy + S * 0.36, S * 0.30
+        if sky == "ukkonen":                       # salama välähtää välillä
+            flash = 0.55 + 0.45 * max(0.0, math.sin(t * 2.2)) ** 6
+            x0, y0 = S * 0.52, bottom - S * 0.02
+            bolt = [(x0, y0), (x0 - S * 0.10, y0 + S * 0.16), (x0 - S * 0.02, y0 + S * 0.16),
+                    (x0 - S * 0.09, y0 + S * 0.32), (x0 + S * 0.08, y0 + S * 0.11), (x0, y0 + S * 0.11),
+                    (x0 + S * 0.06, y0)]
+            d.polygon(bolt, fill=sun[:3] + (int(255 * flash),))
+        if sky == "räntä":                         # vesipisaroita ja hiutaleita vuorotellen
+            for i, x in enumerate((0.32, 0.5, 0.68)):
+                p = (t * 1.1 + i * 0.37) % 1.0
+                y = bottom + p * fall
+                a = int(255 * (1 - p))
+                if i % 2:
+                    r = S * 0.026
+                    d.ellipse([S * x - r, y - r, S * x + r, y + r], fill=(255, 255, 255, a))
+                else:
+                    d.line([(S * x, y), (S * x - S * 0.03, y + S * 0.08)], fill=(150, 200, 255, a), width=int(S * 0.028))
         if sky == "sade":
             for i, x in enumerate((0.34, 0.5, 0.66)):
                 p = (t * 1.4 + i * 0.37) % 1.0
@@ -443,3 +469,57 @@ def icon(sky: str, t: float, accent: tuple[int, int, int] = (255, 205, 0), size:
                 r = S * 0.026
                 d.ellipse([xx - r, y - r, xx + r, y + r], fill=(255, 255, 255, int(255 * (1 - p))))
     return im.resize((size, size), Image.Resampling.LANCZOS)
+
+
+# Auringon väri korkeuden mukaan: horisontissa ruskon punainen, ylempänä kirkkaan keltainen
+SUN_RAMP = ((0.0, (205, 60, 45)), (0.35, (245, 120, 40)), (0.7, (255, 190, 30)), (1.0, (255, 226, 110)))
+
+
+def _ramp(h: float) -> tuple[int, int, int]:
+    h = min(max(h, 0.0), 1.0)
+    for (h0, c0), (h1, c1) in zip(SUN_RAMP, SUN_RAMP[1:]):
+        if h <= h1:
+            k = (h - h0) / (h1 - h0)
+            return tuple(round(a + (b - a) * k) for a, b in zip(c0, c1))
+    return SUN_RAMP[-1][1]
+
+
+def sun_event_icon(rise: bool, t: float, progress: float, size: int = 150) -> Image.Image:
+    """Auringonnousu tai -lasku hetkellä t. `progress` 0→1 kulkee koko näkyvissäoloajan:
+
+    nousu: aurinko nousee hitaasti horisontin takaa, väri muuttuu ruskon punaisesta kirkkaan
+    keltaiseksi ja hehku voimistuu. Lasku: päinvastoin, aurinko painuu horisontin taakse ja himmenee.
+    Säteet kiertyvät hitaasti ja pitenevät auringon noustessa.
+    """
+    S = size * 3
+    p = min(max(progress, 0.0), 1.0)
+    p = p * p * (3 - 2 * p)
+    h = p if rise else 1 - p                              # auringon korkeus 0 (horisontissa) … 1 (ylhäällä)
+    horizon = S * 0.70
+    r = S * 0.15
+    cx, cy = S / 2, horizon + r * 0.55 - h * S * 0.30
+    color = _ramp(h)
+    bright = 0.55 + 0.45 * h                              # himmeämpi horisontissa
+    sky = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    glow = Image.new("RGBA", (S, S), (0, 0, 0, 0))        # hehku ja horisontin rusko
+    gd = ImageDraw.Draw(glow)
+    gr = r * (2.0 + 0.6 * h)
+    gd.ellipse([cx - gr, cy - gr, cx + gr, cy + gr], fill=color + (int(110 * bright),))
+    gd.ellipse([S * 0.10, horizon - S * 0.07, S * 0.90, horizon + S * 0.07],
+               fill=_ramp(h * 0.4) + (int(120 * (1 - h * 0.6)),))
+    sky.alpha_composite(glow.filter(ImageFilter.GaussianBlur(S * 0.05)))
+    d = ImageDraw.Draw(sky)
+    n = 12
+    for i in range(n):                                    # säteet kiertyvät hitaasti ja sykkivät
+        a = math.radians(i * 360 / n + t * 9)
+        grow = 1.0 + 0.12 * math.sin(t * 1.7 + i * 1.3)
+        r1, r2 = r * 1.30, r * (1.45 + 0.55 * h) * grow
+        d.line([(cx + math.cos(a) * r1, cy + math.sin(a) * r1), (cx + math.cos(a) * r2, cy + math.sin(a) * r2)],
+               fill=color + (int(255 * bright),), width=max(2, int(S * 0.028)))
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color + (255,))
+    clip = Image.new("L", (S, S), 0)                      # horisontin alapuoli piiloon
+    ImageDraw.Draw(clip).rectangle([0, 0, S, horizon], fill=255)
+    sky.putalpha(Image.composite(sky.getchannel("A"), Image.new("L", (S, S), 0), clip))
+    ImageDraw.Draw(sky).rounded_rectangle([S * 0.08, horizon, S * 0.92, horizon + S * 0.03], radius=S * 0.015,
+                                          fill=(250, 250, 248, 255))
+    return sky.resize((size, size), Image.Resampling.LANCZOS)
