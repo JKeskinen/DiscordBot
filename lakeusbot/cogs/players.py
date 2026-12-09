@@ -132,6 +132,9 @@ class Players(commands.Cog):
         if metrix_id:
             own = not (pdga or metrix or kayttaja) or (kayttaja is not None and kayttaja.id == interaction.user.id)
             player = await self.bot.metrix.fetch_player(metrix_id)
+            for r in player.rounds:   # kisan nimi omasta tietokannasta, jos profiilin rivillä ei ollut nimeä
+                if not r.competition and r.competition_id:
+                    r.competition = await self.db.competition_name(r.competition_id) or f"kisa {r.competition_id}"
             embed = metrix_embed(player)
             if player.available:
                 embed.description = await self.rating_info(player, own)

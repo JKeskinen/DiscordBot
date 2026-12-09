@@ -112,9 +112,8 @@ def info_text(player: MetrixPlayer, history: list[tuple[date, float]], club: Clu
         parts.append(f"Viimeisten {n} kierroksen keskiarvo on {_r(avg)}, joten rating on {direction}.")
 
     if club:
+        # Seuran (CLUB_NAME) keskiarvo ja sija vain seuran jäsenille; muille ei mitään (Juho 9.12.).
         if club.rank:
             who = "Seurassa olet" if own else "Seurassa sijalla"
             parts.append(f"{who} {club.rank}. / {club.count}, ja seuran keskiarvo on {club.average:.0f}.")
-        else:
-            parts.append(f"Seuran keskiarvo on {club.average:.0f} ({club.count} pelaajaa).")
     return " ".join(parts)

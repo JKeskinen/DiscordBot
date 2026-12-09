@@ -123,6 +123,7 @@ class RatingRound:
     date: str
     competition: str
     rating: float
+    competition_id: str = ""   # Metrix-kisan numero (rivin linkistä), jos löytyi
 
 
 @dataclass
@@ -194,9 +195,31 @@ def parse_metrix_player(text: str, metrix_id: str) -> MetrixPlayer:
                 continue
             candidates = [v for v in (_num(tds[6]), _num(tds[8]) if len(tds) > 8 else None) if v is not None]
             if candidates:
-                player.rounds.append(RatingRound(date=tds[2], competition=tds[0], rating=max(candidates)))
+                comp_id, name = _round_competition(tr, tds)
+                player.rounds.append(RatingRound(date=tds[2], competition=name, rating=max(candidates),
+                                                 competition_id=comp_id))
         break
     return player
+
+
+def _round_competition(tr, tds: list[str]) -> tuple[str, str]:
+    """(kisan numero, nimi) rating-analyysin riviltä.
+
+    Ensimmäinen sarake voi olla pelkkä kierroksen numero ("1", "2"), joten nimeksi
+    otetaan kisalinkin teksti tai ensimmäinen solu, joka ei ole pelkkä numero.
+    Jos nimeä ei löydy, palautetaan tyhjä nimi ja komento hakee nimen omasta tietokannasta.
+    """
+    comp_id, name = "", ""
+    for a in tr.find_all("a", href=True):
+        m = re.search(r"/(\d{5,9})(?:$|[?#&])", a["href"])
+        if m and not comp_id:
+            comp_id = m.group(1)
+        text = a.get_text(" ", strip=True)
+        if m and text and not text.isdigit() and not name:
+            name = text
+    if not name:
+        name = next((t for t in tds[:2] if t and not t.replace(".", "").isdigit()), "")
+    return comp_id, name
 
 
 def parse_rating_history(text: str) -> list[tuple[date, float]]:

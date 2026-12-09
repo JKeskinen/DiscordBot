@@ -729,6 +729,14 @@ class Database:
             row = await cur.fetchone()
         return (row[0], bool(row[1])) if row else None
 
+    async def competition_name(self, comp_id: str) -> str | None:
+        """Kisan nimi arkistosta tai kisalistasta (Metrix-numerolla)."""
+        for sql in ("SELECT name FROM archived_competitions WHERE competition_id = ?",
+                    "SELECT name FROM competitions WHERE id = ?"):
+            if name := await self._scalar(sql, (comp_id,)):
+                return name
+        return None
+
     async def is_archived(self, comp_id: str) -> bool:
         return bool(await self._scalar("SELECT 1 FROM archived_competitions WHERE competition_id = ?", (comp_id,)))
 
