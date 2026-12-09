@@ -243,30 +243,6 @@ def under_systemd() -> bool:
     return bool(os.environ.get("INVOCATION_ID"))
 
 
-WATCHDOG_SCRIPT = "vahti.ps1"   # scripts/vahti.ps1: käynnistää botin aina uudelleen (Tehtävien ajoitus)
-# Tunnistettavat vahtiskriptit: repon oma ja LAKEUSPC:n vanha, käsin tehty run_lakeusbot.ps1.
-WATCHDOG_MARKERS = ("scripts\\vahti.ps1", "run_lakeusbot.ps1")
-
-
-def watchdog_running() -> bool:
-    """Onko koneella käynnissä vahtiskripti (scripts/vahti.ps1 tai vanha run_lakeusbot.ps1), joka käynnistää botin uudelleen.
-
-    Silloin uudelleenkäynnistyksessä botti vain sammuu, ja vahti käynnistää uuden. Jos botti
-    käynnistäisi myös itse uuden, vahti yrittäisi turhaan minuutin välein ("Botti on jo
-    käynnissä" -rivit lokissa). Tarkistus vain Windowsissa; virhetilanteessa False."""
-    if os.name != "nt":
-        return False
-    query = ("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe' OR Name='pwsh.exe'\" | "
-             "ForEach-Object { $_.CommandLine }")
-    try:
-        res = subprocess.run(["powershell.exe", "-NoProfile", "-Command", query], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", timeout=30, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    out = res.stdout.lower()
-    return any(m.lower() in out for m in WATCHDOG_MARKERS)
-
-
 def successor_command(argv: list[str] | None = None) -> list[str]:
     """Komento, jolla uusi kopio käynnistetään samoilla valinnoilla kuin nykyinen."""
     args = [a for a in (sys.argv[1:] if argv is None else argv) if a != WAIT_FLAG]
