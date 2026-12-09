@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING
 
 from discord.ext import commands, tasks
 
+from . import schedule as sched
 from . import formatting as fmt
 from .models import Kind
 from .scoring import ClubResult
@@ -104,6 +105,20 @@ class Jobs(commands.Cog):
             self.fetch_competitions, self.morning_announcements, self.registration_opened,
             self.refresh_results, self.refresh_discs, self.daily_digest, self.refresh_club_members,
         )
+
+    def schedule(self, now: datetime) -> list[sched.Entry]:
+        """Ajastetut haut ja ilmoitukset /tila-komentoa varten."""
+        cfg = self.bot.config
+        days = ", ".join(("ma", "ti", "ke", "to", "pe", "la", "su")[d] for d in sorted(cfg.fetch_days))
+        return [
+            (f"Kisahaku Metrixistä ({days})", sched.next_at(now, cfg.fetch_hour, cfg.fetch_minute, sched.weekdays(*cfg.fetch_days))),
+            ("Uudet kisat ja aukeavat ilmoittautumiset", sched.next_at(now, cfg.announce_hour, cfg.announce_minute)),
+            ("Päivän kooste", sched.next_at(now, cfg.digest_hour, cfg.digest_minute)),
+            ("Tulokset Metrixistä", sched.next_at(now, cfg.results_hour, cfg.results_minute)),
+            ("Seuran jäsenlista (ma myös ratingit)", sched.next_at(now, CLUB_MEMBERS_HOUR)),
+            ("PDGA-haku (kerran päivässä)", sched.next_at(now, cfg.pdga_hour)),
+            ("Auenneet ilmoittautumiset (tietokannasta, ei verkkohakua)", self.registration_opened.next_iteration),
+        ]
 
     async def cog_load(self) -> None:
         for loop in self._loops():

@@ -14,8 +14,11 @@ Sääsymbolista (Ilmatieteen laitoksen WeatherSymbol3) efekti valitaan funktioll
 from __future__ import annotations
 
 import math
+import os
 import random
+import weakref
 from functools import lru_cache
+from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -218,12 +221,43 @@ def _sunbeams(t: float, x: float, y: float) -> Image.Image:
 # lumihiutaleet tai sadepisarat. Kaikki liike on alle pikselin tarkkaa, jotta 60 kuvan
 # sekunnissa video on sulava.
 
+_SHIFTED: dict[int, tuple[weakref.ref, dict]] = {}
+
+
 def paste_f(dst: Image.Image, im: Image.Image, x: float, y: float) -> None:
-    """alpha_composite liukulukukohtaan: kokonaisosa siirtona, murto-osa bikuubisella uudelleennäytteistyksellä."""
+    """alpha_composite liukulukukohtaan: kokonaisosa siirtona, murto-osa bikuubisella uudelleennäytteistyksellä.
+
+    Sama kuva samalla murto-osalla (esim. paikallaan oleva teksti) siirretään vain kerran: tulos
+    muistetaan niin kauan kuin kuva on olemassa."""
     ix, iy = math.floor(x), math.floor(y)
-    fx, fy = x - ix, y - iy
+    fx, fy = round(x - ix, 2), round(y - iy, 2)
+    if fx >= 1:
+        ix, fx = ix + 1, 0.0
+    if fy >= 1:
+        iy, fy = iy + 1, 0.0
     if fx >= 0.01 or fy >= 0.01:
-        im = im.transform(im.size, Image.Transform.AFFINE, (1, 0, -fx, 0, 1, -fy), resample=Image.Resampling.BICUBIC)
+        entry = _SHIFTED.get(id(im))
+        if entry is None or entry[0]() is not im:
+            if len(_SHIFTED) > 64:
+                for k in [k for k, (ref, _) in _SHIFTED.items() if ref() is None]:
+                    del _SHIFTED[k]
+            entry = (weakref.ref(im), {})
+            _SHIFTED[id(im)] = entry
+        done = entry[1].get((fx, fy))
+        if done is None:
+            bb = im.getbbox(alpha_only=True)        # vain näkyvä osa siirretään (tekstikerrokset ovat ruudun levyisiä)
+            if bb is None:
+                entry[1][fx, fy] = done = (None, 0, 0)
+            else:
+                left, top = max(bb[0] - 2, 0), max(bb[1] - 2, 0)
+                part = im.crop((left, top, min(bb[2] + 2, im.width), min(bb[3] + 2, im.height)))
+                part = part.transform(part.size, Image.Transform.AFFINE, (1, 0, -fx, 0, 1, -fy),
+                                      resample=Image.Resampling.BICUBIC)
+                entry[1][fx, fy] = done = (part, left, top)
+        part, left, top = done
+        if part is not None:
+            dst.alpha_composite(part, (ix + left, iy + top))
+        return
     dst.alpha_composite(im, (ix, iy))
 
 
@@ -329,18 +363,33 @@ class SkyClouds:
             self.items.append((_cloud(w, int(w * 0.45), seed * 13 + i, shade, alpha), rnd.uniform(-w, WIDTH),
                                rnd.uniform(-80, 1250), rnd.uniform(14, 30)))
         self.veil = sky in ("pilvi", "lumi", "sade", "sumu")        # ohut pilviharso sinisen päälle
+        self._cache: dict[tuple[int, int], Image.Image] = {}
+
+    # Pilvet liikkuvat vain vaakasuunnassa. Alipikselisiirretyt versiot lasketaan kerran
+    # (SUB kpl / pilvi) ja käytetään uudelleen joka ruudussa: pilvet ovat valmiiksi sumeita,
+    # joten 1/SUB pikselin porrastus ei näy, mutta laskenta on moninkertaisesti nopeampaa.
+    SUB = 4
+
+    def _shifted(self, i: int, im: Image.Image, q: int, y: float) -> Image.Image:
+        key = (i, q)
+        out = self._cache.get(key)
+        if out is None:
+            fx, fy = q / self.SUB, y - math.floor(y)
+            out = im if fx < 0.01 and fy < 0.01 else im.transform(
+                im.size, Image.Transform.AFFINE, (1, 0, -fx, 0, 1, -fy), resample=Image.Resampling.BICUBIC)
+            self._cache[key] = out
+        return out
 
     @property
     def visible(self) -> bool:
         return bool(self.items) or self.veil
 
     def layer(self, t: float, sky: Image.Image) -> Image.Image:
-        lay = Image.new("RGBA", sky.size, (0, 0, 0, 0))
-        if self.veil:
-            lay.alpha_composite(Image.new("RGBA", sky.size, (214, 220, 228, 150)))
-        for im, x0, y, v in self.items:
+        lay = Image.new("RGBA", sky.size, (214, 220, 228, 150) if self.veil else (0, 0, 0, 0))   # ohut pilviharso
+        for i, (im, x0, y, v) in enumerate(self.items):
             span = sky.width + im.width
-            paste_f(lay, im, (x0 + v * t + im.width) % span - im.width, y)
+            x = round(((x0 + v * t + im.width) % span - im.width) * self.SUB)     # 1/SUB pikselin tarkkuus
+            lay.alpha_composite(self._shifted(i, im, x % self.SUB, y), (x // self.SUB, math.floor(y)))
         lay.putalpha(ImageChops.multiply(lay.getchannel("A"), sky))
         return lay
 
@@ -416,9 +465,47 @@ def _icon_sun(d: ImageDraw.ImageDraw, cx: float, cy: float, s: float, t: float, 
     d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=color)
 
 
+# Sääkuvakkeet ovat samat kaikissa videoissa: kunkin sään ja koon ruudut piirretään kerran ja
+# tallennetaan PNG-kuviksi (ICON_CACHE_DIR, oletus data/cache/ikonit). Seuraavat videot vain
+# lukevat valmiin ruudun ja liittävät sen videon päälle. Muuta ICON_VERSION, jos kuvakkeet muuttuvat.
+ICON_VERSION = 1
+ICON_FPS = 30
+
+
+def _icon_dir() -> Path:
+    return Path(os.environ.get("ICON_CACHE_DIR") or "data/cache/ikonit")
+
+
+@lru_cache(maxsize=128)
+def _icon_file(path: str) -> Image.Image | None:
+    try:
+        with Image.open(path) as im:
+            return im.convert("RGBA")
+    except (OSError, ValueError):
+        return None
+
+
+def icon_frame(sky: str, t: float, accent: tuple[int, int, int] = (255, 205, 0), size: int = ICON) -> Image.Image:
+    """Sääkuvake hetkellä t valmiista ruudusta. Puuttuva ruutu piirretään ja tallennetaan."""
+    n = round(t * ICON_FPS)
+    folder = _icon_dir() / f"v{ICON_VERSION}-{sky}-{size}-{accent[0]:02x}{accent[1]:02x}{accent[2]:02x}"
+    path = folder / f"{n:05d}.png"
+    if path.is_file() and (im := _icon_file(str(path))) is not None:
+        return im
+    im = icon(sky, n / ICON_FPS, accent, size)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp.png")
+        im.save(tmp, "PNG", compress_level=1)
+        os.replace(tmp, path)
+    except OSError:
+        pass                                     # tallennus ei onnistunut: kuvake silti videoon
+    return im
+
+
 def icon(sky: str, t: float, accent: tuple[int, int, int] = (255, 205, 0), size: int = ICON) -> Image.Image:
     """Sääkuvake hetkellä t: aurinko pyörii, pilvi kelluu, pisarat ja hiutaleet putoavat."""
-    S = ICON * 2                                   # piirretään tuplakokoon ja pienennetään (pehmeät reunat)
+    S = 2 * max(size, 80)                          # piirretään tuplakokoon ja pienennetään (pehmeät reunat)
     im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     white = (250, 250, 248, 255)

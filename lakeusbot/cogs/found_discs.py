@@ -44,6 +44,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from .. import schedule as sched
 from .. import found_discs as fd
 
 if TYPE_CHECKING:
@@ -146,6 +147,9 @@ class FoundDiscs(commands.Cog):
     async def cog_load(self) -> None:
         self.bot.add_view(self.view)
         self.reminder.start()
+
+    def schedule(self, now) -> list[sched.Entry]:
+        return [("Vanhojen löytökiekkojen muistutus ylläpidolle", sched.next_at(now, REMINDER_HOUR))]
 
     async def cog_unload(self) -> None:
         self.reminder.cancel()

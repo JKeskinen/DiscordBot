@@ -64,6 +64,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from .. import schedule as sched
 from .competition_day import discord_text, discord_text_full
 from ..bot import CHANNEL_KEYS
 from ..services.fgr import ATTRIBUTION, CourseStatus, FgrClient
@@ -198,6 +199,13 @@ class Social(commands.Cog):
         if cfg.club_week_hour is not None and 0 <= cfg.club_week_hour <= 23:
             self.weekly_results.change_interval(time=time(hour=cfg.club_week_hour, tzinfo=cfg.timezone))
             self.weekly_results.start()
+
+    def schedule(self, now: datetime) -> list[sched.Entry]:
+        cfg = self.bot.config
+        return [
+            ("Kelitervehdys / juhlapäivän tervehdys (Instagram)", sched.next_at(now, cfg.greeting_hour)),
+            ("Viikon tulokset -tarina (su)", sched.next_at(now, cfg.club_week_hour, day_ok=sched.weekdays(6))),
+        ]
 
     async def cog_unload(self) -> None:
         self.daily_greeting.cancel()

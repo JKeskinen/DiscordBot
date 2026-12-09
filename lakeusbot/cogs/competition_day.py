@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 import discord
 from discord.ext import commands, tasks
 
+from .. import schedule as sched
 from ..models import CompetitionResults
 from ..services.competition_day import (
     ROUND_GAP_DAYS,
@@ -92,6 +93,14 @@ class CompetitionDay(commands.Cog):
         if any(h is not None and 0 <= h <= 23 for h in (cfg.comp_morning_hour, cfg.comp_evening_hour)):
             self.tick.start()
         self.points_tick.start()
+
+    def schedule(self, now: datetime) -> list[sched.Entry]:
+        cfg = self.bot.config
+        return [
+            ("Kisapäivän Onnea kisaan! -tarina (jos seuran jäseniä kisaa)", sched.next_at(now, cfg.comp_morning_hour)),
+            (f"Kisapäivän tulokset (uusi yritys klo {LAST_EVENING_HOUR})", sched.next_at(now, cfg.comp_evening_hour)),
+            ("Seurapisteet ja taustavideot valmiiksi (yöllä)", sched.next_at(now, POINTS_HOUR)),
+        ]
 
     async def cog_unload(self) -> None:
         self.tick.cancel()

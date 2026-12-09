@@ -19,6 +19,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from .. import schedule as sched
 from ..calendar_sync import CATEGORIES, parse_calendars, plan, split
 from ..services.gcal import CalendarError, GoogleCalendar
 
@@ -33,6 +34,9 @@ class Calendar(commands.Cog):
         self.bot = bot
         if self.configured:
             self.sync_loop.start()
+
+    def schedule(self, now) -> list[sched.Entry]:
+        return [("Google-kalenterien päivitys (6 h välein)", self.sync_loop.next_iteration if self.configured else None)]
 
     async def cog_unload(self) -> None:
         self.sync_loop.cancel()
