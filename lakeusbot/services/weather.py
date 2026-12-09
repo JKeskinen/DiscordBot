@@ -175,14 +175,6 @@ class Forecast:
             return "sumu"
         return "loistava"
 
-    def is_nice(self, min_temp: float) -> bool:
-        """"Komia sää": poutaa, lämpötila vähintään min_temp ja tuuli alle 10 m/s."""
-        return (
-            self.is_dry
-            and self.temperature is not None and self.temperature >= min_temp
-            and (self.wind is None or self.wind < 10)
-        )
-
     def window(self, start: int, end: int) -> "Forecast":
         """Yhteenveto vain tunneilta start…end (esim. valoisa aika, jolloin heitetään).
 

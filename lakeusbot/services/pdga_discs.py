@@ -21,7 +21,6 @@ from .http import FetchError, HttpClient
 
 CSV_URL = "https://www.pdga.com/technical-standards/equipment-certification/discs/export"
 DETAIL_BASE = "https://www.pdga.com/technical-standards/equipment-certification/discs"
-LIST_URL = "https://www.pdga.com/technical-standards/equipment-certification/discs"
 
 
 @dataclass
