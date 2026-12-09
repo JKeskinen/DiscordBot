@@ -889,6 +889,23 @@ class Database:
         ) as cur:
             return [tuple(r) for r in await cur.fetchall()]
 
+    async def season_rows(self, season: int, course_ids: tuple[str, ...]) -> list[tuple]:
+        """Kauden kaikki arkistoidut kierrokset annetuilta layouteilta (season_summary.Row-kentät)."""
+        if not course_ids:
+            return []
+        marks = ",".join("?" * len(course_ids))
+        async with self.db.execute(
+            f"""
+            SELECT c.competition_id, c.name, c.played_on, c.kind, c.holes, r.metrix_id, r.name, r.class_name,
+                   r.total, r.to_par, r.holes
+            FROM archived_results r JOIN archived_competitions c USING (competition_id)
+            WHERE c.played_on LIKE ? AND c.course_id IN ({marks})
+            ORDER BY c.played_on, c.competition_id
+            """,
+            (f"{season}-%", *course_ids),
+        ) as cur:
+            return [tuple(r) for r in await cur.fetchall()]
+
     async def reset_bagtags(self, season: int) -> None:
         """Poistaa kauden tagit ja käsittelymerkinnät (uudelleenjako alusta)."""
         await self.db.execute(

@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from .models import CompetitionResults
     from .services.competition_day import DayCompetition, ResultBlock
     from .services.metrix_activity import CompetitionBlock
+    from .season_summary import Summary
     from .services.weather import Forecast, WeatherLimits
     from .visitors import Report
     from .weekly_report import ClassReport
@@ -2170,3 +2171,21 @@ def visitors_caption(brand: Brand, report: "Report") -> str:
 def visitors_story(brand: Brand, report: "Report", today: date | None = None) -> Story:
     data = render_visitors(brand, report, today)
     return Story(data, report.filename, visitors_caption(brand, report), still=data)
+
+
+# ------------------------------------------------------------------ #
+# Kotiradan kauden kooste (season_summary.py)
+# ------------------------------------------------------------------ #
+def season_summary_stories(brand: Brand, summary: "Summary", animate: bool = True) -> list[Story]:
+    """Kaksi tarinaa: 1) kausi luvuin, rataennätys ja seuranmestarit, 2) pelaajat esiin."""
+    from .season_summary import caption, story_lines_course, story_lines_players
+
+    text = caption(summary, brand.hashtag)
+    title = f"{summary.course}: kausi {summary.season}"
+    course = _rows_story(brand, title, "Kiitos kaikille!", 1, lambda n: story_lines_course(summary), None,
+                         f"kausi-{summary.season}", text, animate, kind="tulokset")
+    players = _rows_story(brand, f"Kauden {summary.season} pelaajat", summary.course, 1,
+                          lambda n: story_lines_players(summary), None, f"kausi-{summary.season}-pelaajat",
+                          f"Kauden {summary.season} pelaajat – onnittelut kaikille!", animate, kind="tulokset")
+    return [course, players]
+
