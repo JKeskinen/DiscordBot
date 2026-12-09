@@ -50,6 +50,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/cogs/players.py` | `/pelaaja profiili`, `/pelaaja linkita`, `/pelaaja poista` |
 | `lakeusbot/cogs/discs.py` | `/kiekko`, `/lentonumerot` |
 | `lakeusbot/cogs/admin.py` | `/ohje`, `/tila`, `/paivita`, `/asetukset` |
+| `lakeusbot/schedule.py` | Ajastusten seuraavat ajoajat `/tila`-komentoon (jokaisen osan `schedule()`) |
 | `lakeusbot/cogs/ui.py` | Sivutus (◀ ▶ -napit) ja yhteiset valintalistat |
 | `lakeusbot/services/http.py` | HTTP-haku: uudelleenyritykset ja rinnakkaisuuden rajoitus |
 | `lakeusbot/services/metrix_lists.py` | Metrixin kisalistat (`competitions_server.php`) |

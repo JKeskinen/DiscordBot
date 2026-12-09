@@ -747,3 +747,32 @@ def test_warm_greeting_backgrounds_limited(tmp_path, monkeypatch):
     stories.warm_backgrounds(brand, date(2026, 12, 8), greeting_limit=2)
     assert calls == [("puolipilvi",), ("pilvi",), ("puolipilvi",)]   # tarinatausta, sitten 2 kelitaustaa
     assert stories.GREETING_SECONDS == stories.ROWS_SECONDS == stories.VIDEO_SECONDS == 15
+
+
+def test_icon_frames_are_saved_and_reused(tmp_path, monkeypatch):
+    from lakeusbot import weather_fx
+
+    monkeypatch.setenv("ICON_CACHE_DIR", str(tmp_path / "ikonit"))
+    first = weather_fx.icon_frame("sade", 1.0, (255, 205, 0), 76)
+    files = list((tmp_path / "ikonit").rglob("*.png"))
+    assert len(files) == 1 and first.size == (76, 76)
+    called = []
+    monkeypatch.setattr(weather_fx, "icon", lambda *a: called.append(a))
+    again = weather_fx.icon_frame("sade", 1.0, (255, 205, 0), 76)
+    assert not called and again.tobytes() == first.tobytes()
+
+
+def test_paste_f_subpixel_matches_and_reuses():
+    from lakeusbot.weather_fx import paste_f
+
+    im = Image.new("RGBA", (300, 40), (0, 0, 0, 0))
+    im.paste((255, 255, 255, 255), (100, 10, 140, 30))
+    a = Image.new("RGBA", (300, 80), (0, 0, 0, 255))
+    b = Image.new("RGBA", (300, 80), (0, 0, 0, 255))
+    paste_f(a, im, 0.5, 10.25)
+    paste_f(b, im, 0.5, 10.25)          # toinen kerta välimuistista
+    assert a.tobytes() == b.tobytes()
+    assert a.getpixel((120, 30))[0] == 255 and a.getpixel((10, 30))[0] == 0
+    c = Image.new("RGBA", (300, 80), (0, 0, 0, 255))
+    paste_f(c, im, 3.999, 7)             # pyöristyy kokonaislukuun
+    assert c.getpixel((104, 17))[0] == 255

@@ -19,6 +19,7 @@ from discord.ext import commands
 
 from .. import formatting as fmt
 from .. import maintenance
+from .. import schedule as sched
 from ..bot import CHANNEL_KEYS
 from ..models import Kind
 
@@ -27,6 +28,15 @@ if TYPE_CHECKING:
     from ..jobs import Jobs
 
 log = logging.getLogger(__name__)
+
+def schedule_text(cogs, now) -> str:
+    """Ajastukset riveinä: aika (suhteellinen) – mitä tehdään. Pois käytöstä olevat lopussa."""
+    lines = []
+    for label, at in sched.collect(cogs, now):
+        when = f"{discord.utils.format_dt(at, 'f')} ({discord.utils.format_dt(at, 'R')})" if at else "ei käytössä"
+        lines.append(f"{when} – {label}")
+    return "\n".join(lines)[:4000] or "Ei ajastuksia."
+
 
 # /ohje-komennon sisältö: (otsikko, [(komento, selitys), ...])
 HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
@@ -124,19 +134,7 @@ class Admin(commands.Cog):
             channels.append(f"{label}: {f'<#{cid}>' if cid else 'ei asetettu'}")
         e.add_field(name="Ilmoituskanavat", value="\n".join(channels), inline=False)
 
-        if jobs := self.jobs:
-            loops = [
-                ("Kisahaku Metrixistä (hakupäivinä)", jobs.fetch_competitions),
-                ("Uudet kisat ja aukeavat ilmoittautumiset", jobs.morning_announcements),
-                ("Auenneet ilmoittautumiset (ei verkkohakua)", jobs.registration_opened),
-                ("Tulokset", jobs.refresh_results),
-                ("PDGA (kerran päivässä)", jobs.refresh_discs),
-            ]
-            lines = []
-            for label, loop in loops:
-                nxt = loop.next_iteration
-                lines.append(f"{label}: {'seuraava ' + discord.utils.format_dt(nxt, 'R') if nxt else 'ei käynnissä'}")
-            e.add_field(name="Taustahaut", value="\n".join(lines), inline=False)
+        e.description = "**Ajastetut tehtävät** (seuraava ajo)\n" + schedule_text(self.bot.cogs.values(), self.bot.now())
         await interaction.response.send_message(embed=e, ephemeral=True)
 
     # -------------------------------------------------------------- #

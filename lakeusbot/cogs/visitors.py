@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING
 import discord
 from discord.ext import commands, tasks
 
+from .. import schedule as sched
 from .competition_day import discord_text, discord_text_full
 from ..services.fgr import WINTER_MONTHS   # talvitauko: sama talvikausi kuin radoilla
 from ..stories import Story, visitors_story
@@ -68,6 +69,18 @@ class Visitors(commands.Cog):
         hour = bot.config.visitor_report_hour
         if bot.config.visitor_sheet_id and hour is not None and 0 <= hour <= 23:
             self.report_tick.start()
+
+    def schedule(self, now: datetime) -> list[sched.Entry]:
+        cfg = self.bot.config
+        if not cfg.visitor_sheet_id:
+            return [("Kävijäraportit", None)]
+        ok = lambda d: d.month not in WINTER_MONTHS   # noqa: E731 - talvitauko marras–maaliskuu
+        return [
+            ("Kävijöiden viikkoraportti (ma, ei talvella)",
+             sched.next_at(now, cfg.visitor_report_hour, day_ok=lambda d: d.weekday() == 0 and ok(d))),
+            ("Kävijöiden kuukausiraportti (kuun 1., ei talvella)",
+             sched.next_at(now, cfg.visitor_report_hour, day_ok=lambda d: d.day == 1 and ok(d))),
+        ]
 
     async def cog_unload(self) -> None:
         self.report_tick.cancel()

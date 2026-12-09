@@ -1292,7 +1292,7 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
     `rows` = (tekstikerros, kaistat) tulostarinoille (_rows_layer): tervehdyksen tekstien ja ennusteen
     tilalle tulevat tarinan rivit, jotka liukuvat esiin yksi kerrallaan. Kuva ja animaatio ovat samat.
     """
-    from .weather_fx import icon, paste_f
+    from .weather_fx import icon_frame, paste_f
 
     sky = g.sky or "puolipilvi"
     accent = brand.accent
@@ -1395,7 +1395,7 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
         k = _ease((t - PHOTO_ICON_AT) / 0.9)
         if k > 0 and g.sky:
             dy = 30 * (1 - k)
-            paste_f(frame, _fade(icon(sky, t, accent, BIG_ICON), k), icon_x, icon_y + dy)
+            paste_f(frame, _fade(icon_frame(sky, t, accent, BIG_ICON), k), icon_x, icon_y + dy)
             paste_f(frame, _fade(temp_layer, k), 0, icon_y - 3 + dy)
         for im, yy, start in layers:
             k = _ease((t - start) / 0.9)
@@ -1410,7 +1410,7 @@ def _photo_greeting_frames(brand: Brand, g: Greeting, photo: str, seconds: float
                 if k > 0:
                     dy = 24 * (1 - k)
                     paste_f(frame, _fade(cell, k), 0, fc_y - 3 + dy)
-                    paste_f(frame, _fade(icon(csky, t + i * 0.4, accent, SMALL_ICON), k), ix, fc_y + 88 + dy)
+                    paste_f(frame, _fade(icon_frame(csky, t + i * 0.4, accent, SMALL_ICON), k), ix, fc_y + 88 + dy)
         yield frame.convert("RGB")
 
 
@@ -1483,7 +1483,7 @@ class _Panel:
 
     def draw(self, frame: Image.Image, top: float, q: float, t: float, k: float, cell_k: list[float]) -> None:
         """Piirtää paneelin ruutuun: yläreuna `top`, koko `q`, näkyvyys `k`, sarakkeiden näkyvyydet `cell_k`."""
-        from .weather_fx import icon, paste_f
+        from .weather_fx import icon_frame, paste_f
 
         g = self.geometry(q)
         w, h = g["w"], g["h"]
@@ -1509,7 +1509,7 @@ class _Panel:
             dy = 20 * (1 - cell_k[i])
             put(label, cx, g["label"][0] + dy, g["label"][1], PANEL_BIG["label"][1], kc)
             size = g["icon"][1]
-            ic = icon(isky, t + i * 0.4, self.accent, PANEL_BIG["icon"][1])
+            ic = icon_frame(isky, t + i * 0.4, self.accent, PANEL_BIG["icon"][1])
             put(ic, cx, g["icon"][0] + size / 2 + dy, size, PANEL_BIG["icon"][1], kc)
             put(temp, cx, g["temp"][0] + dy, g["temp"][1], PANEL_BIG["temp"][1], kc)
             if extra is not None:
@@ -1589,7 +1589,7 @@ class _SunRow:
 def _greeting_story_frames(brand: Brand, g: Greeting, photo: str, seconds: float = GREETING_SECONDS,
                            fps: int = VIDEO_FPS):
     """Kelitervehdys (15 s): alku kuten ennen, sitten iso tuntiennuste, kelin teksti ja lopuksi lähiradat."""
-    from .weather_fx import icon, paste_f
+    from .weather_fx import icon_frame, paste_f
 
     sky = g.sky or "puolipilvi"
     accent = brand.accent
@@ -1689,7 +1689,7 @@ def _greeting_story_frames(brand: Brand, g: Greeting, photo: str, seconds: float
         k = _ease((t - PHOTO_ICON_AT) / 0.9)
         if k > 0 and g.sky:
             dy = 30 * (1 - k)
-            paste_f(frame, _fade(icon(g.icon or sky, t, accent, BIG_ICON), k), icon_x, icon_y + dy)
+            paste_f(frame, _fade(icon_frame(g.icon or sky, t, accent, BIG_ICON), k), icon_x, icon_y + dy)
             paste_f(frame, _fade(temp_layer, k), 0, icon_y - 3 + dy)
         for im, yy, start in intro:
             k = _ease((t - start) / 0.9)
@@ -1760,6 +1760,14 @@ def background_frames(brand: Brand, photo: str, sky: str, seconds: float, fps: i
             return
         log.warning("Taustavideo %s ei aukea, lasketaan uudelleen", path)
     yield from _save_background(_render_background(brand, photo, sky, seconds, fps), path, fps)
+
+
+def _blur(img: Image.Image, radius: float) -> Image.Image:
+    """Gaussin sumennus. Isolla säteellä lasketaan puolikkaassa koossa: tulos on silmälle sama
+    (ero alle 1 % kirkkaudessa), mutta laskenta on noin kaksi kertaa nopeampaa."""
+    if radius < 4:
+        return img.filter(ImageFilter.GaussianBlur(radius))
+    return img.reduce(2).filter(ImageFilter.GaussianBlur(radius / 2)).resize(img.size, Image.Resampling.BILINEAR)
 
 
 def _take(frames, count: int, skip: int = 0):
@@ -1841,7 +1849,7 @@ def _render_background(brand: Brand, photo: str, sky: str, seconds: float, fps: 
         frame = scene.resize((WIDTH, HEIGHT), Image.Resampling.BICUBIC, box=(left, top, left + w, top + h))
         k = _ease((t - PHOTO_BLUR_AT) / PHOTO_BLUR_FOR)
         if k > 0:
-            soft = frame.convert("RGB").filter(ImageFilter.GaussianBlur(PHOTO_BLUR_RADIUS * k))
+            soft = _blur(frame.convert("RGB"), PHOTO_BLUR_RADIUS * k)
             soft = ImageEnhance.Contrast(soft).enhance(1 + PHOTO_BLUR_CONTRAST * k)
             frame = ImageEnhance.Color(soft).enhance(1 + PHOTO_BLUR_COLOR * k).convert("RGBA")
         # 2) näytön koordinaatistossa: hiukkaset, tummennus, logo, kuvake ja tekstit

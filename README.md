@@ -44,7 +44,7 @@ komennot ja niiden valinnat.
 | `/löysin kuva kuvaus` | Ilmoita löytämäsi kiekko. Ylläpito voi ilmoittaa nopeammin myös kuvana ja sanelulla ilmoituskanavalle (`FOUND_DISCS_INBOX`, ks. lakeusbot/cogs/found_discs.py) |
 | `/löytökiekot [haku]` | Löydetyt kiekot, joita ei ole vielä palautettu |
 | `/kadonnut ilmoita` · `/kadonnut löytyi` | Oma kadonnut kiekko talteen ja Kadonneet kiekot -ketjuun; botti lähettää yksityisviestin, kun vastaava kiekko ilmoitetaan löydetyksi. `/kadonnut löytyi` ilman numeroa näyttää omat ilmoitukset |
-| `/ohje` · `/tila` | Komentolista ja botin tila |
+| `/ohje` · `/tila` | Komentolista ja botin tila. `/tila` listaa kaikki ajastetut tehtävät (kelitervehdys, tulokset, haut, raportit…) ja niiden seuraavan ajoajan |
 
 Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta* -oikeus):
 
