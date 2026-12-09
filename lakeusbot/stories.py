@@ -962,6 +962,10 @@ OPEN_TEXTS = {
     "myrsky": ("Älä lähde radalle", "Nyt on paree pysyä kotona"),
 }
 NEARBY_TITLE = "Suuntaa lähiradoille heittämään:"
+# Kun kotirata on kiinni, ei kutsuta radalle (Juho 9.12.2026): "tervetuloa heittämään" -rivit vaihdetaan,
+# ja kotirata näkyy lähiratalistan alussa merkinnällä (SULJETTU).
+CLOSED_TEXTS = {"loistava": ("Hyvä keli kiekoille!", "Poutaa ja tyyntä")}
+CLOSED_MARK = "(SULJETTU)"
 
 
 def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limits: "WeatherLimits | None",
@@ -985,6 +989,8 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
     temp = forecast.temperature if forecast is not None else None
     if level:
         title, sub = OPEN_TEXTS[level]
+        if not is_open:
+            title, sub = CLOSED_TEXTS.get(level, (title, sub))
     elif is_open:
         title, sub = f"{course} on auki", "Tervetuloa heittämään!"
     else:
@@ -996,8 +1002,10 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
         items = (next_comp,) if next_comp else ()
         list_title = "Seuraava kisa:" if items else ""
     else:
-        items = tuple(nearby[:6])
+        items = tuple(nearby[:5])
         list_title = NEARBY_TITLE if items else ""
+        if items:
+            items = (f"{course} {CLOSED_MARK}",) + items      # kotirata ensin: näkyy selvästi, että se on kiinni
     return Greeting(title, sub, weather, list_title, items, nice, sky, footer, hours, temperature=temp,
                     daylight=daylight if nice and not storm else "", day=day, level=level or "",
                     icon=icon_for_symbol(forecast.symbol) if forecast is not None else "",
@@ -1526,8 +1534,11 @@ def _two_columns(probe, names: list[str], font, width: int) -> list[str]:
 
 def _list_layer(probe, title: str, items: list[str], width: int) -> Image.Image:
     """Lähiratalista: otsikko ja nimet kahdessa sarakkeessa (yksi nimi: keskelle)."""
-    head = _soft_text([(t, _font(42, True), WHITE) for t in _wrap(probe, title, _font(42, True), width, 2)], gap=10)
     font = _font(G_LIST_FONT)
+    closed = [n for n in items if n.endswith(CLOSED_MARK)]          # suljettu kotirata omalle rivilleen, koko nimi
+    items = [n for n in items if n not in closed]
+    head = _soft_text([(t, _font(42, True), WHITE) for t in _wrap(probe, title, _font(42, True), width, 2)]
+                      + [(_fit(probe, n, font, width), font, WHITE) for n in closed], gap=10)
     if len(items) <= 2 and all(probe.textlength(n, font=font) <= width for n in items):
         body = _soft_text([(n, font, WHITE) for n in items], gap=10)
     else:

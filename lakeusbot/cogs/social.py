@@ -64,6 +64,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from .. import render
 from .. import schedule as sched
 from .competition_day import discord_text, discord_text_full
 from ..bot import CHANNEL_KEYS
@@ -326,7 +327,7 @@ class Social(commands.Cog):
             sun=sun_times(now.date(), lat, lng, cfg.timezone) if lat and lng else (),
         )
         g = dataclasses.replace(g, sources=tuple(sources))
-        story = await asyncio.to_thread(greeting_video, self.brand, g)
+        story = await render.run(greeting_video, self.brand, g)
         return story, g.nice
 
     async def build_holiday(self, day=None, upcoming: bool = False) -> Story | None:
@@ -342,7 +343,7 @@ class Social(commands.Cog):
             day, holiday = next_holiday(day)
         photos = holiday_photos(self.bot.config.holiday_photos, holiday.key)
         text = holiday_caption(holiday, day, self.brand.hashtag)
-        return await asyncio.to_thread(holiday_story, self.brand, holiday.title, holiday.subtitle(day), holiday.lines,
+        return await render.run(holiday_story, self.brand, holiday.title, holiday.subtitle(day), holiday.lines,
                                        holiday.key, text, photos, day)
 
     async def build_club_week(self, now: datetime | None = None, since: datetime | None = None) -> Story | None:
@@ -374,7 +375,7 @@ class Social(commands.Cog):
             except (FetchError, ValueError) as exc:     # sijoitus jää pois, tulos tulee syötteestä
                 log.warning("Kisan %s tulosten haku epäonnistui: %s", comp_id, exc)
         blocks = build_week(week, results)
-        return await asyncio.to_thread(club_week_story, self.brand, blocks, winners(blocks), now.date()), ""
+        return await render.run(club_week_story, self.brand, blocks, winners(blocks), now.date()), ""
 
     async def weekly_by_id(self, comp_id: str) -> tuple["CompRow", "CompetitionResults"] | None:
         """Kisa numeron tai linkin perusteella: ensin tietokannasta, muuten Metrixin tulosrajapinnasta."""
@@ -576,14 +577,14 @@ class Social(commands.Cog):
         """Julkaisee tarinan Instagramiin. Kuva muutetaan ensin lyhyeksi videoksi. Palauttaa julkaisun id:n."""
         video = story.data
         if not story.filename.endswith(".mp4"):
-            video = await asyncio.to_thread(still_video, story.data)
+            video = await render.run(still_video, story.data)
         return await self.instagram.publish_story_video(video)
 
     async def publish_instagram_feed(self, story: Story) -> str:
         """Julkaisee kuvan tavallisena julkaisuna (lyhyt Reel-video) saatetekstin kanssa."""
         video = story.data
         if not story.filename.endswith(".mp4"):
-            video = await asyncio.to_thread(still_video, story.data)
+            video = await render.run(still_video, story.data)
         return await self.instagram.publish_feed_video(video, story.caption)
 
     # -------------------------------------------------------------- #
@@ -642,10 +643,10 @@ class Social(commands.Cog):
         """Tarinat formaatin mukaan. Palauttaa (tarinat, virheteksti, jos tarinoita ei tullut)."""
         if fmt_ == "kisat":
             comps = await self.home_competitions(paivia)
-            return [await asyncio.to_thread(upcoming_story, self.brand, self.bot.config.home_course, comps)], ""
+            return [await render.run(upcoming_story, self.brand, self.bot.config.home_course, comps)], ""
         if fmt_ == "tapahtuma":
             place = paikka if paikka is not None else self.bot.config.home_course
-            return [await asyncio.to_thread(event_story, self.brand, otsikko[:80], aika[:60], place[:60], kuvaus[:400])], ""
+            return [await render.run(event_story, self.brand, otsikko[:80], aika[:60], place[:60], kuvaus[:400])], ""
         if fmt_ == "keli":
             story, _ = await self.build_greeting()
             return [story], ""
@@ -740,7 +741,7 @@ class Social(commands.Cog):
             f"Kuva tallennettu ({kaytto.name}). Lasken taustavideot ({len(skies)} kpl, muutama minuutti/kpl). "
             "Kuva on käytössä heti, ja valmiit videot nopeuttavat julkaisuja.", ephemeral=True)
         try:
-            made = await asyncio.to_thread(render_backgrounds, self.brand, path, skies)
+            made = await render.run(render_backgrounds, self.brand, path, skies)
             text = f"Valmis: {made} taustavideota laskettu kuvasta {Path(path).name}."
         except Exception as exc:
             log.exception("Taustavideon laskeminen epäonnistui")
