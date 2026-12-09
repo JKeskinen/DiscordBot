@@ -166,7 +166,9 @@ class Admin(commands.Cog):
                 text = f"Kooste lähetetty {await jobs.post_digest()} kanavalle (vain asetetuille kanaville)."
             elif mita.value == "club":
                 new = await jobs.update_club_members()
-                text = f"Seuran Metrix-jäsenlista haettu ({new} uutta) ja CLUB-roolit tarkistettu. Muutokset näkyvät ylläpidon kanavalla."
+                total = len([i for i in (await self.db.get_setting("club.metrix_members") or "").split(",") if i])
+                text = (f"Seuran Metrix-jäsenlista haettu: {total} jäsentä ({new} uutta), CLUB-roolit tarkistettu. "
+                        "Muutokset näkyvät ylläpidon kanavalla.")
             elif mita.value == "calendar":
                 calendar = self.bot.get_cog("Calendar")
                 text = await calendar.refresh_text() if calendar else "Kalenteriosa ei ole käytössä."

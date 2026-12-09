@@ -199,6 +199,7 @@ class Config:
     found_discs_keep_days: int = 180    # muistutus ylläpidolle, kun löytökiekko on ollut listalla näin kauan
     welcome_dm: str = ""                 # yksityisviestin teksti, {nimi} ja {seura}; tyhjä = oletusteksti
     metrix_club_id: str = ""             # seuran id Metrixissä (discgolfmetrix.com/club/<id>), jäsenlistaa varten
+    club_exclude_members: tuple[str, ...] = ()   # Metrix-numerot, joita ei lasketa jäseniksi (botin oma tunnus)
     metrix_cookie: str = field(default="", repr=False)
     metrix_email: str = field(default="", repr=False)
     metrix_password: str = field(default="", repr=False)
@@ -268,6 +269,7 @@ class Config:
             home_region=os.environ.get("HOME_REGION", "Etelä-Pohjanmaa").strip(),
             club_name=os.environ.get("CLUB_NAME", "Lakeus Disc Golf").strip(),
             metrix_club_id=os.environ.get("METRIX_CLUB_ID", "").strip(),
+            club_exclude_members=tuple(x.strip() for x in os.environ.get("CLUB_EXCLUDE_MEMBERS", "").split(",") if x.strip()),
             club_role=os.environ.get("CLUB_ROLE", "CLUB").strip(),
             welcome_new_members=_bool("WELCOME_NEW_MEMBERS", False),
             found_discs_inbox=_bool("FOUND_DISCS_INBOX", False),

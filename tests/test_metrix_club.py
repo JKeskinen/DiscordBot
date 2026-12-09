@@ -28,3 +28,29 @@ async def test_fetch_all_pages():
     members = await metrix_club.fetch_club_members(http, "2047")
     assert len(members) == 82
     assert http.urls[1].endswith("/club/2047&from=31&to=60")
+
+
+async def test_fetch_logged_in_and_exclude_bot_account():
+    # Kirjautuneena näkyy enemmän jäseniä; botin oma tunnus ei ole jäsen (Juho 9.12.2026).
+    class Account:
+        def __init__(self, pages):
+            self.pages, self.n = pages, 0
+
+        async def fetch_page(self, url):
+            self.n += 1
+            return self.pages[self.n - 1]
+
+    account = Account([page(range(1, 31)), page(range(31, 61)), page(range(61, 85))])
+    http = FakeHttp([])
+    members = await metrix_club.fetch_club_members(http, "2047", account=account, exclude=frozenset({"84"}))
+    assert len(members) == 83 and "84" not in dict(members) and http.urls == []
+
+
+async def test_fetch_falls_back_to_public_page_without_login():
+    class NoLogin:
+        async def fetch_page(self, url):
+            return None
+
+    http = FakeHttp([page(range(1, 11))])
+    members = await metrix_club.fetch_club_members(http, "2047", account=NoLogin())
+    assert len(members) == 10 and len(http.urls) == 1
