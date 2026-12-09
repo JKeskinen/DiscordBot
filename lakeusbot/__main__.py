@@ -99,6 +99,18 @@ async def scrape_only(config: Config) -> None:
         await db.close()
 
 
+def _after_restart() -> None:
+    """Uudelleenkäynnistys: uuden botin käynnistää systemd, vahtiskripti tai tämä prosessi (vain yksi)."""
+    if maintenance.under_systemd():
+        sys.exit(1)   # systemd käynnistää uudelleen (Restart=on-failure)
+    if maintenance.watchdog_running():
+        # Vahtiskripti käynnistää uuden botin: käynnistäjiä on vain yksi, eikä tuplayrityksiä synny.
+        logging.getLogger("lakeusbot").info("Botti sammuu, vahtiskripti (%s) käynnistää uuden",
+                                            maintenance.WATCHDOG_SCRIPT)
+        return
+    maintenance.spawn_successor()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="lakeusbot", description="LakeusBotti – frisbeegolfbotti Discordiin")
     parser.add_argument("--scrape-only", action="store_true", help="hae tiedot tietokantaan ilman Discordia")
@@ -132,9 +144,7 @@ def main() -> None:
     bot.run(config.token, log_handler=None)  # lokitus on jo asetettu yllä
     if bot.restart_requested:
         lock.close()   # vapautetaan lukko heti, jotta uusi botti pääsee käyntiin
-        if maintenance.under_systemd():
-            sys.exit(1)   # systemd käynnistää uudelleen (Restart=on-failure)
-        maintenance.spawn_successor()
+        _after_restart()
 
 
 if __name__ == "__main__":

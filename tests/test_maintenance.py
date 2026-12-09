@@ -174,3 +174,24 @@ async def test_ensure_requirements_nothing_to_do(repos, monkeypatch):
     calls = fake_pip(monkeypatch)
     assert await maintenance.ensure_requirements() == (True, None)
     assert not calls
+
+
+def test_watchdog_check_only_on_windows(monkeypatch):
+    from lakeusbot import maintenance
+
+    monkeypatch.setattr(maintenance.os, "name", "posix")
+    assert maintenance.watchdog_running() is False
+
+
+def test_restart_leaves_start_to_watchdog(monkeypatch):
+    from lakeusbot import __main__ as main_mod, maintenance
+
+    spawned = []
+    monkeypatch.setattr(maintenance, "under_systemd", lambda: False)
+    monkeypatch.setattr(maintenance, "watchdog_running", lambda: True)
+    monkeypatch.setattr(maintenance, "spawn_successor", lambda: spawned.append(1))
+    main_mod._after_restart()
+    assert not spawned
+    monkeypatch.setattr(maintenance, "watchdog_running", lambda: False)
+    main_mod._after_restart()
+    assert spawned == [1]
