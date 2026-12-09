@@ -26,31 +26,68 @@ def data():
     return rows
 
 
-def test_summary_counts_champions_and_players():
+def test_summary_numbers():
     rec = RecordRound("46755", 51, -10, "Aa", "Ahonkylän viikkarit #1", "2026-06-11", "w1", "a")
     s = ss.summarize(2026, "Ahonkylä", data(), [rec])
     assert s.counts == {"viikkari": 5, "parikisa": 1, "pdga": 0, "sm": 1}
     assert s.participations == 5 * 3 + 2 + 2 and s.players == 5      # Zz ei mukana
-    assert s.champions == [("Avoin", "Bb", -3)]                         # kierrosten summa, A ei pelannut kaikkia
+    assert s.per_event == 19 / 7
+    assert s.biggest[1] == 3 and s.busiest_month == ("kesäkuu", 5)
+    assert s.class_winners == 2                                       # Aa viikkarit, Bb seuranmestaruus
+
+
+def test_summary_top_lists():
+    rec = RecordRound("46755", 51, -10, "Aa", "Ahonkylän viikkarit #1", "2026-06-11", "w1", "a")
+    s = ss.summarize(2026, "Ahonkylä", data(), [rec])
+    assert s.top_rounds[0][:3] == ("Aa", -5, 56)                      # pelaajan paras kierros
+    assert [n for n, *_ in s.top_rounds] == ["Aa", "Bb", "Cc"]
+    assert s.record_this_season
+    assert s.most_events[:2] == [("Aa", 6), ("Bb", 6)]          # myös kesken jäänyt kisa lasketaan
+    assert s.most_podiums[0] == ("Bb", 6, 1) and ("Aa", 5, 5) in s.most_podiums
     assert s.best_average[0] == ("Aa", 1.0, 5)
-    assert s.most_active[0] == ("Bb", 6)
-    assert s.most_wins[0] == ("Aa", 5)
+
+
+def test_summary_club_section():
+    ratings = {"a": ("Aa", 900.0, 910.0), "b": ("Bb", 880.0, 902.0), "c": ("Cc", 850.0, None)}
+    s = ss.summarize(2026, "Ahonkylä", data(), [], ratings=ratings, hosts=["Lakka"])
+    assert s.champions == [("Avoin", "Bb", -3, 119)]                  # kierrosten summa, A ei pelannut kaikkia
+    assert s.riser == ("Bb", 880.0, 902.0)
+    assert s.tightest[2:] == ("Avoin", "Aa", "Bb", 3)               # SM:ssä Aa ei saanut sijaa
+    assert s.best_vs_average[:3] == ("Aa", -5, 56)                     # ka (5×−5 −3) / 6
+    assert "(oma keskiarvo −4,7)" in ss.caption(s)
     text = ss.caption(s)
     assert "5 viikkaria, 1 parikisa ja seuranmestaruus." in text
-    assert "Rataennätys: −10 (51), Aa" in text and "Avoin: Bb −3" in text
+    assert "Avoin: Bb −3 (119)" in text and "Kiitos väyläisännät:\nLakka" in text
     assert "Pörriäisten" not in text
+    assert "Bb +22 (880 → 902)" in text
+
+
+def test_caption_per_video_and_plain_counts():
+    rec = RecordRound("46755", 51, -10, "Aa", "Ahonkylän viikkarit #1", "2026-06-11", "w1", "a")
+    s = ss.summarize(2026, "Ahonkylä", data(), [rec])
+    one, two = ss.caption(s, video=1), ss.caption(s, video=2)
+    assert "Osallistumisia 19" in one and "Rataennätys" not in one
+    assert "Rataennätys:\n−10 (51) Aa" in two and "Seuranmestarit" not in two
 
 
 def test_tied_places_share_rank():
     rows = [row("w1", "Ahonkylän viikkarit #1", "2026-06-01", m, m.upper(), "Avoin", t)
             for m, t in (("a", -2), ("b", -2), ("c", 0))]
     ev = ss.group_events(rows)[0]
-    assert sorted(p for *_, p, _ in ss.standings(ev)) == [1, 1, 3]
+    assert sorted(p.place for p in ss.standings(ev)) == [1, 1, 3]
+
+
+def test_story_lines_have_all_videos():
+    s = ss.summarize(2026, "Ahonkylä", data(), [], ratings={"b": ("Bb", 880.0, 902.0)}, hosts=["Lakka"])
+    texts = {v: " ".join(left for _, left, _ in ss.story_lines(s, v)) for v in (1, 2, 3)}
+    assert "Eri pelaajia" in texts[1]
+    assert "Parhaat kierrokset" in texts[2] and "Paras keskiarvosijoitus" in texts[2]
+    assert "Seuranmestarit 2026" in texts[3] and "Kiitos väyläisännät!" in texts[3]
 
 
 def test_stories_render():
     from lakeusbot.stories import Brand, season_summary_stories
     s = ss.summarize(2026, "Ahonkylä", data(), [])
     stories = season_summary_stories(Brand.from_config("Lakeus Disc Golf", "#ffcd00", ""), s, animate=False)
-    assert [st.filename for st in stories] == ["kausi-2026.png", "kausi-2026-pelaajat.png"]
+    assert [st.filename for st in stories] == ["kausi-2026.png", "kausi-2026-karki.png", "kausi-2026-seura.png"]
     assert all(st.data[:4] == b"\x89PNG" for st in stories)

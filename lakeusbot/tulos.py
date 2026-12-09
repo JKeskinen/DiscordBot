@@ -54,3 +54,16 @@ def signed(value: float) -> str:
         return "±0"
     text = f"{abs(value):.0f}" if abs(abs(value) - round(abs(value))) < 0.05 else f"{abs(value):.1f}"
     return f"+{text}" if value > 0 else f"{MINUS}{text}"
+
+
+def place_texts(places: list[int | None]) -> list[str]:
+    """Sijat tekstinä. Jaettu sija merkitään T-kirjaimella: [1, 2, 2] -> ["1", "T2", "T2"]."""
+    counts: dict[int | None, int] = {}
+    for p in places:
+        counts[p] = counts.get(p, 0) + 1
+    return [("T" if counts[p] > 1 else "") + str(p) for p in places]
+
+
+def rank_texts(values: list) -> list[str]:
+    """Järjestetyn listan sijat arvon mukaan (tasatulos jakaa sijan): [−11, −11, −9] -> ["T1", "T1", "3"]."""
+    return place_texts([values.index(v) + 1 for v in values])

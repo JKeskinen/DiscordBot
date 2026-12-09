@@ -35,7 +35,7 @@ from zoneinfo import ZoneInfo
 
 import aiosqlite
 
-from .records import RecordRound
+from .records import RecordRound, round_totals
 from .scoring import ClubResult
 from .models import Competition, CompetitionDetails, CompetitionResults, HandicapRow, Kind, ResultRow
 from .services.metrix_competition import ClassInfo
@@ -856,16 +856,14 @@ class Database:
         marks = ",".join("?" * len(round_ids))
         async with self.db.execute(
             f"""
-            SELECT r.metrix_id, MAX(r.name), SUM(r.total), COUNT(*),
-                   SUM(CASE WHEN r.total IS NOT NULL AND c.holes > 0 AND r.holes >= c.holes THEN 1 ELSE 0 END)
+            SELECT r.competition_id, r.metrix_id, r.name, r.class_name, r.total, r.to_par, r.holes, c.holes
             FROM archived_results r JOIN archived_competitions c USING (competition_id)
             WHERE r.competition_id IN ({marks}) AND r.metrix_id != ''
-            GROUP BY r.metrix_id
             """, round_ids,
         ) as cur:
             rows = await cur.fetchall()
-        n = len(round_ids)
-        return [(i, name, total, played == n and full == n) for i, name, total, played, full in rows]
+        # Summa ja täyden tuloksen sääntö: records.round_totals (sama kuin kauden koosteessa).
+        return [(t.key, t.name, t.total, t.complete) for t in round_totals(rows, round_ids)]
 
     async def ratings_on(self, metrix_ids: set[str] | list[str], day: str) -> dict[str, float]:
         """Kunkin pelaajan viimeisin tallennettu rating päivänä `day` (ISO) tai sitä ennen."""

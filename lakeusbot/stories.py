@@ -2178,15 +2178,11 @@ def visitors_story(brand: Brand, report: "Report", today: date | None = None) ->
 # Kotiradan kauden kooste (season_summary.py)
 # ------------------------------------------------------------------ #
 def season_summary_stories(brand: Brand, summary: "Summary", animate: bool = True) -> list[Story]:
-    """Kaksi tarinaa: 1) kausi luvuin, rataennätys ja seuranmestarit, 2) pelaajat esiin."""
-    from .season_summary import caption, story_lines_course, story_lines_players
+    """Kolme tarinaa: 1) kausi luvuin, 2) kauden kärki, 3) seura. Kunkin saate = sen videon osiot."""
+    from .season_summary import caption, story_lines, video_title
 
-    text = caption(summary, brand.hashtag)
-    title = f"{summary.course}: kausi {summary.season}"
-    course = _rows_story(brand, title, "Kiitos kaikille!", 1, lambda n: story_lines_course(summary), None,
-                         f"kausi-{summary.season}", text, animate, kind="tulokset")
-    players = _rows_story(brand, f"Kauden {summary.season} pelaajat", summary.course, 1,
-                          lambda n: story_lines_players(summary), None, f"kausi-{summary.season}-pelaajat",
-                          f"Kauden {summary.season} pelaajat – onnittelut kaikille!", animate, kind="tulokset")
-    return [course, players]
-
+    names = {1: f"kausi-{summary.season}", 2: f"kausi-{summary.season}-karki", 3: f"kausi-{summary.season}-seura"}
+    subtitles = {1: f"{summary.course} – kiitos kaikille!", 2: summary.course, 3: summary.course}
+    return [_rows_story(brand, video_title(summary, v), subtitles[v], 1, lambda n, v=v: story_lines(summary, v),
+                        None, names[v], caption(summary, brand.hashtag, video=v), animate, kind="tulokset")
+            for v in (1, 2, 3)]

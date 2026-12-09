@@ -57,7 +57,7 @@ import dataclasses
 import io
 import logging
 import re
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -85,6 +85,8 @@ from .. import records
 from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
 from ..weather_fx import SKIES
 from .. import season_summary
+from ..bagtag import MEMBERS_KEY
+from ..player_stats import season_start
 from ..stories import (
     ADDED_PHOTO_KINDS,
     season_summary_stories,
@@ -692,7 +694,7 @@ class Social(commands.Cog):
         return [], f"Tuntematon formaatti: {fmt_}"
 
     async def build_season_summary(self, year: str | None = None) -> tuple[list[Story], str]:
-        """Kotiradan kauden kooste tulosarkistosta (season_summary.py). Kaksi tarinaa.
+        """Kotiradan kauden kooste tulosarkistosta (season_summary.py). Kolme tarinaa.
 
         `year` = kausi (kisa-kentästä, esim. "2026"); oletus: kuluva vuosi lokakuusta alkaen, muuten edellinen.
         """
@@ -709,10 +711,29 @@ class Social(commands.Cog):
             return [], (f"Kauden {season} tuloksia ei ole botin arkistossa kotiradan layouteilta "
                         f"({', '.join(layouts)}). Hae ne ensin: python scripts/hae_tulokset.py.")
         record_rounds = [r for cid in layouts for r in await self.db.record_rounds(cid)]
-        summary = season_summary.summarize(season, cfg.home_course, rows, record_rounds)
+        hosts = season_hosts(sorted({name for _, name, _, kind, *_ in rows
+                                     if season_summary.category(Kind(kind), name) == season_summary.VIIKKARI}))
+        summary = season_summary.summarize(season, cfg.home_course, rows, record_rounds,
+                                           ratings=await self.season_ratings(season), hosts=hosts)
         if not any(summary.counts.values()):
             return [], f"Kaudella {season} ei ollut kotiradalla seuran tai SFL:n kisoja arkistossa."
         return await render.run(season_summary_stories, self.brand, summary), ""
+
+    async def season_ratings(self, season: int) -> dict[str, tuple[str, float | None, float | None]]:
+        """Seuran nykyisten Metrix-jäsenten rating kauden alussa ja lopussa (metrix_ratings-taulusta).
+
+        Alku = player_stats.season_start (sama kuin /pelaaja profiilissa), loppu = viimeisin arvo vuoden lopussa.
+        """
+        ids = [i for i in (await self.db.get_setting(MEMBERS_KEY) or "").split(",")
+               if i and i not in self.bot.config.club_exclude_members]
+        names = dict(await self.db.club_members())
+        end_day = date(season, 12, 31)
+        out = {}
+        for mid in ids:
+            history = [(d, r) for d, r in await self.db.rating_history(mid) if d <= end_day]
+            if history:
+                out[mid] = (names.get(mid, mid), season_start(history, end_day), history[-1][1])
+        return out
 
     async def _deliver(self, interaction: discord.Interaction, stories: list[Story], target: str, feed: bool = False,
                        channel: str = "results") -> None:
