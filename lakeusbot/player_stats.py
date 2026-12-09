@@ -4,7 +4,7 @@
 
     Metrix-ratingisi on 870 (+4). Tänä vuonna nousua on +25 (845 → 870).
     Viimeisten 5 kierroksen keskiarvo on 885, joten rating on todennäköisesti nousussa.
-    Seurassa on 83 jäsentä. Ratingillisista (54) olet 12., ja heidän keskiarvonsa on 842.
+    Seurassa on 83 jäsentä. / Olet sijalla 12. / Seuran keskiarvo 842. (omilla riveillään)
 
 Paras kierros ja viimeisimmät kierrokset näkyvät profiilin kentissä (cogs/players.py).
 
@@ -103,8 +103,7 @@ def info_text(player: MetrixPlayer, history: list[tuple[date, float]], club: Clu
     if history:
         best_day, best = max(history, key=lambda p: (p[1], p[0]))
         if best > player.rating + 0.5:
-            word = "Paras ratingisi" if own else "Paras rating"
-            parts.append(f"{word} on ollut {_r(best)} ({best_day.day}.{best_day.month}.{best_day.year}).")
+            parts.append(f"Paras rating {_r(best)} ({best_day.day}.{best_day.month}.{best_day.year}).")
         elif best_day.year == today.year:
             parts.append("Olet nyt parhaassa ratingissasi!" if own else "Rating on nyt kaikkien aikojen paras!")
 
@@ -113,11 +112,11 @@ def info_text(player: MetrixPlayer, history: list[tuple[date, float]], club: Clu
         n = min(len(player.rounds), RECENT_ROUNDS)
         parts.append(f"Viimeisten {n} kierroksen keskiarvo on {_r(avg)}, joten rating on {direction}.")
 
-    if club:
-        # Seuran (CLUB_NAME) keskiarvo ja sija vain seuran jäsenille; muille ei mitään (Juho 9.12.).
-        if club.rank:
-            # Jäseniä ovat kaikki, myös ilman ratingia; keskiarvo ja sija vain ratingillisista (Juho 9.12.).
-            who = "olet" if own else "pelaaja on"
-            parts.append(f"Seurassa on {club.members} jäsentä. Ratingillisista ({club.count}) {who} "
-                         f"{club.rank}., ja heidän keskiarvonsa on {club.average:.0f}.")
-    return " ".join(parts)
+    text = " ".join(parts)
+    # Seurarivit omille riveilleen, vain seuran jäsenille (Juhon muoto 9.12.2026).
+    # Jäseniä ovat kaikki, myös ilman ratingia; sija ja keskiarvo lasketaan ratingillisista.
+    if club and club.rank:
+        text += (f"\nSeurassa on {club.members} jäsentä."
+                 f"\n{'Olet' if own else 'Pelaaja on'} sijalla {club.rank}."
+                 f"\nSeuran keskiarvo {club.average:.0f}.")
+    return text
