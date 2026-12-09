@@ -113,6 +113,8 @@ def main() -> None:
 
     config = Config.load(args.env, require_token=not args.scrape_only)
     setup_logging(config.db_path.parent / "logs")
+    from . import render
+    render.configure(config.db_path.parent / "logs")   # videoprosessin loki: data/logs/videot.log
 
     if args.scrape_only:
         asyncio.run(scrape_only(config))

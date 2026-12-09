@@ -108,6 +108,9 @@ class LakeusBot(commands.Bot):
         log.info("Slash-komentoja synkronoitu: %d", len(synced))
 
     async def close(self) -> None:
+        from . import render
+
+        render.shutdown()
         if self._session:
             await self._session.close()
         await self.pdga_api.close()

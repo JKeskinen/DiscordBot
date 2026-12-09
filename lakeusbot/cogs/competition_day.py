@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 import discord
 from discord.ext import commands, tasks
 
+from .. import render
 from .. import schedule as sched
 from ..models import CompetitionResults
 from ..services.competition_day import (
@@ -177,7 +178,7 @@ class CompetitionDay(commands.Cog):
         await self._enrich(comps, day)
         for c in comps:
             c.forecast = await self._forecast(c, day)
-        return [await asyncio.to_thread(competition_morning_story, self.brand, group, day, True, name)
+        return [await render.run(competition_morning_story, self.brand, group, day, True, name)
                 for name, group in split_by_kind(comps)]
 
     async def build_upcoming(self, today: date, acts: list[Activity]) -> list[Story]:
@@ -190,7 +191,7 @@ class CompetitionDay(commands.Cog):
         for c in comps:
             if c.start_at:
                 c.forecast = await self._forecast(c, c.start_at.date())
-        return [await asyncio.to_thread(competition_upcoming_story, self.brand, group, today, True, name)
+        return [await render.run(competition_upcoming_story, self.brand, group, today, True, name)
                 for name, group in split_by_kind(comps)]
 
     async def build_evening(self, day: date, acts: list[Activity]
@@ -223,7 +224,7 @@ class CompetitionDay(commands.Cog):
                 if block.final and c.name in rows and (total or round_res):
                     finals.append((rows[c.name], total or round_res))
             if blocks and self.brand is not None:
-                stories.append(await asyncio.to_thread(competition_evening_story, self.brand, blocks, day, True, name))
+                stories.append(await render.run(competition_evening_story, self.brand, blocks, day, True, name))
         return stories, missing, finals
 
     async def record_points(self, finals: list[tuple["CompRow", CompetitionResults]]) -> None:
@@ -355,7 +356,7 @@ class CompetitionDay(commands.Cog):
         if now.hour < POINTS_HOUR or self.brand is None or await self.db.get_setting(WARM_KEY) == now.date().isoformat():
             return 0
         await self.db.set_setting(WARM_KEY, now.date().isoformat())
-        made = await asyncio.to_thread(warm_backgrounds, self.brand, now.date())
+        made = await render.run(warm_backgrounds, self.brand, now.date())
         if made:
             log.info("Taustavideoita laskettu valmiiksi: %d", made)
         return made

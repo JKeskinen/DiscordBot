@@ -113,9 +113,9 @@ def test_greeting_texts():
     nice = Forecast("Seinäjoki", temperature=8, wind=3, symbol=1)
     g = stories.greeting_texts("Ahonkylä", False, nice, None, ["Honkakylä"], reason="talvikausi",
                                sun=("09.44", "14.56", "12.56"))
-    assert g.nice and g.title == "Loistava keli kiekoille!"
+    assert g.nice and (g.title, g.sub) == ("Hyvä keli kiekoille!", "Poutaa ja tyyntä")   # kiinni: ei "tervetuloa"
     assert g.list_title == "Suuntaa lähiradoille heittämään:"          # ei enää "rata on kiinni" -riviä
-    assert g.items == ("Honkakylä",) and g.sun == ("09.44", "14.56", "12.56")
+    assert g.items == ("Ahonkylä (SULJETTU)", "Honkakylä") and g.sun == ("09.44", "14.56", "12.56")
     g = stories.greeting_texts("Ahonkylä", True, nice, None, ["Honkakylä"], next_comp="Viikkari",
                                daylight="Aurinko laskee 15.02, joten aloita heitot 13.02", sun=("09.40", "15.02", "13.02"))
     assert g.nice and g.title == "Loistava keli kiekoille!" and g.items == ("Viikkari",)
