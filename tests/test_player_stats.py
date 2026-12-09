@@ -18,6 +18,9 @@ def test_parse_rating_history_takes_metrix_series_one_per_day():
               [ms(date(2026, 5, 1)), 852, ""], [ms(date(2026, 9, 8)), 870, ""], ["x", None]]
     text = json.dumps([quick, metrix, []])
     assert parse_rating_history(text) == [(date(2025, 9, 1), 840.2), (date(2026, 5, 1), 852.0), (date(2026, 9, 8), 870.0)]
+    # Sama päivä, kaksi kierrosta: paras arvo jää talteen, vaikka toinen kierros laski ratingia.
+    peak = [[ms(date(2022, 11, 6)), 923, ""], [ms(date(2022, 11, 6)) + 3600_000, 915, ""]]
+    assert parse_rating_history(json.dumps([[], peak, []])) == [(date(2022, 11, 6), 923.0)]
     assert parse_rating_history("<html>login</html>") == []
     assert parse_rating_history("[]") == []
 
