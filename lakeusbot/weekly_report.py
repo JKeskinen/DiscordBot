@@ -37,6 +37,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from .tulos import score_text
+
 if TYPE_CHECKING:
     from .models import CompetitionResults, ResultRow
     from .services.weather import Observation
@@ -225,14 +227,6 @@ class ClassReport:
     note: str = ""        # kamppailurivi, tyhjä = ei riviä
 
 
-def score_text(total: str, to_par: str) -> str:
-    """"58 (−3)". Miinusmerkki typografisena viivana."""
-    par = to_par.replace("-", "−") if to_par else ""
-    if total and par:
-        return f"{total} ({par})"
-    return total or par
-
-
 def place_labels(rows: list["ResultRow"]) -> list[str]:
     """Sijat tekstinä. Jaettu sija merkitään T-kirjaimella: [1, 2, 2] -> ["1", "T2", "T2"]."""
     counts: dict[int | None, int] = {}
@@ -273,13 +267,14 @@ def battle_note(rows: list["ResultRow"]) -> str:
 
 def class_reports(results: "CompetitionResults", top: int = 3) -> list[ClassReport]:
     """Luokat Metrixin järjestyksessä: osallistujamäärä, kolme parasta (tasasijat mukaan) ja kamppailurivi."""
+    podiums = results.podium_by_class(top)   # sama top 3 -sääntö kuin muualla botissa (models.py)
     by_class: dict[str, list["ResultRow"]] = {}
     for row in results.rows:
         by_class.setdefault(row.class_name or "Kaikki", []).append(row)
     out = []
     for class_name, rows in by_class.items():
         ranked = sorted((r for r in rows if r.place is not None), key=lambda r: (r.place, r.name))
-        podium = [r for r in ranked if r.place <= top]
+        podium = podiums.get(class_name, [])
         labels = place_labels(podium)
         out.append(ClassReport(
             name=clean_class(class_name),

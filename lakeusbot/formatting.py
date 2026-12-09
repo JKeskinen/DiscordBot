@@ -15,6 +15,7 @@ from .db import CompRow
 from .models import CompetitionResults, Kind
 from .scoring import ClubResult, Standing
 from .services.pdga_discs import Disc
+from .tulos import par_label, score_text
 
 COLORS = {
     Kind.PDGA: 0xFF9900,
@@ -195,14 +196,20 @@ MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
 
 
 def podium_lines(results: CompetitionResults, highlight: set[str] | None = None) -> list[str]:
-    """Top 3 luokittain. Seuran pelaajat lihavoidaan."""
+    """Top 3 luokittain, sama sääntö kuin viikkariraportissa (weekly_report.class_reports):
+    jaettu sija T2, tulos ± parista ensin ja heitot suluissa. Seuran pelaajat lihavoidaan."""
+    from .weekly_report import class_reports   # vältetään kehäviittaus
+
+    reports = class_reports(results)
+    podiums = list(results.podium_by_class().values())
     lines = []
-    for class_name, rows in results.podium_by_class().items():
-        if len(results.podium_by_class()) > 1:
-            lines.append(f"__{class_name}__")
-        for r in rows:
-            name = f"**{escape(r.name)}**" if highlight and r.metrix_id in highlight else escape(r.name)
-            lines.append(f"{MEDALS.get(r.place, '•')} {name} {r.total} ({r.to_par})")
+    for report, rows in zip(reports, podiums):
+        if len(reports) > 1:
+            lines.append(f"__{report.name}__")
+        for p, r in zip(report.placings, rows):
+            name = f"**{escape(p.name)}**" if highlight and r.metrix_id in highlight else escape(p.name)
+            tie = f"{p.label} " if p.label.startswith("T") else ""
+            lines.append(f"{MEDALS.get(r.place, '•')} {tie}{name} {score_text(p.total, p.to_par)}")
     if results.handicap:
         lines.append("__Tasoitus (HC)__")
         for h in results.handicap[:3]:
@@ -231,7 +238,7 @@ def congrats_embed(podiums: list[ClubResult], club_name: str) -> discord.Embed:
     """"Onnittelut!" -viesti seuran pelaajien palkintosijoista."""
     lines = [
         f"{MEDALS.get(p.place, '•')} **{escape(p.name)}** – {p.place}. sija, {escape(p.class_name)}"
-        f" ({p.to_par}) · {escape(p.competition_name)} · +{p.points} p"
+        f" ({par_label(p.to_par)}) · {escape(p.competition_name)} · +{p.points} p"
         for p in sorted(podiums, key=lambda p: (p.place or 9, p.name))
     ]
     e = discord.Embed(title=f"Onnittelut, {club_name}!", description="\n".join(lines)[:DESC_LIMIT], color=RESULTS)

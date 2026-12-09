@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from .tulos import par_label
 from .services.competition_day import (
     EVENING_TITLE,
     MORNING_CHEER,
@@ -559,7 +560,7 @@ def _week_lines(blocks: list["CompetitionBlock"], won: list[str]) -> list[tuple[
     lines: list[tuple[str, str, str]] = []
     for b in blocks:
         lines.append(("comp", b.name, b.date_text))
-        lines += [("player", p.label, p.to_par) for p in b.players]
+        lines += [("player", p.label, par_label(p.to_par)) for p in b.players]
         lines.append(("gap", "", ""))
     lines.append(("cheer", WEEK_CHEER, ""))
     lines += [("win", text, "") for text in won]
@@ -757,7 +758,7 @@ def club_week_caption(brand: Brand, blocks: list["CompetitionBlock"], won: list[
     lines = [WEEK_TITLE, ""]
     for b in blocks:
         lines.append(f"{b.name} {b.date_text}".rstrip())
-        lines += [f"{p.label} {p.to_par}".rstrip() for p in b.players]
+        lines += [f"{p.label} {par_label(p.to_par)}".rstrip() for p in b.players]
         lines.append("")
     lines.append(WEEK_CHEER)
     lines += [f"{text} 🏆" for text in won]
@@ -832,7 +833,7 @@ def _podium_lines(podiums: list["ClassReport"], thanks: list[str] | None = None,
     lines: list[tuple[str, str, str]] = []
     for c in podiums:
         lines.append(("comp", c.name, ""))
-        lines += [("player", f"{p.label}. {p.name}", p.to_par) for p in c.placings]
+        lines += [("player", f"{p.label}. {p.name}", par_label(p.to_par)) for p in c.placings]
         lines.append(("gap", "", ""))
     if thanks:   # "Kiitos väyläisännälle!" ja isäntien nimet isommalla fontilla
         lines += [("gap", "", ""), ("win", thanks[0], "")] + [("host", text, "") for text in thanks[1:]]
@@ -908,7 +909,7 @@ def _evening_lines(blocks: list["ResultBlock"]) -> list[tuple[str, str, str]]:
     lines: list[tuple[str, str, str]] = []
     for b in blocks:
         lines.append(("comp", b.title, ""))
-        lines += [("player", p.label, p.to_par) for p in b.players]
+        lines += [("player", p.label, par_label(p.to_par)) for p in b.players]
         lines += [("cheer", text, "") for text in b.cheers]
         lines += [("win", text, "") for text in b.congrats]
         lines.append(("gap", "", ""))

@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from ..models import CompetitionResults
+from ..tulos import par_value
 
 ACTIVITY_URL = "https://discgolfmetrix.com/?u=club_activity&id={id}"
 
@@ -158,17 +159,8 @@ def build_week(activities: list[Activity], results: dict[str, CompetitionResults
             class_name=row.class_name if row else "",
         ))
     for block in blocks.values():
-        block.players.sort(key=lambda p: (_par_value(p.to_par), p.name))
+        block.players.sort(key=lambda p: (par_value(p.to_par), p.name))
     return list(blocks.values())
-
-
-def _par_value(to_par: str) -> int:
-    if to_par == "E":
-        return 0
-    try:
-        return int(to_par)
-    except ValueError:
-        return 999
 
 
 def winners(blocks: list[CompetitionBlock]) -> list[str]:

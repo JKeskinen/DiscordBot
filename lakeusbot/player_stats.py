@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
+from .tulos import signed
 from .services.players import MetrixPlayer
 
 RECENT_ROUNDS = 5        # ennuste: näin monen viimeisimmän kierroksen keskiarvo
@@ -30,10 +31,6 @@ MIN_CLUB_RATINGS = 3     # seuran keskiarvo näytetään vasta, kun ratingeja on
 def _r(value: float) -> str:
     """Rating ilman turhia desimaaleja: 870.0 -> "870"."""
     return f"{value:.0f}" if abs(value - round(value)) < 0.05 else f"{value:.1f}"
-
-
-def _signed(value: float) -> str:
-    return f"+{_r(value)}" if value > 0 else ("±0" if abs(value) < 0.05 else f"−{_r(-value)}")
 
 
 def season_start(history: list[tuple[date, float]], today: date) -> float | None:
@@ -87,7 +84,7 @@ def info_text(player: MetrixPlayer, history: list[tuple[date, float]], club: Clu
     """Lyhyt rating-infoteksti. `own` = pelaaja katsoo omaa profiiliaan (sinä-muoto)."""
     if player.rating is None:
         return ""
-    change = f" ({_signed(player.rating_change)})" if player.rating_change else ""
+    change = f" ({signed(player.rating_change)})" if player.rating_change else ""
     subject = "Metrix-ratingisi" if own else "Metrix-rating"
     parts = [f"{subject} on **{_r(player.rating)}**{change}."]
 
@@ -96,7 +93,7 @@ def info_text(player: MetrixPlayer, history: list[tuple[date, float]], club: Clu
         diff = player.rating - start
         if abs(diff) >= 0.5:
             word = "nousua" if diff > 0 else "laskua"
-            parts.append(f"Tänä vuonna {word} on {_signed(diff)} ({_r(start)} → {_r(player.rating)}).")
+            parts.append(f"Tänä vuonna {word} on {signed(diff)} ({_r(start)} → {_r(player.rating)}).")
         else:
             parts.append(f"Rating on samalla tasolla kuin vuoden alussa ({_r(start)}).")
 
