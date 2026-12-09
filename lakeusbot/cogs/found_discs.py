@@ -46,6 +46,7 @@ from discord.ext import commands, tasks
 
 from .. import schedule as sched
 from .. import found_discs as fd
+from ..dates import date_fi
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -159,8 +160,7 @@ class FoundDiscs(commands.Cog):
     def date_text(self, dt) -> str:
         if not dt:
             return ""
-        dt = dt.astimezone(self.bot.config.timezone)
-        return f"{dt.day}.{dt.month}.{dt.year}"
+        return date_fi(dt.astimezone(self.bot.config.timezone))
 
     # -------------------------------------------------------------- #
     # Ilmoituksen teko (yhteinen ilmoituskanavalle ja /löysin-komennolle)

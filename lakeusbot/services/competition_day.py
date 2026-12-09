@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from ..models import CompetitionResults, Kind
+from ..dates import fmt_short
 from ..tulos import par_label, par_value
 from .metrix_activity import Activity
 
@@ -122,7 +123,6 @@ def info_line(c: DayCompetition) -> str:
     return " · ".join(p for p in (c.kind_label, c.city, c.forecast) if p)
 
 
-WEEKDAYS = ["ma", "ti", "ke", "to", "pe", "la", "su"]
 
 
 def when_text(c: DayCompetition, with_date: bool = False) -> str:
@@ -132,8 +132,7 @@ def when_text(c: DayCompetition, with_date: bool = False) -> str:
     clock = f"klo {c.start_at:%H:%M}" if c.start_at.hour or c.start_at.minute else ""
     if not with_date:
         return clock
-    d = c.start_at
-    return f"{WEEKDAYS[d.weekday()]} {d.day}.{d.month}. {clock}".strip()
+    return f"{fmt_short(c.start_at)} {clock}".strip()
 
 
 def morning_caption(comps: list[DayCompetition], hashtag: str = "", title: str = MORNING_TITLE,

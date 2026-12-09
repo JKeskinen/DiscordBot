@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from .tulos import signed
+from .dates import date_fi
 from .services.players import MetrixPlayer
 
 RECENT_ROUNDS = 5        # ennuste: näin monen viimeisimmän kierroksen keskiarvo
@@ -100,7 +101,7 @@ def info_text(player: MetrixPlayer, history: list[tuple[date, float]], club: Clu
     if history:
         best_day, best = max(history, key=lambda p: (p[1], p[0]))
         if best > player.rating + 0.5:
-            parts.append(f"Paras rating {_r(best)} ({best_day.day}.{best_day.month}.{best_day.year}).")
+            parts.append(f"Paras rating {_r(best)} ({date_fi(best_day)}).")
         elif best_day.year == today.year:
             parts.append("Olet nyt parhaassa ratingissasi!" if own else "Rating on nyt kaikkien aikojen paras!")
 

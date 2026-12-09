@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 from lakeusbot.models import CompetitionResults, ResultRow
 from lakeusbot.services.metrix_competition import page_lines
 from lakeusbot.services.weather import Observation, parse_observation
+from lakeusbot.names import pretty_name
 from lakeusbot.weekly_report import (
     Host,
     battle_note,
@@ -14,7 +15,6 @@ from lakeusbot.weekly_report import (
     clean_class,
     clean_title,
     parse_hosts,
-    pretty_name,
     split_message,
     weather_sentence,
 )

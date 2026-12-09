@@ -18,7 +18,8 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import formatting as fmt
-from ..records import RecordRound, current_record, history, player_name
+from ..names import player_name
+from ..records import RecordRound, current_record, history
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot

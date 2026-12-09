@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from .tulos import par_label
+from .dates import fmt_short
 from .services.competition_day import (
     EVENING_TITLE,
     MORNING_CHEER,
@@ -87,7 +88,6 @@ ZOOM = 0.08                # taustakuvan hidas zoomaus videon aikana (8 %)
 BLUR_START = 1.2           # s tummennuksen alusta: sumennus alkaa, kun tekstit tulevat
 BLUR_MAX = 1.0             # sumennuksen osuus lopussa (0–1) BLUR_RADIUS-säteestä
 BLUR_RADIUS = 9            # sumennuksen säde lopussa (videopikseleinä)
-WEEKDAYS = ["ma", "ti", "ke", "to", "pe", "la", "su"]
 
 # Fontit haetaan järjestyksessä; ensimmäinen löytyvä käytetään.
 FONT_CANDIDATES = {
@@ -465,7 +465,7 @@ def _source_row(img: Image.Image, sources: tuple[tuple[str, str], ...], logos: d
 def _when(dt: datetime | None, raw: str = "") -> str:
     if dt is None:
         return raw or "aika ei tiedossa"
-    text = f"{WEEKDAYS[dt.weekday()]} {dt.day}.{dt.month}."
+    text = fmt_short(dt)
     return text + (f" klo {dt:%H:%M}" if (dt.hour, dt.minute) != (0, 0) else "")
 
 
@@ -886,7 +886,7 @@ def _morning_lines(comps: list["DayCompetition"], cheer: str = MORNING_CHEER,
 
 def _subtitle(group: str, day: date | None) -> str:
     """Alaotsikko: ryhmä (PDGA-kisat / Viikkokisat) ja päivä, esim. "PDGA-kisat · pe 11.12."."""
-    when = f"{WEEKDAYS[day.weekday()]} {day.day}.{day.month}." if day else ""
+    when = fmt_short(day, missing="")
     return " · ".join(p for p in (group, when) if p)
 
 

@@ -29,6 +29,8 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
+from .dates import day_month
+
 if TYPE_CHECKING:
     from .services.http import HttpClient
 
@@ -67,10 +69,6 @@ def count(value: float) -> int:
 def num(value: float) -> str:
     """Luku tuhaterottimella: 1068 -> "1 068"."""
     return f"{count(value):,}".replace(",", " ")
-
-
-def dm(d: date) -> str:
-    return f"{d.day}.{d.month}."
 
 
 # ------------------------------------------------------------------ #
@@ -242,7 +240,7 @@ def week_report(days: list[Day], start: date, course: str = "Ahonkylä") -> Repo
     lines = []
     top = busiest_day(week)
     if top:
-        lines.append(f"Vilkkain päivä: {WEEKDAY_NAMES[top.day.weekday()]} {dm(top.day)}, {num(top.visitors)} kävijää.")
+        lines.append(f"Vilkkain päivä: {WEEKDAY_NAMES[top.day.weekday()]} {day_month(top.day)}, {num(top.visitors)} kävijää.")
     hour = busiest_hour(week)
     if hour is not None:
         lines.append(f"Vilkkain hetki: {hour_text(hour)}.")
@@ -289,7 +287,7 @@ def month_report(days: list[Day], year: int, month: int, course: str = "Ahonkyl�
         lines.append(f"{inessive(MONTHS[pm - 1]).capitalize()} kävijöitä oli {num(prev)}.")
     top = busiest_day(period)
     if top:
-        lines.append(f"Vilkkain päivä: {WEEKDAY_NAMES[top.day.weekday()]} {dm(top.day)}, {num(top.visitors)} kävijää.")
+        lines.append(f"Vilkkain päivä: {WEEKDAY_NAMES[top.day.weekday()]} {day_month(top.day)}, {num(top.visitors)} kävijää.")
     wd = best_weekday(period)
     if wd is not None:
         lines.append(f"Suosituin viikonpäivä: {WEEKDAY_NAMES[wd]}.")
@@ -330,7 +328,7 @@ def season_lines(days: list[Day], year: int) -> list[str]:
         lines.append(f"Vilkkain viikko: vko {w.isocalendar()[1]}, {num(v)} kävijää.")
     top = busiest_day(season)
     if top:
-        lines.append(f"Ennätyspäivä: {WEEKDAY_NAMES[top.day.weekday()]} {dm(top.day)}, {num(top.visitors)} kävijää.")
+        lines.append(f"Ennätyspäivä: {WEEKDAY_NAMES[top.day.weekday()]} {day_month(top.day)}, {num(top.visitors)} kävijää.")
     wd = best_weekday(season)
     if wd is not None:
         lines.append(f"Suosituin viikonpäivä: {WEEKDAY_NAMES[wd]}.")
@@ -363,8 +361,8 @@ def season_report(days: list[Day], year: int, course: str = "Ahonkylä", ended: 
     return Report(f"{genitive} radan kausi {year}", visitors, bars, season_lines(days, year),
                   "Kiitos kaudesta! Nähdään radalla keväällä." if ended else "Kiitos kaikille radalla kävineille!",
                   f"kavijat-kausi-{year}.png",
-                  headline=f"Kaudella radalla kävi {num(visitors)} kävijää ({dm(first)}–{dm(last)}).",
-                  sub=f"kävijää kaudella {dm(first)}–{dm(last)}")
+                  headline=f"Kaudella radalla kävi {num(visitors)} kävijää ({day_month(first)}–{day_month(last)}).",
+                  sub=f"kävijää kaudella {day_month(first)}–{day_month(last)}")
 
 
 def status_text(days: list[Day], course: str = "Ahonkylä", today: date | None = None) -> str:
@@ -393,8 +391,8 @@ def status_text(days: list[Day], course: str = "Ahonkylä", today: date | None =
         season = season_days(days, last.day.year)
         avg = total(season) / len(season)
         return "\n".join([
-            f"{genitive} kävijälaskuri on talvitauolla (viimeisin tieto {dm(last.day)}{last.day.year}).",
-            f"Kausi {last.day.year}: {num(total(season))} kävijää ({dm(season[0].day)}–{dm(last.day)}), "
+            f"{genitive} kävijälaskuri on talvitauolla (viimeisin tieto {day_month(last.day)}{last.day.year}).",
+            f"Kausi {last.day.year}: {num(total(season))} kävijää ({day_month(season[0].day)}–{day_month(last.day)}), "
             f"keskimäärin {num(avg)} päivässä.",
             *season_lines(days, last.day.year),
         ])
@@ -402,13 +400,13 @@ def status_text(days: list[Day], course: str = "Ahonkylä", today: date | None =
     first, _ = month_range(last.day.year, last.day.month)
     record = busiest_day(days)
     lines = [
-        f"{genitive} kävijälaskuri, viimeisin tieto {dm(last.day)}{last.day.year}",
-        f"Viimeisin päivä ({WEEKDAY_SHORT[last.day.weekday()]} {dm(last.day)}): {num(last.visitors)} kävijää",
-        f"Viikko {ws.isocalendar()[1]} (ma {dm(ws)} alkaen): {num(total(between(days, ws, last.day)))} kävijää",
+        f"{genitive} kävijälaskuri, viimeisin tieto {day_month(last.day)}{last.day.year}",
+        f"Viimeisin päivä ({WEEKDAY_SHORT[last.day.weekday()]} {day_month(last.day)}): {num(last.visitors)} kävijää",
+        f"Viikko {ws.isocalendar()[1]} (ma {day_month(ws)} alkaen): {num(total(between(days, ws, last.day)))} kävijää",
         f"{MONTHS[last.day.month - 1].capitalize()}: {num(total(between(days, first, last.day)))} kävijää",
         f"Kausi {last.day.year}: {num(total(between(days, date(last.day.year, 1, 1), last.day)))} kävijää",
     ]
     if record:
-        lines.append(f"Ennätyspäivä: {WEEKDAY_SHORT[record.day.weekday()]} {dm(record.day)}{record.day.year}, "
+        lines.append(f"Ennätyspäivä: {WEEKDAY_SHORT[record.day.weekday()]} {day_month(record.day)}{record.day.year}, "
                      f"{num(record.visitors)} kävijää")
     return "\n".join(lines)
