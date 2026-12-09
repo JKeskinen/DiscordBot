@@ -91,3 +91,10 @@ async def test_weekly_club_ratings_only_on_monday(db, monkeypatch):
     assert calls == []
     await FakeJobs(7).refresh()    # maanantai
     assert calls == [["1", "2"]]
+
+
+def test_info_text_no_club_average_for_non_member():
+    # Pelaaja ei ole seuran jäsen (ei sijaa): seuran keskiarvoa ei näytetä (Juho 9.12.2026).
+    club = ps.club_ratings({"2": 900.0, "3": 800.0, "4": 820.0}, "1", 870.0)
+    text = ps.info_text(player(), HISTORY, club, TODAY, own=False)
+    assert "keskiarvo on 840" not in text and "Seura" not in text

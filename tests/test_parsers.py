@@ -87,3 +87,14 @@ def test_duplicate_disc_certificates_are_merged():
     certs = [d.cert_number for d in discs]
     assert len(certs) == len(set(certs))
     assert any(d.model == "Destroyer X" for d in discs)  # viimeinen rivi voittaa
+
+
+def test_rating_rounds_take_competition_name_from_link_not_row_number():
+    # Metrixin taulukon ensimmäinen sarake voi olla pelkkä rivinumero ("1", "2").
+    page = """<div class="profile-name"><h1>Testi</h1></div><div>Viimeisimmän Metrix-ratingin analyysi</div><table><tbody>
+    <tr><td>1</td><td><a href="/3777017">Viikkarit #12</a></td><td>8.9.2026</td><td>x</td><td>x</td><td>x</td><td>1019</td><td>x</td><td>1000</td></tr>
+    <tr><td>2</td><td><a href="/3777018">3777018</a></td><td>9.9.2026</td><td>x</td><td>x</td><td>x</td><td>990</td></tr>
+    </tbody></table>"""
+    p = parse_metrix_player(page, "31782")
+    assert [(r.competition, r.competition_id, r.rating) for r in p.rounds] == [
+        ("Viikkarit #12", "3777017", 1019), ("", "3777018", 990)]
