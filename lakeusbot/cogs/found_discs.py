@@ -190,7 +190,7 @@ class FoundDiscs(commands.Cog):
         channel_id = await self.bot.channel_id(key)
         if not channel_id:
             return None
-        channel = self.bot.get_channel_or_thread(channel_id)
+        channel = self.bot.get_channel(channel_id)
         if channel is None:
             try:
                 channel = await self.bot.fetch_channel(channel_id)
@@ -375,7 +375,7 @@ class FoundDiscs(commands.Cog):
     async def _mark_lost_found(self, row: dict) -> None:
         """Merkitsee julkisen kadonneen kiekon ilmoituksen löytyneeksi (botin oma viesti muokataan)."""
         try:
-            channel = self.bot.get_channel_or_thread(int(row["channel_id"])) or await self.bot.fetch_channel(int(row["channel_id"]))
+            channel = self.bot.get_channel(int(row["channel_id"])) or await self.bot.fetch_channel(int(row["channel_id"]))
             msg = await channel.fetch_message(int(row["message_id"]))
             if msg.author.id == self.bot.user.id and msg.embeds:
                 embed = msg.embeds[0]

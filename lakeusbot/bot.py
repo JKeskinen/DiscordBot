@@ -169,7 +169,7 @@ class LakeusBot(commands.Bot):
         if not channel_id:
             log.debug("Kanavaa '%s' ei ole asetettu, ilmoitus ohitetaan", key)
             return False
-        channel = self.get_channel_or_thread(channel_id)   # myös ketju (thread) käy
+        channel = self.get_channel(channel_id)   # palauttaa myös ketjut (thread)
         try:
             if channel is None:
                 channel = await self.fetch_channel(channel_id)
