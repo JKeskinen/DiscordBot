@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from .models import CompetitionResults
     from .services.competition_day import DayCompetition, ResultBlock
     from .services.metrix_activity import CompetitionBlock
+    from .season_summary import Summary
     from .services.weather import Forecast, WeatherLimits
     from .visitors import Report
     from .weekly_report import ClassReport
@@ -2171,3 +2172,17 @@ def visitors_caption(brand: Brand, report: "Report") -> str:
 def visitors_story(brand: Brand, report: "Report", today: date | None = None) -> Story:
     data = render_visitors(brand, report, today)
     return Story(data, report.filename, visitors_caption(brand, report), still=data)
+
+
+# ------------------------------------------------------------------ #
+# Kotiradan kauden kooste (season_summary.py)
+# ------------------------------------------------------------------ #
+def season_summary_stories(brand: Brand, summary: "Summary", animate: bool = True) -> list[Story]:
+    """Kolme tarinaa: 1) kausi luvuin, 2) kauden kärki, 3) seura. Kunkin saate = sen videon osiot."""
+    from .season_summary import caption, story_lines, video_title
+
+    names = {1: f"kausi-{summary.season}", 2: f"kausi-{summary.season}-karki", 3: f"kausi-{summary.season}-seura"}
+    subtitles = {1: f"{summary.course} – kiitos kaikille!", 2: summary.course, 3: summary.course}
+    return [_rows_story(brand, video_title(summary, v), subtitles[v], 1, lambda n, v=v: story_lines(summary, v),
+                        None, names[v], caption(summary, brand.hashtag, video=v), animate, kind="tulokset")
+            for v in (1, 2, 3)]

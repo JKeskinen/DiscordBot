@@ -11,6 +11,7 @@
         tapahtuma     seuran oma tapahtuma, esim. talkoot: otsikko, aika, [paikka], [kuvaus]
         kavijat_viikko / kavijat_kk / kavijat_kausi   kotiradan kävijäraportti (cogs/visitors.py):
                       edellinen viikko tai kuukausi (tai viimeisin, jolta on tietoja), tai koko kausi
+        kausi         kotiradan kauden kooste tulosarkistosta (season_summary.py), [kisa = vuosi]
         testi         Instagram- ja Facebook-yhteyden tarkistus (ei julkaise mitään)
       kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat
     /taustavideo kuva kaytto       ylläpitäjä lisää taustakuvan (kesä, talvi, kisat, tulokset, aktiivisuus);
@@ -56,7 +57,7 @@ import dataclasses
 import io
 import logging
 import re
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -83,8 +84,12 @@ from ..visitors import VisitorError
 from .. import records
 from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
 from ..weather_fx import SKIES
+from .. import season_summary
+from ..bagtag import MEMBERS_KEY
+from ..player_stats import season_start
 from ..stories import (
     ADDED_PHOTO_KINDS,
+    season_summary_stories,
     Brand,
     render_backgrounds,
     save_added_photo,
@@ -160,6 +165,7 @@ FORMAT_CHOICES = [
     app_commands.Choice(name="Keli: animoitu kelitervehdys", value="keli"),
     app_commands.Choice(name="Juhla: juhlapäivän tervehdys (tänään tai seuraava juhlapäivä)", value="juhla"),
     app_commands.Choice(name="Tapahtuma: seuran oma tapahtuma (talkoot, kisailta)", value="tapahtuma"),
+    app_commands.Choice(name="Kausikooste: kotiradan kausi, rataennätys, seuranmestarit ja kauden pelaajat", value="kausi"),
     app_commands.Choice(name="Kävijät viikko: kotiradan kävijälaskurin viikkoraportti", value="kavijat_viikko"),
     app_commands.Choice(name="Kävijät kuukausi: kotiradan kävijälaskurin kuukausiraportti", value="kavijat_kk"),
     app_commands.Choice(name="Kävijät kausi: kotiradan kävijät koko kaudelta (yhteenveto)", value="kavijat_kausi"),
@@ -596,7 +602,7 @@ class Social(commands.Cog):
         formaatti="Mikä tarina tehdään",
         kohde="Minne: esikatselu vain sinulle (oletus), Discord, Instagram ja Facebook, vain Facebook tai kaikki",
         paivia="kisat: montako päivää eteenpäin (oletus 14)",
-        kisa="viikkari: kisan numero tai linkki Metrixissä, tai pelipäivä (esim. 20.9.2026). Oletus viimeisin",
+        kisa="viikkari: kisan numero, linkki tai pelipäivä (20.9.2026); kausikooste: vuosi (2026)",
         otsikko="tapahtuma: esim. Ahonkylän talkoot",
         aika="tapahtuma: esim. la 12.12. klo 10",
         paikka="tapahtuma: oletus kotirata",
@@ -624,7 +630,7 @@ class Social(commands.Cog):
             await interaction.followup.send(error, ephemeral=True)
             return
         # tervehdykset ja kävijäraportit kelikanavalle, muut tuloskanavalle
-        channel = "social" if fmt_ in ("keli", "juhla", "kavijat_viikko", "kavijat_kk", "kavijat_kausi") else "results"
+        channel = "social" if fmt_ in ("keli", "juhla", "kavijat_viikko", "kavijat_kk", "kavijat_kausi") else "results"   # kausi: tuloskanava
         await self._deliver(interaction, stories, target, feed=fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi"), channel=channel)
         if fmt_ == "keli" and self.forecast_error:
             await interaction.followup.send(
@@ -676,6 +682,8 @@ class Social(commands.Cog):
             except VisitorError as exc:
                 return [], str(exc)
             return ([story], "") if story else ([], reason)
+        if fmt_ == "kausi":
+            return await self.build_season_summary(kisa)
         if fmt_ == "aktiivisuus":
             comp_day = self.bot.get_cog("CompetitionDay")
             acts = await comp_day.activities() if comp_day else None
@@ -684,6 +692,48 @@ class Social(commands.Cog):
             stories = await comp_day.build_upcoming(self.bot.now().date(), acts)
             return stories, "" if stories else "Seuran jäsenillä ei ole ilmoittautumisia seuraavalle 7 päivälle."
         return [], f"Tuntematon formaatti: {fmt_}"
+
+    async def build_season_summary(self, year: str | None = None) -> tuple[list[Story], str]:
+        """Kotiradan kauden kooste tulosarkistosta (season_summary.py). Kolme tarinaa.
+
+        `year` = kausi (kisa-kentästä, esim. "2026"); oletus: kuluva vuosi lokakuusta alkaen, muuten edellinen.
+        """
+        cfg = self.bot.config
+        now = self.bot.now()
+        m = re.search(r"\b(20\d\d)\b", year or "")
+        season = int(m.group(1)) if m else (now.year if now.month >= 10 else now.year - 1)
+        layouts = tuple(cfg.record_layouts)
+        rows = [season_summary.Row(cid, name, day, Kind(kind), holes or 0, mid or "", pname, cls or "", total,
+                                   to_par, rholes or 0)
+                for cid, name, day, kind, holes, mid, pname, cls, total, to_par, rholes
+                in await self.db.season_rows(season, layouts)]
+        if not rows:
+            return [], (f"Kauden {season} tuloksia ei ole botin arkistossa kotiradan layouteilta "
+                        f"({', '.join(layouts)}). Hae ne ensin: python scripts/hae_tulokset.py.")
+        record_rounds = [r for cid in layouts for r in await self.db.record_rounds(cid)]
+        hosts = season_hosts(sorted({name for _, name, _, kind, *_ in rows
+                                     if season_summary.category(Kind(kind), name) == season_summary.VIIKKARI}))
+        summary = season_summary.summarize(season, cfg.home_course, rows, record_rounds,
+                                           ratings=await self.season_ratings(season), hosts=hosts)
+        if not any(summary.counts.values()):
+            return [], f"Kaudella {season} ei ollut kotiradalla seuran tai SFL:n kisoja arkistossa."
+        return await render.run(season_summary_stories, self.brand, summary), ""
+
+    async def season_ratings(self, season: int) -> dict[str, tuple[str, float | None, float | None]]:
+        """Seuran nykyisten Metrix-jäsenten rating kauden alussa ja lopussa (metrix_ratings-taulusta).
+
+        Alku = player_stats.season_start (sama kuin /pelaaja profiilissa), loppu = viimeisin arvo vuoden lopussa.
+        """
+        ids = [i for i in (await self.db.get_setting(MEMBERS_KEY) or "").split(",")
+               if i and i not in self.bot.config.club_exclude_members]
+        names = dict(await self.db.club_members())
+        end_day = date(season, 12, 31)
+        out = {}
+        for mid in ids:
+            history = [(d, r) for d, r in await self.db.rating_history(mid) if d <= end_day]
+            if history:
+                out[mid] = (names.get(mid, mid), season_start(history, end_day), history[-1][1])
+        return out
 
     async def _deliver(self, interaction: discord.Interaction, stories: list[Story], target: str, feed: bool = False,
                        channel: str = "results") -> None:

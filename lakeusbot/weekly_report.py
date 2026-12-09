@@ -37,7 +37,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from .tulos import score_text
+from .tulos import place_texts, score_text
 
 if TYPE_CHECKING:
     from .models import CompetitionResults, ResultRow
@@ -229,10 +229,7 @@ class ClassReport:
 
 def place_labels(rows: list["ResultRow"]) -> list[str]:
     """Sijat tekstinä. Jaettu sija merkitään T-kirjaimella: [1, 2, 2] -> ["1", "T2", "T2"]."""
-    counts: dict[int | None, int] = {}
-    for r in rows:
-        counts[r.place] = counts.get(r.place, 0) + 1
-    return [("T" if counts[r.place] > 1 else "") + str(r.place) for r in rows]
+    return place_texts([r.place for r in rows])
 
 
 def _strokes(row: "ResultRow") -> int | None:

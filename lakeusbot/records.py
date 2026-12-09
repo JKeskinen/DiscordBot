@@ -137,6 +137,41 @@ class RecordNews:
         return ""
 
 
+@dataclass(frozen=True)
+class RoundTotal:
+    """Pelaajan yhteistulos monikierroksisessa kisassa (yksi kierros = tavallinen kisa)."""
+
+    key: str                  # Metrix-numero, tai nimi pienillä kirjaimilla, jos numeroa ei ole
+    name: str
+    class_name: str
+    total: int | None         # heitot yhteensä
+    to_par: int | None        # parin suhteen yhteensä
+    complete: bool            # pelasi jokaisen kierroksen kaikki väylät
+
+
+def round_totals(rows, round_ids) -> list[RoundTotal]:
+    """Kierrosten summa pelaajittain. Yksi sääntö koko botille (bagtag, kauden kooste).
+
+    `rows` = (kierroksen id, metrix_id, nimi, luokka, heitot, parin suhteen, pelatut väylät,
+    kierroksen väylät). Täysi tulos vaatii, että jokainen `round_ids`-kierros on pelattu loppuun.
+    """
+    wanted = set(round_ids)
+    per: dict[str, dict] = {}
+    for rid, mid, name, cls, total, to_par, holes, comp_holes in rows:
+        if rid not in wanted:
+            continue
+        key = mid or player_name(name).lower()
+        p = per.setdefault(key, {"name": name, "class": cls or "", "total": 0, "par": 0, "rounds": set(), "ok": True})
+        p["rounds"].add(rid)
+        if not total or not comp_holes or holes < comp_holes:
+            p["ok"] = False
+        p["total"] += total or 0
+        p["par"] = None if p["par"] is None or to_par is None else p["par"] + to_par
+        p["class"] = p["class"] or cls or ""
+    return [RoundTotal(k, p["name"], p["class"], p["total"] or None, p["par"],
+                       p["ok"] and p["rounds"] == wanted) for k, p in per.items()]
+
+
 def _join(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" ja {names[-1]}"
 

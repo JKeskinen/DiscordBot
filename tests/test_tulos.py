@@ -17,3 +17,9 @@ def test_par_value_and_label():
 
 def test_signed():
     assert [tulos.signed(v) for v in (4, -2, 0.01, 12.5)] == ["+4", "−2", "±0", "+12.5"]
+
+
+def test_rank_and_place_texts():
+    from lakeusbot.tulos import place_texts, rank_texts
+    assert place_texts([1, 2, 2, 4]) == ["1", "T2", "T2", "4"]
+    assert rank_texts([-11, -11, -9, -8]) == ["T1", "T1", "3", "4"]
