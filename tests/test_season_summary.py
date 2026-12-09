@@ -91,3 +91,38 @@ def test_stories_render():
     stories = season_summary_stories(Brand.from_config("Lakeus Disc Golf", "#ffcd00", ""), s, animate=False)
     assert [st.filename for st in stories] == ["kausi-2026.png", "kausi-2026-karki.png", "kausi-2026-seura.png"]
     assert all(st.data[:4] == b"\x89PNG" for st in stories)
+
+
+async def test_build_season_summary_command(db, now, monkeypatch):
+    """/julkaisu formaatti:Kausikooste: koko ketju tietokannasta tarinoihin (rivit Row-olioina, isännät nimistä)."""
+    from types import SimpleNamespace
+
+    from lakeusbot import render
+    from lakeusbot.cogs import social
+    from lakeusbot.config import Config
+    from lakeusbot.models import CompetitionResults, ResultRow
+
+    monkeypatch.setenv("DB_PATH", ":memory:")
+    monkeypatch.setenv("RECORD_LAYOUTS", "46755")
+    config = Config.load(env_file="/nonexistent", require_token=False)
+    for i in range(1, 3):
+        res = CompetitionResults(f"w{i}", f"Viikkokisat → Ahonkylän viikkarit #{i} ISÄNTÄNÄ: POP PANKKI LAKEUS",
+                                 rows=[ResultRow(1, "Aa", "Avoin", "56", "-5", "a", 18),
+                                       ResultRow(2, "Bb", "Avoin", "59", "-2", "b", 18)],
+                                 course_id="46755", holes=18, par=61)
+        await db.archive_results(res, Kind.VIIKKOKISA, f"2026-06-1{i}", True, now)
+    seen = {}
+
+    async def fake_run(fn, brand, summary):
+        seen["summary"] = summary
+        return ["tarina"]
+
+    monkeypatch.setattr(render, "run", fake_run)
+    monkeypatch.setattr(social.Social, "brand", property(lambda self: None))
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(config=config, now=lambda: now)
+    cog.db = db
+    stories, error = await cog.build_season_summary("2026")
+    assert stories == ["tarina"] and error == ""
+    s = seen["summary"]
+    assert s.counts["viikkari"] == 2 and s.hosts == ["POP Pankki Lakeus"]
