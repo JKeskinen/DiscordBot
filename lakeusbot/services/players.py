@@ -16,6 +16,7 @@ import re
 from datetime import date, datetime, timezone
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo
 
 from bs4 import BeautifulSoup
 
@@ -30,6 +31,7 @@ METRIX_PLAYER_URL = "https://discgolfmetrix.com/player/{id}"
 # sarjaa: [quick rating, Metrix-rating, radan rating -kierrokset]; jokainen piste on [ms, arvo, ""].
 METRIX_RATING_URL = "https://discgolfmetrix.com/mystat_server_rating.php?user_id={id}&other=1&course_id=0"
 METRIX_RATING_SERIES = 1
+_HELSINKI = ZoneInfo("Europe/Helsinki")
 
 
 # --------------------------------------------------------------------------- #
@@ -225,7 +227,9 @@ def _round_competition(tr, tds: list[str]) -> tuple[str, str]:
 def parse_rating_history(text: str) -> list[tuple[date, float]]:
     """Metrix-ratingin historia profiilin kaaviosta, vanhin ensin, yksi arvo päivää kohden.
 
-    Saman päivän useasta pisteestä jää viimeinen. Tuntematon tai rikkinäinen vastaus -> [].
+    Saman päivän useasta pisteestä jää suurin, jotta paras rating ei katoa, kun samana
+    päivänä pelataan useampi kierros (Juho 9.12.2026: paras 923 jäi näkymättä). Päivä
+    lasketaan Suomen ajassa. Tuntematon tai rikkinäinen vastaus -> [].
     """
     try:
         data = json.loads(text)
@@ -244,5 +248,6 @@ def parse_rating_history(text: str) -> list[tuple[date, float]]:
             continue
         if value <= 0:
             continue
-        by_day[datetime.fromtimestamp(ms / 1000, tz=timezone.utc).date()] = value
+        day = datetime.fromtimestamp(ms / 1000, tz=timezone.utc).astimezone(_HELSINKI).date()
+        by_day[day] = max(value, by_day.get(day, value))
     return sorted(by_day.items())
