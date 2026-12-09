@@ -7,7 +7,7 @@ suomalaisittain (PP.KK.VVVV).
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 _FORMATS = (
@@ -27,7 +27,7 @@ _FORMATS = (
 )
 _OFFSET_RE = re.compile(r"\s*[+-]\d{2}:\d{2}$")  # Metrix lisää joskus aikavyöhykkeen, esim. "+02:00"
 
-WEEKDAYS = ["ma", "ti", "ke", "to", "pe", "la", "su"]
+WEEKDAYS = ("ma", "ti", "ke", "to", "pe", "la", "su")   # ainoa viikonpäivälista, käytä tätä
 
 
 def parse_datetime(text: str, tz: ZoneInfo) -> datetime | None:
@@ -63,11 +63,26 @@ def fmt_date(dt: datetime | None, with_time: bool = True) -> str:
     return s
 
 
-def fmt_short(dt: datetime | None) -> str:
+def fmt_short(dt: date | datetime | None, missing: str = "?") -> str:
     """Lyhyt muoto listoihin, esim. "la 5.12."."""
     if dt is None:
-        return "?"
-    return f"{WEEKDAYS[dt.weekday()]} {dt.day}.{dt.month}."
+        return missing
+    return f"{WEEKDAYS[dt.weekday()]} {day_month(dt)}"
+
+
+def day_month(d: date | datetime) -> str:
+    """5.12."""
+    return f"{d.day}.{d.month}."
+
+
+def date_fi(value: str | date | datetime) -> str:
+    """Päivä suomalaisittain: "2026-09-08" (tai date) -> "8.9.2026". Tuntematon teksti palautetaan ennallaan."""
+    if isinstance(value, str):
+        try:
+            value = date.fromisoformat(value[:10])
+        except ValueError:
+            return value
+    return f"{day_month(value)}{value.year}"
 
 
 def discord_relative(dt: datetime) -> str:

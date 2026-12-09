@@ -37,13 +37,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from .dates import fmt_short
+from .names import pretty_name
 from .tulos import place_texts, score_text
 
 if TYPE_CHECKING:
     from .models import CompetitionResults, ResultRow
     from .services.weather import Observation
 
-WEEKDAYS = ("ma", "ti", "ke", "to", "pe", "la", "su")
 
 # Sanat, jotka jätetään pois luokan nimestä (hintatieto ei kuulu tuloksiin), esim. "Rating0 ILMAINEN".
 CLASS_DROP_WORDS = ("ilmainen",)
@@ -155,29 +156,6 @@ def _host(text: str) -> Host:
     return Host(pretty_name(text.strip(" -–:")))
 
 
-def pretty_name(name: str) -> str:
-    """ISOILLA kirjoitettu nimi siistiksi: "POP PANKKI LAKEUS" -> "POP Pankki Lakeus".
-
-    Lyhenteet (enintään 3 kirjainta, esim. POP, KTM) jäävät isoiksi, yhtiömuodot kirjoitetaan
-    tavalliseen tapaan (Oy, Ab, ry). Jos nimessä on jo pieniä kirjaimia, se jätetään ennalleen.
-    """
-    name = " ".join(name.split())
-    if any(c.islower() for c in name):
-        return name
-    forms = {"OY": "Oy", "OYJ": "Oyj", "AB": "Ab", "RY": "ry", "KY": "Ky", "TMI": "Tmi",
-             "KUNTA": "kunta", "KAUPUNKI": "kaupunki", "SEURAKUNTA": "seurakunta"}
-
-    def word(w: str) -> str:
-        if w in forms:
-            return forms[w]
-        letters = [c for c in w if c.isalpha()]
-        if 0 < len(letters) <= 3:
-            return w
-        return "-".join("/".join(q[:1].upper() + q[1:].lower() for q in p.split("/")) for p in w.split("-"))
-
-    return " ".join(word(w) for w in name.split(" "))
-
-
 # --------------------------------------------------------------------------- #
 # Otsikko ja luokat
 # --------------------------------------------------------------------------- #
@@ -195,11 +173,6 @@ def clean_class(name: str) -> str:
     """Luokan nimi ilman hintatietoa: "Rating0 ILMAINEN" -> "Rating0"."""
     words = [w for w in name.split() if w.lower() not in CLASS_DROP_WORDS]
     return " ".join(words) or name
-
-
-def date_text(when: datetime) -> str:
-    """"su 20.9."."""
-    return f"{WEEKDAYS[when.weekday()]} {when.day}.{when.month}."
 
 
 def time_text(when: datetime) -> str:
@@ -342,7 +315,7 @@ def build_report(results: "CompetitionResults", when: datetime | None = None, ur
     voimassa oleva ennätys luokkien jälkeen.
     """
     title = clean_title(name or results.name)
-    head = f"{title} {date_text(when)} – tulokset" if when else f"{title} – tulokset"
+    head = f"{title} {fmt_short(when)} – tulokset" if when else f"{title} – tulokset"
     total = len(results.rows)
     thanks = f"Kiitos kaikille {total} pelaajalle!"
     if sentence := weather_sentence(weather):
@@ -373,7 +346,7 @@ def build_report(results: "CompetitionResults", when: datetime | None = None, ur
     if url:
         tail.append(f"Täydet tulokset: {url}")
     if next_when:
-        tail.append(f"Seuraava viikkari {date_text(next_when)} {time_text(next_when)}. Tervetuloa!")
+        tail.append(f"Seuraava viikkari {fmt_short(next_when)} {time_text(next_when)}. Tervetuloa!")
     if tail:
         lines += [""] + tail
     return "\n".join(lines)

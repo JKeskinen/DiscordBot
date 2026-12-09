@@ -20,9 +20,9 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import date
-
+from .dates import date_fi
 from .models import Kind
+from .names import player_name
 from .tulos import par_text, score   # noqa: F401 - muut moduulit käyttävät records.par_text/score
 
 # Metrixin kisatyypit (api.php: Competition.Type), joita tarvitaan kertahaussa, kun kisaa
@@ -55,14 +55,6 @@ def record_eligible(kind: Kind, name: str, course_id: str, layouts: tuple[str, .
     return any(p.lower() in low for p in name_patterns if p)
 
 
-def player_name(name: str) -> str:
-    """Pelaajan nimi siistiksi: "olavi koivunen" -> "Olavi Koivunen" (muuten ennallaan)."""
-    name = " ".join((name or "").split())
-    if name and (name.islower() or name.isupper()):
-        return " ".join("-".join(p[:1].upper() + p[1:].lower() for p in w.split("-")) for w in name.split(" "))
-    return name
-
-
 _ROUND_RE = re.compile(r"^(kierros|round)\s*(\d+)\b", re.I)
 
 
@@ -75,15 +67,6 @@ def competition_title(name: str) -> str:
     if len(parts) >= 2 and (m := _ROUND_RE.match(parts[-1])):
         return f"{clean_title(parts[-2])}, kierros {m.group(2)}"
     return clean_title(name)
-
-
-def date_fi(iso: str) -> str:
-    """2026-09-08 -> 8.9.2026"""
-    try:
-        d = date.fromisoformat(iso[:10])
-    except ValueError:
-        return iso
-    return f"{d.day}.{d.month}.{d.year}"
 
 
 @dataclass(frozen=True)

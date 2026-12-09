@@ -30,7 +30,8 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/config.py` | Asetukset `.env`-tiedostosta, maakuntalyhenteet (`REGIONS`) |
 | `lakeusbot/bot.py` | `LakeusBot`: tietokanta, HTTP-asiakas, komentojen lataus, ilmoituskanavat, virheenkäsittely |
 | `lakeusbot/models.py` | Tietorakenteet: `Kind` (kisatyyppi), `Competition`, `CompetitionDetails`, tulokset |
-| `lakeusbot/dates.py` | Päivämäärien jäsennys ja suomenkielinen muotoilu |
+| `lakeusbot/dates.py` | Päivämäärien jäsennys ja suomenkielinen muotoilu ("la 5.12.", "5.12.2026", viikonpäivät). Kaikki päivämäärätekstit tehdään tällä |
+| `lakeusbot/names.py` | Nimien siistiminen: pelaajat ("olavi koivunen" -> "Olavi Koivunen") ja väyläisännät ("POP PANKKI LAKEUS" -> "POP Pankki Lakeus") |
 | `lakeusbot/db.py` | Tietokannan rakenne (`SCHEMA`) ja kaikki SQL-kyselyt |
 | `lakeusbot/formatting.py` | Kaikki Discord-upotukset ja listarivit |
 | `lakeusbot/jobs.py` | Taustatehtävät (`tasks.loop`) ja automaattiset ilmoitukset |

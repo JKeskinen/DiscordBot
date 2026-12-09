@@ -24,6 +24,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 from ..models import CompetitionResults
+from ..dates import fmt_short
 from ..tulos import par_value
 
 ACTIVITY_URL = "https://discgolfmetrix.com/?u=club_activity&id={id}"
@@ -129,9 +130,7 @@ class CompetitionBlock:
     @property
     def date_text(self) -> str:
         """"la 28.11." """
-        if not self.day:
-            return ""
-        return f"{['ma', 'ti', 'ke', 'to', 'pe', 'la', 'su'][self.day.weekday()]} {self.day.day}.{self.day.month}."
+        return fmt_short(self.day, missing="")
 
 
 def week_start(now: datetime) -> datetime:

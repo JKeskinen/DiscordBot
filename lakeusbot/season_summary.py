@@ -30,8 +30,10 @@ import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
+from .dates import date_fi
 from .models import Kind
-from .records import RecordRound, competition_title, current_record, date_fi, history, player_name, round_totals
+from .names import player_name
+from .records import RecordRound, competition_title, current_record, history, round_totals
 from .tulos import par_text, rank_texts, score, signed
 
 MIN_EVENTS = 5          # keskiarvosijoitukseen vaaditaan vähintään näin monta yksilökisaa
