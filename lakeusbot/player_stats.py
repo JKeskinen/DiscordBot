@@ -4,7 +4,7 @@
 
     Metrix-ratingisi on 870 (+4). Tänä vuonna nousua on +25 (845 → 870).
     Viimeisten 5 kierroksen keskiarvo on 885, joten rating on todennäköisesti nousussa.
-    Seurassa on 83 jäsentä. Ratingillisista (54) olet 12., ja heidän keskiarvonsa on 842.
+    Seurassa 83 jäsentä, olet 12. (ka 842).
 
 Paras kierros ja viimeisimmät kierrokset näkyvät profiilin kentissä (cogs/players.py).
 
@@ -117,7 +117,6 @@ def info_text(player: MetrixPlayer, history: list[tuple[date, float]], club: Clu
         # Seuran (CLUB_NAME) keskiarvo ja sija vain seuran jäsenille; muille ei mitään (Juho 9.12.).
         if club.rank:
             # Jäseniä ovat kaikki, myös ilman ratingia; keskiarvo ja sija vain ratingillisista (Juho 9.12.).
-            who = "olet" if own else "pelaaja on"
-            parts.append(f"Seurassa on {club.members} jäsentä. Ratingillisista ({club.count}) {who} "
-                         f"{club.rank}., ja heidän keskiarvonsa on {club.average:.0f}.")
+            who = "olet" if own else "sija"
+            parts.append(f"Seurassa {club.members} jäsentä, {who} {club.rank}. (ka {club.average:.0f}).")
     return " ".join(parts)

@@ -40,7 +40,7 @@ def test_info_text_own_profile():
     assert "Tänä vuonna nousua on +25 (845 → 870)." in text
     assert "Paras ratingisi on ollut 880 (1.6.2026)." in text
     assert "keskiarvo on 885, joten rating on todennäköisesti nousussa" in text
-    assert "Seurassa on 6 jäsentä. Ratingillisista (4) olet 2., ja heidän keskiarvonsa on 848." in text
+    assert "Seurassa 6 jäsentä, olet 2. (ka 848)." in text
 
 
 def test_info_text_other_player_and_falling():
