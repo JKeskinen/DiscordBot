@@ -711,8 +711,8 @@ class Social(commands.Cog):
             return [], (f"Kauden {season} tuloksia ei ole botin arkistossa kotiradan layouteilta "
                         f"({', '.join(layouts)}). Hae ne ensin: python scripts/hae_tulokset.py.")
         record_rounds = [r for cid in layouts for r in await self.db.record_rounds(cid)]
-        hosts = season_hosts(sorted({name for _, name, _, kind, *_ in rows
-                                     if season_summary.category(Kind(kind), name) == season_summary.VIIKKARI}))
+        hosts = season_hosts(sorted({r.competition for r in rows
+                                     if season_summary.category(r.kind, r.competition) == season_summary.VIIKKARI}))
         summary = season_summary.summarize(season, cfg.home_course, rows, record_rounds,
                                            ratings=await self.season_ratings(season), hosts=hosts)
         if not any(summary.counts.values()):
