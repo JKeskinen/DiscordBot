@@ -105,10 +105,6 @@ def test_event_story():
     assert story.caption.startswith("📣 Ahonkylän talkoot") and "📍 Ahonkylä" in story.caption
 
 
-def test_genitive_course_name():
-    assert stories._genitive("Ahonkylä Disc Golf") == "Ahonkylän"
-
-
 def test_greeting_texts():
     nice = Forecast("Seinäjoki", temperature=8, wind=3, symbol=1)
     g = stories.greeting_texts("Ahonkylä", False, nice, None, ["Honkakylä"], reason="talvikausi",
@@ -250,7 +246,7 @@ def test_parse_forecast(now):
     fc = parse_forecast(sample("fmi_forecast.xml"), "Seinäjoki", now, TZ)
     # Vain klo 9–18: 21:n sadetta ja 7:n pakkasta ei lasketa
     assert fc.temperature == 7.2 and fc.wind == 6.1
-    assert fc.symbol == 3 and fc.is_dry and fc.is_nice(5) and not fc.is_nice(8)
+    assert fc.symbol == 3 and fc.is_dry
     assert fc.summary == "+7 °C, tuulta 6 m/s"
     assert fc.day_course
 

@@ -742,10 +742,6 @@ def _rows_story(brand: Brand, title: str, subtitle: str, count: int, make_lines,
     return Story(data, f"{name}.{ext}", caption)
 
 
-def render_club_week(brand: Brand, blocks: list["CompetitionBlock"], won: list[str], today: date | None = None) -> bytes:
-    return _render_rows(brand, WEEK_TITLE, "", len(blocks), lambda n: _week_lines(blocks[:n], won), today)
-
-
 def _week_background(brand: Brand, today: date | None) -> Image.Image:
     """Kesäkuva kesällä, talvikuva talvella (tummennettuna), muuten tavallinen tausta."""
     if not brand.template:
@@ -1012,16 +1008,6 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
                     daylight=daylight if nice and not storm else "", day=day, level=level or "",
                     icon=icon_for_symbol(forecast.symbol) if forecast is not None else "",
                     sun=tuple(sun) if nice and not storm and sun and all(sun) else ())
-
-
-def _genitive(name: str) -> str:
-    """Radan paikannimen genetiivi: "Ahonkylä Disc Golf" -> "Ahonkylän".
-
-    Otetaan nimen ensimmäinen sana (paikannimi) ja lisätään vokaaliloppuiseen n.
-    Muuten käytetään kaksoispistettä (esim. "Törnävä" -> "Törnävän", "Kalev" -> "Kalev:n").
-    """
-    place = (name or "").split()[0] if (name or "").split() else ""
-    return place + "n" if place and place[-1].lower() in "aeiouyäö" else f"{place}:n"
 
 
 def _ease(t: float) -> float:
