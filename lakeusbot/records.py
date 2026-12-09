@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from .models import Kind
+from .tulos import par_text, score   # noqa: F401 - muut moduulit käyttävät records.par_text/score
 
 # Metrixin kisatyypit (api.php: Competition.Type), joita tarvitaan kertahaussa, kun kisaa
 # ei ole botin kisalistassa: 6 = parikisa, 10–13 = PDGA-kisa (C, B, A, L).
@@ -74,18 +75,6 @@ def competition_title(name: str) -> str:
     if len(parts) >= 2 and (m := _ROUND_RE.match(parts[-1])):
         return f"{clean_title(parts[-2])}, kierros {m.group(2)}"
     return clean_title(name)
-
-
-def par_text(to_par: int) -> str:
-    """−10, E tai +3 (oikea miinusmerkki)."""
-    if to_par == 0:
-        return "E"
-    return f"+{to_par}" if to_par > 0 else f"−{abs(to_par)}"
-
-
-def score(total: int, to_par: int) -> str:
-    """Tulos parin suhteen ja heitot suluissa: "−10 (51)"."""
-    return f"{par_text(to_par)} ({total})"
 
 
 def date_fi(iso: str) -> str:

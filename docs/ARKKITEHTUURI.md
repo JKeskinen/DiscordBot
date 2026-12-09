@@ -43,6 +43,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/calendar_sync.py` · `services/gcal.py` · `cogs/calendar.py` | Nettisivun kisakalenterit Google-kalenteriin (docs/KALENTERI.md) |
 | `lakeusbot/visitors.py` | Kotiradan kävijälaskuri: Google-taulukon luku (gviz), tilastot ja raporttien tekstit |
 | `lakeusbot/cogs/visitors.py` | Kävijälaskurin tila `/rata`-komentoon sekä viikko- ja kuukausiraportin automaattinen julkaisu |
+| `lakeusbot/tulos.py` | Tulosten muoto yhdessä paikassa: ± parista ensin ja heitot suluissa ("−3 (58)"), etumerkit ja järjestysarvot. Kaikki raportit ja komennot käyttävät tätä |
 | `lakeusbot/records.py` | Tulosarkisto ja rataennätys: mitkä kierrokset lasketaan, nykyinen ennätys, historia ja uutisrivi raportteihin |
 | `lakeusbot/cogs/records.py` | `/rataennatys nayta`, `/rataennatys aseta`, `/rataennatys poista` |
 | `lakeusbot/player_stats.py` | Pelaajan rating-infoteksti (`/pelaaja profiili`), seuran keskiarvo ja sija; ratinghistoria tauluun `metrix_ratings` |
