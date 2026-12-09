@@ -243,27 +243,6 @@ def under_systemd() -> bool:
     return bool(os.environ.get("INVOCATION_ID"))
 
 
-WATCHDOG_SCRIPT = "run_lakeusbot.ps1"   # LAKEUSPC:n vahtiskripti, joka käynnistää botin aina uudelleen
-
-
-def watchdog_running() -> bool:
-    """Onko koneella käynnissä vahtiskripti (run_lakeusbot.ps1), joka käynnistää botin uudelleen.
-
-    Silloin uudelleenkäynnistyksessä botti vain sammuu, ja vahti käynnistää uuden. Jos botti
-    käynnistäisi myös itse uuden, vahti yrittäisi turhaan minuutin välein ("Botti on jo
-    käynnissä" -rivit lokissa). Tarkistus vain Windowsissa; virhetilanteessa False."""
-    if os.name != "nt":
-        return False
-    query = ("Get-CimInstance Win32_Process -Filter \"Name='powershell.exe' OR Name='pwsh.exe'\" | "
-             "ForEach-Object { $_.CommandLine }")
-    try:
-        res = subprocess.run(["powershell.exe", "-NoProfile", "-Command", query], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", timeout=30, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return WATCHDOG_SCRIPT.lower() in res.stdout.lower()
-
-
 def successor_command(argv: list[str] | None = None) -> list[str]:
     """Komento, jolla uusi kopio käynnistetään samoilla valinnoilla kuin nykyinen."""
     args = [a for a in (sys.argv[1:] if argv is None else argv) if a != WAIT_FLAG]
