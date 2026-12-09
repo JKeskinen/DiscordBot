@@ -719,14 +719,17 @@ def _rows_frames(brand: Brand, layer: Image.Image, bands: list[tuple[int, int]],
 
 
 def _rows_story(brand: Brand, title: str, subtitle: str, count: int, make_lines, today: date | None,
-                name: str, caption: str, animate: bool = True, kind: str = "", credit: str = "") -> Story:
+                name: str, caption: str, animate: bool = True, kind: str = "", credit: str = "",
+                still: bool = False) -> Story:
     """Tulostarina animoituna videona (MP4, ilman ffmpegiä GIF) tai kuvana (animate=False).
 
     `kind` = STORY_PHOTOS-tyyppi, jonka kuvaa käytetään (oletus tarinan nimen mukaan).
     `credit` = kuvan oikeuksien omistaja, näytetään pienellä alareunassa.
+    `still` = lisäksi pysäytyskuva (PNG) Facebookin kuvajulkaisuun (Story.still).
     """
+    image = _render_rows(brand, title, subtitle, count, make_lines, today, credit) if still or not animate else b""
     if not animate:
-        return Story(_render_rows(brand, title, subtitle, count, make_lines, today, credit), f"{name}.png", caption)
+        return Story(image, f"{name}.png", caption, still=image)
     kind = kind or STORY_PHOTO_KINDS.get(name, "tulokset")
     photo = None if brand.template or brand.video else _story_photo(brand, kind, today)
     if photo:
@@ -739,7 +742,7 @@ def _rows_story(brand: Brand, title: str, subtitle: str, count: int, make_lines,
     else:
         layer, bands = _with_credit(_rows_layer(brand, title, subtitle, count, make_lines), credit)
         data, ext = encode_video(_rows_frames(brand, layer, bands, today), fps=ROWS_FPS, crf=VIDEO_CRF)
-    return Story(data, f"{name}.{ext}", caption)
+    return Story(data, f"{name}.{ext}", caption, still=image)
 
 
 def _week_background(brand: Brand, today: date | None) -> Image.Image:
@@ -2170,5 +2173,6 @@ def season_summary_stories(brand: Brand, summary: "Summary", animate: bool = Tru
     names = {1: f"kausi-{summary.season}", 2: f"kausi-{summary.season}-karki", 3: f"kausi-{summary.season}-seura"}
     subtitles = {1: f"{summary.course} – kiitos kaikille!", 2: summary.course, 3: summary.course}
     return [_rows_story(brand, video_title(summary, v), subtitles[v], 1, lambda n, v=v: story_lines(summary, v),
-                        None, names[v], caption(summary, brand.hashtag, video=v), animate, kind="tulokset")
+                        None, names[v], caption(summary, brand.hashtag, video=v), animate, kind="tulokset",
+                        still=True)
             for v in (1, 2, 3)]

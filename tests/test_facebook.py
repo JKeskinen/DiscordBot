@@ -114,3 +114,48 @@ async def test_facebook_only(monkeypatch):
     ok, _ = await cog.publish_story(Story(b"mp4", "v.mp4", "Raportti", still=b"png"), auto=False, feed=True,
                                     instagram=False)
     assert ok and calls == ["fb-tarina", "fb-julkaisu"]
+
+
+async def test_photos_post():
+    """Kauden kooste kuvina: kuvat julkaisemattomina, sitten yksi julkaisu, jossa ne kaikki."""
+    import json
+
+    session = FakeSession([(200, {"id": "a"}), (200, {"id": "b"}), (200, {"id": "555_7"})])
+    client = FacebookClient(session, "555", "t")
+    assert await client.publish_photos_post([b"\x89PNG", b"\x89PNG"], "Kausi") == "555_7"
+    _, url, kw = session.calls[-1]
+    assert url.endswith("/555/feed") and kw["data"]["message"] == "Kausi"
+    assert json.loads(kw["data"]["attached_media[1]"]) == {"media_fbid": "b"}
+
+
+async def test_social_carousel(monkeypatch):
+    """Kauden kooste: Instagramiin karuselli videoista, Facebook-sivulle pysäytyskuvat, yksi saate."""
+    from types import SimpleNamespace
+
+    from lakeusbot.cogs import social
+    from lakeusbot.stories import Story
+
+    calls = []
+
+    class IG:
+        configured = True
+
+        async def publish_carousel_videos(self, videos, caption):
+            calls.append(("ig", videos, caption))
+
+    class FB:
+        configured = True
+
+        async def publish_photos_post(self, images, message):
+            calls.append(("fb", images, message))
+
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(config=SimpleNamespace())
+    monkeypatch.setattr(social.Social, "instagram", property(lambda self: IG()))
+    monkeypatch.setattr(social.Social, "facebook", property(lambda self: FB()))
+    stories = [Story(b"mp4-1", "kausi-2026.mp4", "Kausi luvuin\n\n#frisbeegolf #lakeus", still=b"png1"),
+               Story(b"mp4-2", "kausi-2026-karki.mp4", "Kärki\n\n#frisbeegolf #lakeus", still=b"png2")]
+    notes = await cog.publish_carousel(stories)
+    assert calls[0] == ("ig", [b"mp4-1", b"mp4-2"], "Kausi luvuin\n\nKärki\n\n#frisbeegolf #lakeus")
+    assert calls[1] == ("fb", [b"png1", b"png2"], "Kausi luvuin\n\nKärki")
+    assert len(notes) == 2 and "karusellina" in notes[0]

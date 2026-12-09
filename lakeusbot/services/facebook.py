@@ -23,6 +23,7 @@ Ryhmiin julkaiseminen ei ole mahdollista: Meta poisti ryhmien rajapinnan kokonaa
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from dataclasses import dataclass
 
@@ -160,6 +161,20 @@ class FacebookClient:
         log.info("Julkaistu Facebook-sivulle: %s", post_id)
         return post_id
 
+
+    async def publish_photos_post(self, images: list[bytes], message: str) -> str:
+        """Usean kuvan julkaisu sivun syötteeseen (esim. kauden kooste kuvina). Palauttaa julkaisun id:n."""
+        self._need_config()
+        ids = []
+        for i, image in enumerate(images, 1):
+            photo = await self._upload_photo(image, f"kuva-{i}.png", {"published": "false"}, f"kuvan {i} lähetys")
+            ids.append(photo.get("id", ""))
+        data = {"message": message, "access_token": self.token}
+        data.update({f"attached_media[{i}]": json.dumps({"media_fbid": pid}) for i, pid in enumerate(ids)})
+        done = await self._json("POST", f"{GRAPH}/{self.page_id}/feed", "kuvajulkaisu", data=data)
+        post_id = str(done.get("id", ""))
+        log.info("Julkaistu Facebook-sivulle (%d kuvaa): %s", len(ids), post_id)
+        return post_id
 
 def post_url(post_id: str) -> str:
     """Julkaisun osoite Facebookissa (sivun_id_julkaisun_id)."""

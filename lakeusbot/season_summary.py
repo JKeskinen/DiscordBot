@@ -16,10 +16,10 @@ pelanneet saavat sijan.
 Videot (Juho 9.12.2026, pelaajat esiin, nimet saavat näkyä myös Instagramissa ja Facebookissa):
 
     1. Kausi luvuin: kisat tyypeittäin, osallistumiset, eri pelaajat, keskimäärin per kisa,
-       suurin kisa, vilkkain kuukausi, eri luokkavoittajat
+       suurin kisa, vilkkain kuukausi
     2. Kauden kärki: TOP5 kierrokset (pelaajan paras), rataennätys ja sen kehitys kaudella,
        TOP5 eniten kisoja, TOP5 palkintosijat (voitot), TOP5 keskiarvosijoitus (väh. MIN_EVENTS kisaa)
-    3. Seura: seuranmestarit, suurin ratingin nousija jäsenistä, tiukin voitto,
+    3. Seura: seuranmestarit, TOP5 ratingin nousijat jäsenistä (vain kauden alussa ratingin omanneet),
        paras kierros omaan keskiarvoon nähden, kiitos väyläisännille
 
 Tulokset aina parin suhteen ensin, heitot suluissa: "−10 (51)".
@@ -116,7 +116,6 @@ class Summary:
     per_event: float
     biggest: tuple[str, int] | None                       # (kisa, osallistujia)
     busiest_month: tuple[str, int] | None                 # (kuukausi, kisoja)
-    class_winners: int                                    # eri pelaajia, jotka voittivat luokkansa
     # 2. Kauden kärki
     top_rounds: list[tuple[str, int, int, str, str]]      # (nimi, par, heitot, kisa, päivä)
     record: RecordRound | None
@@ -126,8 +125,7 @@ class Summary:
     best_average: list[tuple[str, float, int]]            # (nimi, keskiarvosija, kisoja)
     # 3. Seura
     champions: list[tuple[str, str, int, int]]            # (luokka, nimi, par, heitot)
-    riser: tuple[str, float, float] | None                # (nimi, rating kauden alussa, lopussa)
-    tightest: tuple[str, str, str, str, str, int] | None  # (kisa, päivä, luokka, voittaja, toinen, ero)
+    risers: list[tuple[str, float, float]]                # (nimi, rating kauden alussa, lopussa), suurin nousu ensin
     best_vs_average: tuple[str, int, int, float, str] | None   # (nimi, par, heitot, oma ka, kisa)
     hosts: list[str]
 
@@ -221,7 +219,6 @@ def summarize(season: int, course: str, rows: list[Row], record_rounds: list[Rec
     podiums: dict[str, int] = defaultdict(int)
     wins: dict[str, int] = defaultdict(int)
     champions: list[tuple[str, str, int, int]] = []
-    tight: list[tuple] = []
     best_round: dict[str, tuple[int, int, str, str]] = {}
     own_rounds: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
 
@@ -243,23 +240,15 @@ def summarize(season: int, course: str, rows: list[Row], record_rounds: list[Rec
                 if r.key not in best_round or r.to_par < best_round[r.key][0]:
                     best_round[r.key] = (r.to_par, r.total, ev.title, r.played_on)
         table = standings(ev)
-        by_class: dict[str, list[Placed]] = defaultdict(list)
         for p in table:
             names[p.key] = p.name
             places[p.key].append(p.place)
-            by_class[p.class_name].append(p)
             if p.place <= 3:
                 podiums[p.key] += 1
             if p.place == 1:
                 wins[p.key] += 1
                 if ev.category == SM:
                     champions.append((p.class_name, p.name, p.to_par, p.total))
-        for cls, ps in by_class.items():
-            first = [p for p in ps if p.place == 1]
-            rest = sorted((p.to_par for p in ps if p.place > 1))
-            if len(first) == 1 and rest:      # jaettu voitto ei ole "tiukka voitto"
-                tight.append((rest[0] - first[0].to_par, -len(ps), ev.played_on, ev.title, cls, first[0].name,
-                              next(p.name for p in ps if p.place > 1 and p.to_par == rest[0])))
 
     # 1. Kausi luvuin
     biggest = max(sizes, key=lambda t: t[1], default=None)
@@ -276,12 +265,9 @@ def summarize(season: int, course: str, rows: list[Row], record_rounds: list[Rec
                           key=lambda t: (t[1], -t[2], t[0]))
 
     # 3. Seura
-    risers = [(n, a, b) for n, a, b in (ratings or {}).values() if a is not None and b is not None and b > a]
-    riser = max(risers, key=lambda t: t[2] - t[1], default=None)
-    tightest = None
-    if tight:
-        margin, _, day, title, cls, winner, second = min(tight)
-        tightest = (title, day, cls, winner, second, margin)
+    # Nousijat: vain pelaajat, joilla oli rating jo ennen kautta (uuden pelaajan ensimmäinen rating ei ole nousu).
+    risers = sorted(((n, a, b) for n, a, b in (ratings or {}).values() if a is not None and b is not None and b > a),
+                    key=lambda t: (-(t[2] - t[1]), t[0]))
     candidates = []
     for k, rs in own_rounds.items():
         if len(rs) >= MIN_ROUNDS and min(par for par, _, _ in rs) < sum(par for par, _, _ in rs) / len(rs):
@@ -294,10 +280,9 @@ def summarize(season: int, course: str, rows: list[Row], record_rounds: list[Rec
         season=season, course=course, counts=counts, participations=participations, players=len(everyone),
         per_event=participations / len(events) if events else 0.0,
         biggest=biggest, busiest_month=(MONTHS[month[0] - 1], month[1]) if month else None,
-        class_winners=len(wins),
         top_rounds=_top(top_rounds, value=lambda it: it[1]), record=current_record(record_rounds),
         record_steps=season_steps, most_events=_top(most_events), most_podiums=_top(most_podiums),
-        best_average=best_average[:TOP], champions=sorted(champions, key=lambda c: (c[2], c[0])), riser=riser, tightest=tightest,
+        best_average=best_average[:TOP], champions=sorted(champions, key=lambda c: (c[2], c[0])), risers=risers[:TOP],
         best_vs_average=best_vs[2:] if best_vs else None, hosts=list(hosts or []),
     )
 
@@ -337,10 +322,6 @@ def _ranked(items: list[tuple], *cols: int) -> list[tuple[str, tuple]]:
     return list(zip(rank_texts([tuple(it[c] for c in cols) for it in items]), items))
 
 
-def _heitto(n: int) -> str:
-    return f"{n} heitto" if n == 1 else f"{n} heittoa"
-
-
 def video_title(s: Summary, video: int) -> str:
     return VIDEO_TITLES[video].format(course=s.course, season=s.season)
 
@@ -356,8 +337,6 @@ def sections(s: Summary) -> list[tuple[int, str, list[str]]]:
         lines.append(f"Suurin kisa: {s.biggest[0]} ({s.biggest[1]} pelaajaa).")
     if s.busiest_month:
         lines.append(f"Vilkkain kuukausi: {s.busiest_month[0]} ({s.busiest_month[1]} kisaa).")
-    if s.class_winners:
-        lines.append(f"Eri luokkavoittajia {s.class_winners}.")
     out.append((1, "Kausi luvuin", lines))
     # 2. Kauden kärki
     if s.top_rounds:
@@ -383,13 +362,9 @@ def sections(s: Summary) -> list[tuple[int, str, list[str]]]:
     if s.champions:
         out.append((3, f"Seuranmestarit {s.season}",
                     [f"{cls}: {name} {score(tot, par)}" for cls, name, par, tot in s.champions]))
-    if s.riser:
-        n, a, b = s.riser
-        out.append((3, "Suurin ratingin nousu", [f"{n} +{_rating(b - a)} ({_rating(a)} → {_rating(b)})"]))
-    if s.tightest:
-        title, day, cls, winner, second, margin = s.tightest
-        out.append((3, "Tiukin voitto", [f"{winner} voitti luokan {cls} {margin} heiton erolla "
-                                         f"({second} toinen), {title} {date_fi(day)}"]))
+    if s.risers:
+        out.append((3, "Suurimmat ratingin nousut", [f"{i}. {n} +{_rating(b - a)} ({_rating(a)} → {_rating(b)})"
+                                                    for i, (n, a, b) in enumerate(s.risers, 1)]))
     if s.best_vs_average:
         n, par, tot, avg, title = s.best_vs_average
         out.append((3, "Paras kierros omaan tasoon nähden",
@@ -433,8 +408,6 @@ def story_lines(s: Summary, video: int) -> list[tuple[str, str, str]]:
             block("Suurin kisa", [("player", s.biggest[0], f"{s.biggest[1]} pelaajaa")])
         if s.busiest_month:
             block("Vilkkain kuukausi", [("player", s.busiest_month[0].capitalize(), f"{s.busiest_month[1]} kisaa")])
-        if s.class_winners:
-            block("Luokkavoittajia", [("player", "Eri pelaajia voitti luokkansa", str(s.class_winners))])
     elif video == 2:
         block("Parhaat kierrokset", [("player", f"{i}. {n}", score(tot, par))
                                      for i, (n, par, tot, _, _) in _ranked(s.top_rounds, 1)])
@@ -451,14 +424,8 @@ def story_lines(s: Summary, video: int) -> list[tuple[str, str, str]]:
     else:
         block(f"Seuranmestarit {s.season}", [("player", f"{cls}: {name}", score(tot, par))
                                              for cls, name, par, tot in s.champions])
-        if s.riser:
-            n, a, b = s.riser
-            block("Suurin ratingin nousu", [("player", n, f"+{_rating(b - a)}"),
-                                            ("info", f"{_rating(a)} → {_rating(b)}", "")])
-        if s.tightest:
-            title, day, cls, winner, second, margin = s.tightest
-            block("Tiukin voitto", [("player", f"{winner} ({cls})", _heitto(margin)),
-                                    ("info", f"{title} {date_fi(day)}", "")])
+        block("Ratingin nousijat", [("player", f"{i}. {n}", f"+{_rating(b - a)} ({_rating(a)} → {_rating(b)})")
+                                    for i, (n, a, b) in enumerate(s.risers, 1)])
         if s.best_vs_average:
             n, par, tot, avg, title = s.best_vs_average
             block("Paras kierros omaan tasoon", [("player", n, score(tot, par)),

@@ -48,7 +48,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/records.py` | Tulosarkisto ja rataennätys: mitkä kierrokset lasketaan, nykyinen ennätys, historia ja uutisrivi raportteihin |
 | `lakeusbot/cogs/records.py` | `/rataennatys nayta`, `/rataennatys aseta`, `/rataennatys poista` |
 | `lakeusbot/player_stats.py` | Pelaajan rating-infoteksti (`/pelaaja profiili`), seuran keskiarvo ja sija; ratinghistoria tauluun `metrix_ratings` |
-| `lakeusbot/season_summary.py` | Kotiradan kauden kooste tulosarkistosta (`/julkaisu formaatti:Kausikooste`): seuran ja SFL:n kisat, rataennätys, seuranmestarit ja kauden pelaajat |
+| `lakeusbot/season_summary.py` | Kotiradan kauden kooste tulosarkistosta (`/julkaisu formaatti:Kausikooste`): kolme tarinaa (kausi luvuin, kauden kärki, seura) ja julkaisussa karuselli (Instagram) / kuvat (Facebook). Ratingin nousijoita varten jäsenten ratinghistoria: `/paivita mita:Seuran jäsenten ratinghistoria` |
 | `lakeusbot/bagtag.py` · `bagtag_image.py` · `cogs/bagtag.py` | Bagtag-kilpailu: vaihtosäännöt, tagin kuva (fontit `lakeusbot/assets/fonts/`) ja `/bagtag`. Tagit päivittyvät tulosten haussa (`jobs._bagtag`) |
 | `lakeusbot/cogs/players.py` | `/pelaaja profiili`, `/pelaaja linkita`, `/pelaaja poista` |
 | `lakeusbot/cogs/discs.py` | `/kiekko`, `/lentonumerot` |
