@@ -91,6 +91,7 @@ REFRESH_CHOICES = [
     app_commands.Choice(name="Päivittäinen kooste (lähetä nyt)", value="digest"),
     app_commands.Choice(name="Nettisivun kisakalenterit", value="calendar"),
     app_commands.Choice(name="Seuran jäsenet ja CLUB-roolit (Metrix)", value="club"),
+    app_commands.Choice(name="Seuran jäsenten ratinghistoria (kaikki jäsenet, n. 4 min)", value="ratings"),
 ]
 
 BOT_ACTIONS = [
@@ -169,6 +170,15 @@ class Admin(commands.Cog):
                 total = len([i for i in (await self.db.get_setting("club.metrix_members") or "").split(",") if i])
                 text = (f"Seuran Metrix-jäsenlista haettu: {total} jäsentä ({new} uutta), CLUB-roolit tarkistettu. "
                         "Muutokset näkyvät ylläpidon kanavalla.")
+            elif mita.value == "ratings":
+                # Kertahaku: kaikkien nykyisten jäsenten ratinghistoria (muuten haetaan ma klo 3 ja pelanneille 21:30).
+                ids = [i for i in (await self.db.get_setting("club.metrix_members") or "").split(",")
+                       if i and i not in cfg.club_exclude_members]
+                if self.bot.metrix is None:
+                    text = "Metrix-kirjautuminen ei ole käytössä, joten ratingeja ei haettu."
+                else:
+                    done = await jobs.update_ratings(ids)
+                    text = f"Ratinghistoria haettu {done} / {len(ids)} jäseneltä."
             elif mita.value == "calendar":
                 calendar = self.bot.get_cog("Calendar")
                 text = await calendar.refresh_text() if calendar else "Kalenteriosa ei ole käytössä."

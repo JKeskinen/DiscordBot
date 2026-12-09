@@ -33,7 +33,6 @@ def test_summary_numbers():
     assert s.participations == 5 * 3 + 2 + 2 and s.players == 5      # Zz ei mukana
     assert s.per_event == 19 / 7
     assert s.biggest[1] == 3 and s.busiest_month == ("kesäkuu", 5)
-    assert s.class_winners == 2                                       # Aa viikkarit, Bb seuranmestaruus
 
 
 def test_summary_top_lists():
@@ -48,18 +47,17 @@ def test_summary_top_lists():
 
 
 def test_summary_club_section():
-    ratings = {"a": ("Aa", 900.0, 910.0), "b": ("Bb", 880.0, 902.0), "c": ("Cc", 850.0, None)}
+    ratings = {"a": ("Aa", 900.0, 910.0), "b": ("Bb", 880.0, 902.0), "c": ("Cc", 850.0, None), "d": ("Dd", 900, 890)}
     s = ss.summarize(2026, "Ahonkylä", data(), [], ratings=ratings, hosts=["Lakka"])
     assert s.champions == [("Avoin", "Bb", -3, 119)]                  # kierrosten summa, A ei pelannut kaikkia
-    assert s.riser == ("Bb", 880.0, 902.0)
-    assert s.tightest[2:] == ("Avoin", "Aa", "Bb", 3)               # SM:ssä Aa ei saanut sijaa
+    assert s.risers == [("Bb", 880.0, 902.0), ("Aa", 900.0, 910.0)]   # laskija ja puuttuva loppu pois
     assert s.best_vs_average[:3] == ("Aa", -5, 56)                     # ka (5×−5 −3) / 6
     assert "(oma keskiarvo −4,7)" in ss.caption(s)
     text = ss.caption(s)
     assert "5 viikkaria, 1 parikisa ja seuranmestaruus." in text
     assert "Avoin: Bb −3 (119)" in text and "Kiitos väyläisännät:\nLakka" in text
     assert "Pörriäisten" not in text
-    assert "Bb +22 (880 → 902)" in text
+    assert "1. Bb +22 (880 → 902)" in text and "Tiukin" not in text and "luokkavoittaj" not in text
 
 
 def test_caption_per_video_and_plain_counts():
@@ -83,6 +81,7 @@ def test_story_lines_have_all_videos():
     assert "Eri pelaajia" in texts[1]
     assert "Parhaat kierrokset" in texts[2] and "Paras keskiarvosijoitus" in texts[2]
     assert "Seuranmestarit 2026" in texts[3] and "Kiitos väyläisännät!" in texts[3]
+    assert "Ratingin nousijat" in texts[3] and "1. Bb" in texts[3]
 
 
 def test_stories_render():
@@ -90,7 +89,7 @@ def test_stories_render():
     s = ss.summarize(2026, "Ahonkylä", data(), [])
     stories = season_summary_stories(Brand.from_config("Lakeus Disc Golf", "#ffcd00", ""), s, animate=False)
     assert [st.filename for st in stories] == ["kausi-2026.png", "kausi-2026-karki.png", "kausi-2026-seura.png"]
-    assert all(st.data[:4] == b"\x89PNG" for st in stories)
+    assert all(st.data[:4] == b"\x89PNG" and st.still == st.data for st in stories)
 
 
 async def test_build_season_summary_command(db, now, monkeypatch):
@@ -122,7 +121,12 @@ async def test_build_season_summary_command(db, now, monkeypatch):
     cog = social.Social.__new__(social.Social)
     cog.bot = SimpleNamespace(config=config, now=lambda: now)
     cog.db = db
+    from datetime import date
+    await db.set_setting("club.metrix_members", "a,b,new")
+    await db.save_ratings("a", [(date(2025, 9, 1), 900.0), (date(2026, 9, 1), 925.0), (date(2027, 1, 5), 990.0)])
+    await db.save_ratings("new", [(date(2026, 6, 1), 700.0), (date(2026, 9, 1), 820.0)])   # uusi: ei nousija
     stories, error = await cog.build_season_summary("2026")
     assert stories == ["tarina"] and error == ""
     s = seen["summary"]
     assert s.counts["viikkari"] == 2 and s.hosts == ["POP Pankki Lakeus"]
+    assert [(n, a, b) for n, a, b in s.risers] == [("a", 900.0, 925.0)]   # kauden 2027 arvo ei mukana

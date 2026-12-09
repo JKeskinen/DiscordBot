@@ -57,7 +57,7 @@ import dataclasses
 import io
 import logging
 import re
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -86,7 +86,6 @@ from ..weekly_report import build_report, parse_hosts, season_hosts, split_messa
 from ..weather_fx import SKIES
 from .. import season_summary
 from ..bagtag import MEMBERS_KEY
-from ..player_stats import season_start
 from ..stories import (
     ADDED_PHOTO_KINDS,
     season_summary_stories,
@@ -579,6 +578,30 @@ class Social(commands.Cog):
                 notes.append(f"Facebook-julkaisu epäonnistui: {exc}")
         return ok, notes
 
+    async def publish_carousel(self, stories: list[Story], instagram: bool = True,
+                               facebook: bool = True) -> list[str]:
+        """Tarinat yhtenä julkaisuna: Instagramiin karuselli (videot), Facebook-sivulle kuvat. Palauttaa viestit."""
+        text = "\n\n".join(discord_text_full(s.caption) for s in stories)
+        tags = next((line for s in stories for line in s.caption.splitlines() if line.startswith("#")), "")
+        notes = []
+        if instagram and self.instagram.configured:
+            try:
+                videos = [s.data if s.filename.endswith(".mp4") else await render.run(still_video, s.data)
+                          for s in stories]
+                await self.instagram.publish_carousel_videos(videos, f"{text}\n\n{tags}".strip())
+                notes.append(f"Julkaistu Instagramiin karusellina ({len(videos)} sivua).")
+            except Exception as exc:
+                log.warning("Instagram-karuselli epäonnistui: %r", exc)
+                notes.append(f"Instagram-karuselli epäonnistui: {exc}")
+        if facebook and self.facebook.configured:
+            try:
+                await self.facebook.publish_photos_post([s.still or s.data for s in stories], text)
+                notes.append(f"Julkaistu Facebook-sivulle kuvina ({len(stories)} kuvaa).")
+            except Exception as exc:
+                log.warning("Facebook-kuvajulkaisu epäonnistui: %r", exc)
+                notes.append(f"Facebook-kuvajulkaisu epäonnistui: {exc}")
+        return notes
+
     async def publish_instagram(self, story: Story) -> str:
         """Julkaisee tarinan Instagramiin. Kuva muutetaan ensin lyhyeksi videoksi. Palauttaa julkaisun id:n."""
         video = story.data
@@ -631,7 +654,8 @@ class Social(commands.Cog):
             return
         # tervehdykset ja kävijäraportit kelikanavalle, muut tuloskanavalle
         channel = "social" if fmt_ in ("keli", "juhla", "kavijat_viikko", "kavijat_kk", "kavijat_kausi") else "results"   # kausi: tuloskanava
-        await self._deliver(interaction, stories, target, feed=fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi"), channel=channel)
+        await self._deliver(interaction, stories, target, feed=fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi"),
+                            channel=channel, carousel=fmt_ == "kausi")
         if fmt_ == "keli" and self.forecast_error:
             await interaction.followup.send(
                 f"Huom: sääennustetta ei saatu, joten videossa ei ole säätä eikä sääefektejä. Syy: {self.forecast_error}",
@@ -694,7 +718,7 @@ class Social(commands.Cog):
         return [], f"Tuntematon formaatti: {fmt_}"
 
     async def build_season_summary(self, year: str | None = None) -> tuple[list[Story], str]:
-        """Kotiradan kauden kooste tulosarkistosta (season_summary.py). Kolme tarinaa.
+        """Kotiradan kauden kooste tulosarkistosta (season_summary.py). Kolme tarinaa (julkaisussa myös karuselli).
 
         `year` = kausi (kisa-kentästä, esim. "2026"); oletus: kuluva vuosi lokakuusta alkaen, muuten edellinen.
         """
@@ -722,24 +746,29 @@ class Social(commands.Cog):
     async def season_ratings(self, season: int) -> dict[str, tuple[str, float | None, float | None]]:
         """Seuran nykyisten Metrix-jäsenten rating kauden alussa ja lopussa (metrix_ratings-taulusta).
 
-        Alku = player_stats.season_start (sama kuin /pelaaja profiilissa), loppu = viimeisin arvo vuoden lopussa.
+        Alku = viimeisin rating ennen kauden vuotta, loppu = viimeisin rating vuoden lopussa. Pelaaja, jolla ei
+        ollut ratingia ennen kautta (uusi pelaaja), jätetään pois: hänen ensimmäinen ratinginsa ei ole nousu.
+        Ratinghistoria haetaan kaikille jäsenille kerralla komennolla /paivita mita:Seuran ratingit.
         """
         ids = [i for i in (await self.db.get_setting(MEMBERS_KEY) or "").split(",")
                if i and i not in self.bot.config.club_exclude_members]
         names = dict(await self.db.club_members())
-        end_day = date(season, 12, 31)
         out = {}
         for mid in ids:
-            history = [(d, r) for d, r in await self.db.rating_history(mid) if d <= end_day]
-            if history:
-                out[mid] = (names.get(mid, mid), season_start(history, end_day), history[-1][1])
+            history = await self.db.rating_history(mid)
+            before = [r for d, r in history if d.year < season]
+            during = [r for d, r in history if d.year <= season]
+            if before and during:
+                out[mid] = (names.get(mid, mid), before[-1], during[-1])
         return out
 
     async def _deliver(self, interaction: discord.Interaction, stories: list[Story], target: str, feed: bool = False,
-                       channel: str = "results") -> None:
+                       channel: str = "results", carousel: bool = False) -> None:
         """Esikatselu vain komennon antajalle, tai julkaisu Discordin tuloskanavalle ja/tai Instagramiin.
 
         `feed` = Instagramiin myös tavallisena julkaisuna (Reel), kuten kotiradan viikkarin tulokset.
+        `carousel` = tarinoiden lisäksi yksi yhteinen julkaisu: Instagramiin karuselli, Facebook-sivulle kuvat
+        (kauden kooste).
         """
         if target == "esikatselu":
             for story in stories:
@@ -760,6 +789,8 @@ class Social(commands.Cog):
                 for story in stories:
                     _, msgs = await self.publish_story(story, auto=False, feed=feed, instagram=False)
                     notes += msgs
+                if carousel:
+                    notes += await self.publish_carousel(stories, instagram=False)
         if target in ("instagram", "molemmat"):
             if not self.can_publish(auto=False):
                 notes.append("Instagram- ja Facebook-tunnuksia ei ole asetettu, joten someen ei julkaistu (docs/INSTAGRAM.md).")
@@ -767,6 +798,8 @@ class Social(commands.Cog):
                 for story in stories:
                     _, msgs = await self.publish_story(story, auto=False, feed=feed)
                     notes += msgs
+                if carousel:
+                    notes += await self.publish_carousel(stories)
         await interaction.followup.send("\n".join(notes), ephemeral=True)
 
     # -------------------------------------------------------------- #

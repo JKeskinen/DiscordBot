@@ -142,21 +142,43 @@ class InstagramClient:
         """
         return await self._publish_video(video, {"media_type": "REELS", "share_to_feed": "true", "caption": caption[:2200]})
 
-    async def _publish_video(self, video: bytes, fields: dict[str, str]) -> str:
+    async def publish_carousel_videos(self, videos: list[bytes], caption: str) -> str:
+        """Karusellijulkaisu syötteeseen (2–10 videota, esim. kauden kooste). Palauttaa julkaisun id:n.
+
+        Kuvat vaatisivat julkisen verkko-osoitteen, joten jokainen sivu lähetetään videona
+        suoraan koneelta (resumable upload), samoin kuin tarinat.
+        """
+        if not 2 <= len(videos) <= 10:
+            raise InstagramError(f"Karusellissa pitää olla 2–10 sivua (nyt {len(videos)})")
+        children = [await self._upload_video({"media_type": "VIDEO", "is_carousel_item": "true"}, v) for v in videos]
+        parent = await self._json("POST", f"{GRAPH}/{self.user_id}/media", "karusellin luonti", data={
+            "media_type": "CAROUSEL", "children": ",".join(children), "caption": caption[:2200],
+            "access_token": self.token,
+        })
+        await self._wait_finished(parent["id"])
+        return await self._publish(parent["id"], "CAROUSEL")
+
+    async def _upload_video(self, fields: dict[str, str], video: bytes) -> str:
+        """Säiliö ja videon tavut suoraan koneelta; palauttaa käsitellyn säiliön id:n."""
         if not self.configured:
             raise InstagramError("Instagram-tunnuksia ei ole asetettu (INSTAGRAM_USER_ID, INSTAGRAM_ACCESS_TOKEN)")
-        # 1. Säiliö
         cid = await self._create_container(fields)
-        # 2. Videon tavut suoraan koneelta
         await self._json("POST", f"{RUPLOAD}/{cid}", "videon lähetys", data=video, headers={
             "Authorization": f"OAuth {self.token}", "offset": "0", "file_size": str(len(video)),
         })
-        # 3. Odotetaan käsittelyä ja julkaistaan
         await self._wait_finished(cid)
+        return cid
+
+    async def _publish_video(self, video: bytes, fields: dict[str, str]) -> str:
+        cid = await self._upload_video(fields, video)
+        return await self._publish(cid, fields.get("media_type", ""))
+
+    async def _publish(self, cid: str, media_type: str) -> str:
+        """Julkaisee käsitellyn säiliön."""
         published = await self._json("POST", f"{GRAPH}/{self.user_id}/media_publish", "julkaisu", data={
             "creation_id": cid, "access_token": self.token,
         })
-        log.info("Julkaistu Instagramiin (%s): %s", fields.get("media_type"), published.get("id"))
+        log.info("Julkaistu Instagramiin (%s): %s", media_type, published.get("id"))
         return published.get("id", "")
 
     async def _create_container(self, fields: dict[str, str]) -> str:

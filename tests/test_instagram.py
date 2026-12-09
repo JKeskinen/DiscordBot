@@ -114,3 +114,18 @@ async def test_check_connection():
                                   "1", "t").check()
     assert steps[-1][0] is False and "190" in steps[-1][1]
     assert (await InstagramClient(FakeSession([]), "", "").check())[0][0] is False
+
+
+async def test_publish_carousel_videos(monkeypatch):
+    """Kauden kooste: jokainen sivu videona suoraan koneelta, sitten CAROUSEL-säiliö ja julkaisu."""
+    monkeypatch.setattr(instagram, "POLL_SECONDS", 0)
+    child = [(200, {"id": "c"}), (200, {}), (200, {"status_code": "FINISHED"})]
+    session = FakeSession(child * 2 + [(200, {"id": "p"}), (200, {"status_code": "FINISHED"}), (200, {"id": "m1"})])
+    client = InstagramClient(session, "123", "t")
+    assert await client.publish_carousel_videos([b"v1", b"v2"], "Kausi") == "m1"
+    first = session.calls[0][2]["data"]
+    assert first["media_type"] == "VIDEO" and first["is_carousel_item"] == "true" and first["upload_type"] == "resumable"
+    parent = session.calls[6][2]["data"]
+    assert parent["media_type"] == "CAROUSEL" and parent["children"] == "c,c" and parent["caption"] == "Kausi"
+    with pytest.raises(InstagramError, match="2–10"):
+        await client.publish_carousel_videos([b"v"], "")
