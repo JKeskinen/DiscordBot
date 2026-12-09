@@ -4,7 +4,7 @@
 
     Metrix-ratingisi on 870 (+4). Tänä vuonna nousua on +25 (845 → 870).
     Viimeisten 5 kierroksen keskiarvo on 885, joten rating on todennäköisesti nousussa.
-    Seurassa olet 12. / 54, ja seuran keskiarvo on 842.
+    Seurassa on 83 jäsentä. Ratingillisista (54) olet 12., ja heidän keskiarvonsa on 842.
 
 Paras kierros ja viimeisimmät kierrokset näkyvät profiilin kentissä (cogs/players.py).
 
@@ -62,11 +62,13 @@ def forecast(player: MetrixPlayer) -> tuple[float, str] | None:
 @dataclass
 class ClubRatings:
     average: float
-    count: int
+    count: int                   # jäsenet, joilla on Metrix-rating (keskiarvo ja sija lasketaan näistä)
     rank: int | None = None      # pelaajan sija seurassa (1 = paras), jos hän on jäsen
+    members: int = 0             # kaikki seuran Metrix-jäsenet (myös ilman ratingia)
 
 
-def club_ratings(ratings: dict[str, float], metrix_id: str, own: float | None) -> ClubRatings | None:
+def club_ratings(ratings: dict[str, float], metrix_id: str, own: float | None,
+                 members: int = 0) -> ClubRatings | None:
     """Seuran keskiarvo ja pelaajan sija. `ratings` = jäsenten viimeisimmät ratingit."""
     values = dict(ratings)
     if own is not None and metrix_id in values:
@@ -77,7 +79,7 @@ def club_ratings(ratings: dict[str, float], metrix_id: str, own: float | None) -
     rank = None
     if metrix_id in values:
         rank = 1 + sum(1 for v in values.values() if v > values[metrix_id])
-    return ClubRatings(average=avg, count=len(values), rank=rank)
+    return ClubRatings(average=avg, count=len(values), rank=rank, members=max(members, len(values)))
 
 
 def info_text(player: MetrixPlayer, history: list[tuple[date, float]], club: ClubRatings | None,
@@ -114,6 +116,8 @@ def info_text(player: MetrixPlayer, history: list[tuple[date, float]], club: Clu
     if club:
         # Seuran (CLUB_NAME) keskiarvo ja sija vain seuran jäsenille; muille ei mitään (Juho 9.12.).
         if club.rank:
-            who = "Seurassa olet" if own else "Seurassa sijalla"
-            parts.append(f"{who} {club.rank}. / {club.count}, ja seuran keskiarvo on {club.average:.0f}.")
+            # Jäseniä ovat kaikki, myös ilman ratingia; keskiarvo ja sija vain ratingillisista (Juho 9.12.).
+            who = "olet" if own else "pelaaja on"
+            parts.append(f"Seurassa on {club.members} jäsentä. Ratingillisista ({club.count}) {who} "
+                         f"{club.rank}., ja heidän keskiarvonsa on {club.average:.0f}.")
     return " ".join(parts)

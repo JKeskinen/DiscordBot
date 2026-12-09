@@ -535,7 +535,8 @@ class Jobs(commands.Cog):
         if not club_id:
             return 0
         known = await self.db.club_member_ids()
-        members = await fetch_club_members(self.bot.http_client, club_id)
+        members = await fetch_club_members(self.bot.http_client, club_id, account=self.bot.metrix,
+                                           exclude=frozenset(self.bot.config.club_exclude_members))
         if not members:   # haku tai sivun lukeminen epäonnistui: ei muuteta jäsenyyksiä eikä rooleja
             log.warning("Seuran Metrix-jäsenlista oli tyhjä, rooleja ei tarkisteta")
             return 0

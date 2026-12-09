@@ -43,14 +43,23 @@ def parse_club_members(text: str) -> list[tuple[str, str]]:
     return members
 
 
-async def fetch_club_members(http: HttpClient, club_id: str) -> list[tuple[str, str]]:
-    """Hakee seuran kaikki jäsenet sivu kerrallaan."""
+async def fetch_club_members(http: HttpClient, club_id: str, account=None,
+                             exclude: frozenset[str] = frozenset()) -> list[tuple[str, str]]:
+    """Hakee seuran kaikki jäsenet sivu kerrallaan.
+
+    Kirjautuneena (`account` = MetrixAccount) näkyvät myös jäsenet, joiden profiili ei
+    näy julkisesti; ilman kirjautumista lista voi olla vajaa (Juho 9.12.2026: 82 vs 84).
+    `exclude` = Metrix-numerot, joita ei lasketa jäseniksi (esim. botin oma tunnus).
+    """
     found: dict[str, str] = {}
     for page in range(MAX_PAGES):
         url = CLUB_URL.format(id=club_id)
         if page:
             url += f"&from={page * PAGE_SIZE + 1}&to={(page + 1) * PAGE_SIZE}"
-        members = parse_club_members(await http.get_text(url))
+        text = await account.fetch_page(url) if account is not None else None
+        if text is None:   # ei kirjautumista tai se epäonnistui: julkinen sivu
+            text = await http.get_text(url)
+        members = [(i, n) for i, n in parse_club_members(text) if i not in exclude]
         new = [(i, n) for i, n in members if i not in found]
         found.update(new)
         if len(members) < PAGE_SIZE or not new:

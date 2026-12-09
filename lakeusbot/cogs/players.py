@@ -150,7 +150,8 @@ class Players(commands.Cog):
         await self.db.save_ratings(player.metrix_id, points)
         history = await self.db.rating_history(player.metrix_id)
         members = set(filter(None, (await self.db.get_setting(MEMBERS_KEY) or "").split(",")))
-        club = player_stats.club_ratings(await self.db.latest_ratings(members), player.metrix_id, player.rating)
+        club = player_stats.club_ratings(await self.db.latest_ratings(members), player.metrix_id, player.rating,
+                                         members=len(members))
         return player_stats.info_text(player, history, club, today, own=own)
 
     @pelaaja.command(name="linkita", description="Tallenna oma PDGA- ja/tai Metrix-numerosi")

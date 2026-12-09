@@ -31,13 +31,13 @@ HISTORY = [(date(2025, 10, 1), 845.0), (date(2026, 6, 1), 880.0), (date(2026, 9,
 
 
 def test_info_text_own_profile():
-    club = ps.club_ratings({"1": 860.0, "2": 900.0, "3": 800.0, "4": 820.0}, "1", 870.0)
+    club = ps.club_ratings({"1": 860.0, "2": 900.0, "3": 800.0, "4": 820.0}, "1", 870.0, members=6)
     text = ps.info_text(player(), HISTORY, club, TODAY)
     assert text.startswith("Metrix-ratingisi on **870** (+4).")
     assert "Tänä vuonna nousua on +25 (845 → 870)." in text
     assert "Paras ratingisi on ollut 880 (1.6.2026)." in text
     assert "keskiarvo on 885, joten rating on todennäköisesti nousussa" in text
-    assert "Seurassa olet 2. / 4, ja seuran keskiarvo on 848." in text
+    assert "Seurassa on 6 jäsentä. Ratingillisista (4) olet 2., ja heidän keskiarvonsa on 848." in text
 
 
 def test_info_text_other_player_and_falling():
