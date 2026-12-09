@@ -73,6 +73,8 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
   odottaa, että vanha on sammunut (`--odota-lukkoa`), joten tuplabottia ei synny. Windowsissa
   uusi botti aukeaa omaan komentoikkunaansa (lokit myös `data/logs/lakeusbot.log`).
   systemd-palvelussa botti vain sammuu ja systemd käynnistää sen uudelleen.
+  Jos koneella pyörii vahtiskripti `run_lakeusbot.ps1` (LAKEUSPC), botti vain sammuu ja vahti
+  käynnistää uuden (yleensä minuutin sisällä). Näin käynnistäjiä on vain yksi.
 - Puuttuvat riippuvuudet asennetaan myös pelkässä uudelleenkäynnistyksessä ja aina botin
   käynnistyessä (`python -m lakeusbot`), joten käsin tehdyn `git pullin` jälkeen ei tarvitse
   muistaa `pip installia`.
