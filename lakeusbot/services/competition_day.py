@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from ..models import CompetitionResults, Kind
+from ..tulos import par_label, par_value
 from .metrix_activity import Activity
 
 ROUND_GAP_DAYS = 4                       # monipäiväisen kisan kierrokset ovat enintään näin monen päivän päässä
@@ -187,15 +188,6 @@ def congrats_line(p: PlayerLine, with_name: bool = True) -> str:
     return f"Onnittelut {p.place}. sijasta{name}!"
 
 
-def _par_value(to_par: str) -> int:
-    if to_par == "E":
-        return 0
-    try:
-        return int(to_par)
-    except ValueError:
-        return 999
-
-
 def result_block(comp: DayCompetition, round_results: CompetitionResults | None,
                  total_results: CompetitionResults | None = None) -> ResultBlock | None:
     """Kisan rivi illan tarinaan. None, jos jäsenillä ei ole vielä tuloksia.
@@ -214,13 +206,13 @@ def result_block(comp: DayCompetition, round_results: CompetitionResults | None,
     if not players:
         return None
     if final:
-        players.sort(key=lambda p: (p.place or 999, _par_value(p.to_par), p.name))
+        players.sort(key=lambda p: (p.place or 999, par_value(p.to_par), p.name))
         many = len(players) > 1
         congrats = [congrats_line(p, many) for p in players if p.place and p.place <= 3]
         # Yksi pelaaja: onnittelu riittää, ei erillistä "Hienoa tekemistä" samalle ihmiselle.
         cheers = ["Hienoa tekemistä kaikilta!"] if many else ([] if congrats else ["Hienoa tekemistä!"])
     else:
-        players.sort(key=lambda p: (_par_value(p.to_par), p.name))
+        players.sort(key=lambda p: (par_value(p.to_par), p.name))
         cheers, congrats = [CONTINUE_CHEER, TOMORROW_CHEER], []
     title = comp.name if final or not comp.round_name else f"{comp.name} · {comp.round_name}"
     return ResultBlock(title, players, final, cheers, congrats)
@@ -236,7 +228,7 @@ def evening_caption(blocks: list[ResultBlock], hashtag: str = "", group: str = "
     lines = [EVENING_TITLE, group, ""] if group else [EVENING_TITLE, ""]
     for b in blocks:
         lines.append(b.title)
-        lines += [f"{p.label} {p.to_par}".rstrip() for p in b.players]
+        lines += [f"{p.label} {par_label(p.to_par)}".rstrip() for p in b.players]
         lines += b.cheers
         lines += [f"{c} 🏆" for c in b.congrats]
         lines.append("")

@@ -46,21 +46,21 @@ def test_report_matches_model():
 Kiitos kaikille 10 pelaajalle! Keli suosi: +14 astetta, poutaa ja heikkoa tuulta (3 m/s).
 
 Gold RPA (3 pelaajaa)
-1. Aleksi Koivisto 58 (−3)
-T2. Aaron Koivisto 60 (−1)
-T2. Tomi Mäkelä 60 (−1)
+1. Aleksi Koivisto −3 (58)
+T2. Aaron Koivisto −1 (60)
+T2. Tomi Mäkelä −1 (60)
 Tiukka kärkikamppailu: kolme parasta kahden heiton sisällä.
 
 White RAD <935 (4 pelaajaa)
-1. Johannes Hakala 62 (+1)
-2. Jani Toivonen 64 (+3)
-3. Miikka Vuorenmaa 65 (+4)
+1. Johannes Hakala +1 (62)
+2. Jani Toivonen +3 (64)
+3. Miikka Vuorenmaa +4 (65)
 Tiukka kärkikamppailu: kolme parasta kolmen heiton sisällä.
 
 Rating0 (3 pelaajaa)
-1. Pekka Huhtanen 71 (+10)
-2. Anssi Korpela 72 (+11)
-3. Nina Mäki-Mantila 93 (+32)
+1. Pekka Huhtanen +10 (71)
+2. Anssi Korpela +11 (72)
+3. Nina Mäki-Mantila +32 (93)
 Voitto ratkesi yhdellä heitolla.
 
 Viikkarin isäntänä toimi POP Pankki Lakeus (väylä 3). Kiitos tuesta!
@@ -213,3 +213,11 @@ def test_season_names_not_split():
     lines = _wrap_names(d, names, _font(32), 500)
     assert len(lines) > 1 and any("Lännen/Palon Katsastus" in line for line in lines)
     assert sum(line.count(" · ") + 1 for line in lines) == len(names)
+
+
+def test_tulokset_command_uses_same_top3_rules():
+    # /tulokset: samat luokat ja top 3 kuin viikkariraportissa, jaettu sija T2 ja ± ensin.
+    from lakeusbot.formatting import podium_lines
+    lines = podium_lines(RESULTS)
+    assert "🥇 Aleksi Koivisto −3 (58)" in lines
+    assert "🥈 T2 Aaron Koivisto −1 (60)" in lines and "🥈 T2 Tomi Mäkelä −1 (60)" in lines
