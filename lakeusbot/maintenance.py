@@ -243,13 +243,11 @@ def under_systemd() -> bool:
     return bool(os.environ.get("INVOCATION_ID"))
 
 
-WATCHDOG_SCRIPT = "vahti.ps1"   # scripts/vahti.ps1: käynnistää botin aina uudelleen (Tehtävien ajoitus)
-# Tunnistettavat vahtiskriptit: repon oma ja LAKEUSPC:n vanha, käsin tehty run_lakeusbot.ps1.
-WATCHDOG_MARKERS = ("scripts\\vahti.ps1", "run_lakeusbot.ps1")
+WATCHDOG_SCRIPT = "run_lakeusbot.ps1"   # LAKEUSPC:n vahtiskripti, joka käynnistää botin aina uudelleen
 
 
 def watchdog_running() -> bool:
-    """Onko koneella käynnissä vahtiskripti (scripts/vahti.ps1 tai vanha run_lakeusbot.ps1), joka käynnistää botin uudelleen.
+    """Onko koneella käynnissä vahtiskripti (run_lakeusbot.ps1), joka käynnistää botin uudelleen.
 
     Silloin uudelleenkäynnistyksessä botti vain sammuu, ja vahti käynnistää uuden. Jos botti
     käynnistäisi myös itse uuden, vahti yrittäisi turhaan minuutin välein ("Botti on jo
@@ -263,8 +261,7 @@ def watchdog_running() -> bool:
                              encoding="utf-8", errors="replace", timeout=30, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
         return False
-    out = res.stdout.lower()
-    return any(m.lower() in out for m in WATCHDOG_MARKERS)
+    return WATCHDOG_SCRIPT.lower() in res.stdout.lower()
 
 
 def successor_command(argv: list[str] | None = None) -> list[str]:

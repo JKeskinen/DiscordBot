@@ -73,23 +73,8 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
   odottaa, että vanha on sammunut (`--odota-lukkoa`), joten tuplabottia ei synny. Windowsissa
   uusi botti aukeaa omaan komentoikkunaansa (lokit myös `data/logs/lakeusbot.log`).
   systemd-palvelussa botti vain sammuu ja systemd käynnistää sen uudelleen.
-  Jos koneella pyörii vahti (`scripts/vahti.ps1` tai vanha `run_lakeusbot.ps1`), botti vain sammuu
-  ja vahti käynnistää uuden. Näin käynnistäjiä on vain yksi.
-
-### Automaattinen käynnistys Windowsissa (vahti)
-
-Aja kerran PowerShellissä botin kansiossa:
-
-```
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\asenna_vahti.ps1
-```
-
-Se luo Tehtävien ajoitukseen tehtävän **LakeusBotti**, joka ajaa `scripts\vahti.ps1`:n piilossa aina
-Windowsiin kirjauduttaessa. Vahti käynnistää botin ja käynnistää sen uudelleen 10 s päästä, jos botti
-sammuu. PowerShell-ikkunoita ei tarvitse pitää auki. Asennus pysäyttää vanhan `run_lakeusbot.ps1`-vahdin.
-Tila: `Get-ScheduledTask -TaskName LakeusBotti`. Poisto: `Unregister-ScheduledTask -TaskName LakeusBotti`.
-Jotta botti käynnistyy sähkökatkon jälkeen ilman käyttäjää, Windowsiin pitää kirjautua automaattisesti
-(netplwiz) ja lepotila kannattaa ottaa pois.
+  Jos koneella pyörii vahtiskripti `run_lakeusbot.ps1` (LAKEUSPC), botti vain sammuu ja vahti
+  käynnistää uuden (yleensä minuutin sisällä). Näin käynnistäjiä on vain yksi.
 - Puuttuvat riippuvuudet asennetaan myös pelkässä uudelleenkäynnistyksessä ja aina botin
   käynnistyessä (`python -m lakeusbot`), joten käsin tehdyn `git pullin` jälkeen ei tarvitse
   muistaa `pip installia`.
