@@ -24,6 +24,9 @@ def test_parse_filename():
     assert sponsors.parse_filename("väylä_12_palon_katsastus_oy.jpg") == (12, "Palon Katsastus Oy")
     assert sponsors.parse_filename("VAYLA-6-STARK.jpeg") == (6, "STARK")
     assert sponsors.parse_filename("vayla 1 ilmajoki.png") == (1, "Ilmajoki")
+    assert sponsors.parse_filename("vayla_3_PopPankkiLakeus.png") == (3, "Pop Pankki Lakeus")
+    assert sponsors.parse_filename("vayla_4_hautalaService.png") == (4, "Hautala Service")
+    assert sponsors.parse_filename("vayla_10_JuhaYlinen_pysty.png") == (10, "Juha Ylinen")
     assert sponsors.parse_filename("POP_LOGO.png") is None
     assert sponsors.parse_filename("vayla_3.png") is None
 
@@ -38,6 +41,8 @@ def test_load_sponsors(tmp_path):
         _logo(tmp_path / name)
     _logo(tmp_path / "vayla_3_toinen.png")                     # sama väylä kahdesti
     (tmp_path / "vayla_4_logo.svg").write_text("<svg/>")
+    (tmp_path / "vayla_1_ilmajoki.pdf").write_text("pdf")                # PNG on jo: ei huomautusta
+    _logo(tmp_path / "vayla_1_ilmajoki_pysty.png")                       # saman logon versio: ei huomautusta
     (tmp_path / "desktop.ini").write_text("x")
     (tmp_path / ".drive.json").write_text("{}")
     (tmp_path / "muistiinpano.txt").write_text("x")
@@ -46,7 +51,8 @@ def test_load_sponsors(tmp_path):
                                                             (10, "Grillisepät")]
     problems = folder.problems()
     assert "vayla_4_logo.svg" in problems and "vayla_3_toinen.png" in problems and "muistiinpano.txt" in problems
-    assert "desktop.ini" not in problems
+    assert "desktop.ini" not in problems and "ilmajoki" not in problems
+    assert folder.sponsors[0].logo.endswith("vayla_1_ilmajoki.png")
 
 
 def test_find_and_pick():
@@ -72,18 +78,18 @@ def test_captions():
     assert weekly.startswith("Tämän viikkokisan isäntänä: POP Pankki Lakeus (väylä 3).")
 
 
-def test_needs_card(tmp_path):
-    _logo(tmp_path / "tumma.png", color=(20, 20, 20, 255))
-    _logo(tmp_path / "vaalea.png", color=(0, 190, 255, 255))
-    _logo(tmp_path / "valkoinen-tausta.png", alpha=False)
-    _logo(tmp_path / "oma-tausta.png", bg=(120, 120, 120, 255))
+def test_logo_without_background(tmp_path):
+    """Valkoinen tausta pois, tumma teksti valkoiseksi, kokonaan tumma logo valkoiseksi, värit ennallaan."""
+    _logo(tmp_path / "valkoinen-tausta.png", color=(255, 200, 0, 255), alpha=False)
+    _logo(tmp_path / "tumma.png", color=(60, 20, 110, 255))
+    _logo(tmp_path / "vari.png", color=(0, 190, 255, 255))
     load = sponsor_stories._load_logo
-    assert sponsor_stories.needs_card(load(str(tmp_path / "tumma.png"))) is True
-    assert sponsor_stories.needs_card(load(str(tmp_path / "vaalea.png"))) is False
-    assert sponsor_stories.needs_card(load(str(tmp_path / "valkoinen-tausta.png"))) is True
-    assert sponsor_stories.needs_card(load(str(tmp_path / "oma-tausta.png"))) is False
-    # valkoinen reunus rajataan pois, jotta logo näkyy isona
-    assert load(str(tmp_path / "valkoinen-tausta.png")).width < 400
+    white_bg = load(str(tmp_path / "valkoinen-tausta.png"))
+    assert white_bg.getpixel((0, 0))[3] == 0 and white_bg.getpixel((white_bg.width // 2, white_bg.height // 2)) == (255, 200, 0, 255)
+    dark = load(str(tmp_path / "tumma.png"))
+    assert dark.getpixel((dark.width // 2, dark.height // 2))[:3] == (255, 255, 255)
+    color = load(str(tmp_path / "vari.png"))
+    assert color.getpixel((color.width // 2, color.height // 2)) == (0, 190, 255, 255)
 
 
 def test_stories_render(tmp_path):
@@ -193,3 +199,43 @@ async def test_julkaisu_yhteistyo(db, now, tmp_path, monkeypatch):
     assert calls[-1][1][2].startswith("Ahonkylän viikkarit #11 ")
     story, reason = await cog.weekly_host_story(row, res, hosts=[Host("Tuntematon Oy", 7)])
     assert story is None and "logoa ei löytynyt" in reason
+
+
+def test_web_card(tmp_path):
+    _logo(tmp_path / "l.png")
+    card = sponsor_stories.web_card(BRAND, Sponsor(3, "Pop Pankki Lakeus", str(tmp_path / "l.png")), "2025-2027")
+    assert Image.open(io.BytesIO(card.data)).size == (1080, 1350)
+    assert card.filename == "vayla_3_pop-pankki-lakeus_nettisivu.png" and "ratakumppanit" in card.caption
+
+
+async def test_new_sponsor_reminder(db, now, tmp_path, monkeypatch):
+    """Uusi logo kansiossa: muistutus ylläpidolle ladata kortti nettisivulle (ensimmäisellä kerralla vain kirjaus)."""
+    from lakeusbot import render
+    from lakeusbot.cogs import social
+    from lakeusbot.config import Config
+
+    monkeypatch.setenv("DB_PATH", ":memory:")
+    monkeypatch.setenv("SPONSOR_LOGOS", str(tmp_path))
+    config = Config.load(env_file="/nonexistent", require_token=False)
+
+    async def fake_run(fn, brand, s, period):
+        return stories.Story(b"png", f"vayla_{s.hole}.png", "x")
+
+    sent = []
+
+    async def send_to(key, content=None, files=None):
+        sent.append((key, content))
+        return True
+
+    monkeypatch.setattr(render, "run", fake_run)
+    monkeypatch.setattr(social.Social, "brand", property(lambda self: BRAND))
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(config=config, now=lambda: now, _session=None, send_to=send_to)
+    cog.db = db
+    cog._drive_synced = None
+    _logo(tmp_path / "vayla_1_Ilmajoki.png")
+    assert await cog.check_new_sponsors() == [] and sent == []         # ensimmäinen kerta: kirjataan
+    _logo(tmp_path / "vayla_10_JuhaYlinen.png")
+    assert await cog.check_new_sponsors() == ["Juha Ylinen"]
+    assert sent[0][0] == "admin" and "Ratakumppanit" in sent[0][1]
+    assert await cog.check_new_sponsors() == [] and len(sent) == 1     # vain kerran

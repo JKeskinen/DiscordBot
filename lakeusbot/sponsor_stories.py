@@ -46,16 +46,11 @@ from .stories import (
     _smooth,
     _story_photo,
     _trimmed,
-    _wrap,
     encode_video,
 )
 
 SHADOW_ALPHA = 170
 LOGO_MAX = (820, 430)          # isännän logo yhden isännän tarinassa (leveys, korkeus)
-CARD_PAD = 34                  # valkoisen kortin reunus logon ympärillä
-CARD_RADIUS = 28
-CARD_COLOR = (255, 255, 255, 255)
-DARK_TEXT = (24, 24, 28)
 FOOTER_LOGO_H = 112            # seuran ja radan logo alareunassa
 GRID_GAP = 22
 TEXT_START = 0.35              # s tummennuksen alusta, kun otsikko alkaa tulla esiin
@@ -116,25 +111,51 @@ def _words(parts: list[tuple[str, tuple]], size: int, max_width: int = WIDTH - 2
     return _shadowed(img, blur=5, offset=3)
 
 
-def _lines(text: str, size: int, color, max_lines: int = 2) -> list[Image.Image]:
-    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-    return [_words([(line, color)], size) for line in _wrap(probe, text, _font(size, True), WIDTH - 2 * MARGIN,
-                                                            max_lines)]
+def remove_white_background(img: Image.Image, threshold: int = 232) -> Image.Image:
+    """Valkoinen (tai lähes valkoinen) tausta läpinäkyväksi: vain reunoihin yhteydessä oleva valkoinen,
+    joten logon sisällä olevat valkoiset osat säilyvät. Reunat pehmennetään hieman."""
+    if img.getchannel("A").getextrema()[0] < 250:
+        return img                                       # jo läpinäkyvä tausta
+    light = img.convert("L").point(lambda v: 255 if v >= threshold else 0)
+    w, h = light.size
+    corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
+    if sum(light.getpixel(c) == 255 for c in corners) < 3:
+        return img                                       # tausta ei ole valkoinen (esim. harmaa laatikko)
+    for x, y in corners:
+        if light.getpixel((x, y)) == 255:
+            ImageDraw.floodfill(light, (x, y), 128)
+    bg = light.point(lambda v: 255 if v == 128 else 0).filter(ImageFilter.MaxFilter(3)).filter(
+        ImageFilter.GaussianBlur(0.8))
+    out = img.copy()
+    out.putalpha(ImageChops.subtract(img.getchannel("A"), bg))
+    return out
 
 
-def needs_card(logo: Image.Image) -> bool:
-    """Tarvitseeko läpinäkyvä logo valkoisen kortin alle? Kyllä, jos logossa on paljon tummaa
-    (tumma teksti katoaisi tummaan taustaan). Logo omalla taustallaan (JPG) näytetään sellaisenaan."""
-    alpha = logo.getchannel("A")
-    if alpha.getextrema()[0] >= 250:            # ei läpinäkyvyyttä: logolla on oma tausta
-        corner = logo.convert("L").getpixel((0, 0))
-        return corner >= 225                    # valkoinen tausta: kortti reunuksineen, muuten sellaisenaan
-    small = logo.copy()
-    small.thumbnail((120, 120))
-    opaque = small.getchannel("A").point(lambda v: 255 if v > 128 else 0)
-    dark = ImageChops.multiply(opaque, small.convert("L").point(lambda v: 255 if v < 80 else 0))
-    n_opaque, n_dark = opaque.histogram()[255], dark.histogram()[255]
-    return n_opaque == 0 or n_dark / n_opaque > 0.3
+def dark_ready(img: Image.Image) -> Image.Image:
+    """Logo tummalle kuvalle ilman taustaa: tumma harmaa/musta (esim. teksti) valkoiseksi, värit ennallaan.
+
+    Jos logo on kokonaan tumma (esim. tumma violetti teksti), koko logo tehdään valkoiseksi."""
+    rgb = img.convert("RGB")
+    lum = rgb.convert("L")
+    alpha = img.getchannel("A")
+    opaque = alpha.point(lambda v: 255 if v > 128 else 0)
+    n = opaque.histogram()[255]
+    if n == 0:
+        return img
+    dark = ImageChops.multiply(opaque, lum.point(lambda v: 255 if v < 95 else 0))
+    light = ImageChops.multiply(opaque, lum.point(lambda v: 255 if v >= 140 else 0))
+    if light.histogram()[255] / n < 0.12:                # lähes kaikki tummaa: valkoinen logo
+        out = Image.new("RGBA", img.size, (255, 255, 255, 0))
+        out.putalpha(alpha)
+        return out
+    if dark.histogram()[255] / n < 0.02:
+        return img
+    sat = rgb.convert("HSV").getchannel("S").point(lambda v: 255 if v < 70 else 0)   # harmaa/musta, ei värit
+    mask = ImageChops.multiply(dark, sat).filter(ImageFilter.GaussianBlur(0.6))
+    white = Image.new("RGBA", img.size, (250, 250, 246, 255))
+    out = Image.composite(white, img, mask)
+    out.putalpha(alpha)
+    return out
 
 
 def _rounded(img: Image.Image, radius: int) -> Image.Image:
@@ -154,7 +175,10 @@ def _load_logo(path: str) -> Image.Image | None:
         return None
     box = img.getchannel("A").getbbox()
     img = img.crop(box) if box else img
-    return _trim_plain_border(img)
+    img = remove_white_background(_trim_plain_border(img))
+    box = img.getchannel("A").getbbox()
+    img = img.crop(box) if box else img
+    return dark_ready(img)
 
 
 def _trim_plain_border(img: Image.Image, tolerance: int = 24) -> Image.Image:
@@ -178,26 +202,18 @@ def _trim_plain_border(img: Image.Image, tolerance: int = 24) -> Image.Image:
     return img.crop(box)
 
 
-def sponsor_logo(path: str, max_w: int, max_h: int, card: bool | None = None) -> Image.Image:
-    """Logo valmiina tarinaan: pienennetty laatikkoon, tarvittaessa valkoisella kortilla. Puuttuva = tyhjä."""
+def sponsor_logo(path: str, max_w: int, max_h: int) -> Image.Image:
+    """Logo valmiina tarinaan: ilman taustaa (dark_ready), pienennetty laatikkoon, pehmeä varjo. Puuttuva = tyhjä."""
     logo = _load_logo(path)
     if logo is None:
         return Image.new("RGBA", (1, 1), (0, 0, 0, 0))
-    card = needs_card(logo) if card is None else card
     if logo.height > 0.8 * logo.width:                  # pystylogo: korkeutta enemmän, ettei jää pieneksi
         max_h = round(max_h * 1.3)
-    inner = (max_w - 2 * CARD_PAD, max_h - 2 * CARD_PAD) if card else (max_w, max_h)
     logo = logo.copy()
-    scale = min(inner[0] / logo.width, inner[1] / logo.height)
+    scale = min(max_w / logo.width, max_h / logo.height)
     logo = logo.resize((max(1, round(logo.width * scale)), max(1, round(logo.height * scale))),
                        Image.Resampling.LANCZOS)
-    if card:
-        out = Image.new("RGBA", (logo.width + 2 * CARD_PAD, logo.height + 2 * CARD_PAD), (0, 0, 0, 0))
-        ImageDraw.Draw(out).rounded_rectangle([0, 0, out.width - 1, out.height - 1], radius=CARD_RADIUS,
-                                              fill=CARD_COLOR)
-        out.alpha_composite(logo, (CARD_PAD, CARD_PAD))
-        return _shadowed(out, blur=10, offset=6)
-    if logo.getchannel("A").getextrema()[0] >= 250:      # oma tausta: pyöristetyt kulmat
+    if logo.getchannel("A").getextrema()[0] >= 250:      # oma värillinen tausta (esim. harmaa laatikko)
         return _shadowed(_rounded(logo, 18), blur=10, offset=6)
     return _shadowed(logo, blur=6, offset=3)
 
@@ -295,32 +311,36 @@ def weekly_items(brand: Brand, s: Sponsor, competition: str = "") -> list[Item]:
     blocks = [(_words([("TÄMÄN VIIKKOKISAN", TEXT)], 74), 0, "rise", False),
               (_words([("ISÄNTÄNÄ", brand.accent)], 112), 0, "rise", False),
               (sponsor_logo(s.logo, *LOGO_MAX), 60, "pop", True)]
-    name_lines = _lines(s.name, 56, TEXT)
-    blocks += [(img, 34 if i == 0 else -28, "rise", False) for i, img in enumerate(name_lines)]
-    blocks.append((_hole(brand, s.hole, 70), 18, "rise", False))
+    blocks.append((_hole(brand, s.hole, 76), 50, "rise", False))
     if competition:
         blocks.append((_words([(competition, TEXT)], 40), 30, "rise", False))
     return _stack(blocks, brand)
 
 
 def _grid_cell(s: Sponsor, w: int, h: int) -> Image.Image:
-    """Vuosikoosteen kortti: logo valkoisella pohjalla ja alla "VÄYLÄ n"."""
+    """Vuosikoosteen ruutu: logo ilman taustaa ja alla "VÄYLÄ n"."""
     label_h = max(34, h // 5)
-    card = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    ImageDraw.Draw(card).rounded_rectangle([0, 0, w - 1, h - 1], radius=22, fill=CARD_COLOR)
+    cell = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     logo = _load_logo(s.logo)
     if logo is not None:
-        pad = 16
-        box = (w - 2 * pad, h - label_h - 2 * pad + 6)
+        pad = 10
+        box = (w - 2 * pad, h - label_h - 2 * pad)
         logo = logo.copy()
         k = min(box[0] / logo.width, box[1] / logo.height)
         logo = logo.resize((max(1, round(logo.width * k)), max(1, round(logo.height * k))), Image.Resampling.LANCZOS)
-        card.alpha_composite(logo, ((w - logo.width) // 2, pad + (box[1] - logo.height) // 2))
-    d = ImageDraw.Draw(card)
+        if logo.getchannel("A").getextrema()[0] >= 250:
+            logo = _rounded(logo, 12)
+        cell.alpha_composite(logo, ((w - logo.width) // 2, pad + (box[1] - logo.height) // 2))
+    d = ImageDraw.Draw(cell)
     font = _font(max(20, label_h - 12), True)
-    label = f"VÄYLÄ {s.hole}"
-    d.text(((w - d.textlength(label, font=font)) / 2, h - label_h - 4), label, font=font, fill=DARK_TEXT)
-    return _shadowed(card, blur=8, offset=5)
+    hole, word = f"#{s.hole} ", "VÄYLÄ"
+    x = (w - d.textlength(hole + word, font=font)) / 2
+    d.text((x, h - label_h), hole, font=font, fill=_ACCENT[0])
+    d.text((x + d.textlength(hole, font=font), h - label_h), word, font=font, fill=TEXT)
+    return _shadowed(cell, blur=6, offset=3)
+
+
+_ACCENT = [(255, 205, 0)]
 
 
 def annual_items(brand: Brand, sponsors: list[Sponsor], period: str = "") -> list[Item]:
@@ -331,6 +351,7 @@ def annual_items(brand: Brand, sponsors: list[Sponsor], period: str = "") -> lis
     footer = items.pop() if _footer_logos(brand) is not None else None
     top = items[-1].y + items[-1].img.height + 40
     bottom = (footer.y if footer else SAFE_BOTTOM) - 40
+    _ACCENT[0] = brand.accent
     n = len(sponsors)
     cols = 1 if n <= 1 else 2 if n <= 4 else 3 if n <= 12 else 4
     rows = max(1, math.ceil(n / cols))
@@ -417,16 +438,33 @@ def _photo_path(brand: Brand, today: date | None) -> str | None:
     return None if brand.template else _story_photo(brand, "tulokset", today)
 
 
+BW_DARK = 0.45                 # mustavalkoisen kuvan lisätummennus (0 = ei, 1 = musta), kuten seuran kuvissa
+
+
+@lru_cache(maxsize=4)
+def _bw_photo(path: str) -> Image.Image:
+    """Kuva radalta mustavalkoisena ja hieman tummennettuna (seuran väyläisäntäkuvien tyyli)."""
+    img = _photo(path).convert("L").convert("RGB")
+    return Image.blend(img, Image.new("RGB", img.size, (0, 0, 0)), BW_DARK * 0.4)
+
+
+def _bw_dark(img: Image.Image) -> Image.Image:
+    return Image.blend(img, Image.new("RGB", img.size, (0, 0, 0)), BW_DARK)
+
+
 def _frames(brand: Brand, items: list[Item], photo: str | None, seconds: float = VIDEO_SECONDS,
             fps: int = VIDEO_FPS):
-    clear = _photo(photo) if photo else _background(brand)
+    clear = _bw_photo(photo) if photo else _background(brand)
     intro = INTRO_SECONDS if photo else 0.0
     start = intro + (TEXT_START if photo else 0.2)
     for i in range(int(seconds * fps)):
         t = i / fps
         if photo:
             img = _zoom_bg(clear, 1 + ZOOM * t / seconds)
-            img = _darken(img, _smooth((t - intro) / DARKEN_SECONDS))
+            k = _smooth((t - intro) / DARKEN_SECONDS)
+            img = _darken(img, k)
+            if k > 0:
+                img = Image.blend(img, Image.new("RGB", img.size, (0, 0, 0)), BW_DARK * k)
         else:
             img = clear
         frame = img.convert("RGBA")
@@ -442,7 +480,7 @@ def _zoom_bg(img: Image.Image, factor: float) -> Image.Image:
 
 
 def _still(brand: Brand, items: list[Item], photo: str | None) -> bytes:
-    base = _darken(_photo(photo)) if photo else _background(brand)
+    base = _bw_dark(_darken(_bw_photo(photo))) if photo else _background(brand)
     frame = base.convert("RGBA")
     for item in items:
         frame.alpha_composite(item.img, (item.x, item.y))
@@ -485,3 +523,62 @@ def annual_story(brand: Brand, sponsors: list[Sponsor], course: str, period: str
     caption = annual_caption(sponsors, course, brand.club_name, period, brand.hashtag)
     return _story(brand, annual_items(brand, sponsors, period), "vaylaisannat", caption, animate, today)
 
+
+
+# ------------------------------------------------------------------ #
+# Nettisivun kortti (Ratakumppanit-sivu): 1080×1350 PNG
+# ------------------------------------------------------------------ #
+CARD_W, CARD_H = 1080, 1350
+WEB_PAGE = "https://www.lakeusdiscgolf.com/valikko/ratakumppanit"
+
+
+def _card_background(brand: Brand, today: date | None) -> Image.Image:
+    """Kuva radalta 4:5-kokoon rajattuna ja tummennettuna (ylä- ja alareuna tummempia), tai tumma pohja."""
+    photo = _photo_path(brand, today)
+    if photo:
+        img = ImageOps.fit(ImageOps.exif_transpose(Image.open(photo)).convert("L").convert("RGB"),
+                           (CARD_W, CARD_H), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+        img = Image.blend(img, Image.new("RGB", img.size, (0, 0, 0)), BW_DARK)
+    else:
+        img = _background(brand).resize((CARD_W, CARD_H))
+    shade = Image.new("L", (1, CARD_H))
+    for y in range(CARD_H):
+        t = y / CARD_H
+        edge = max(0.0, 1 - min(t, 1 - t) * 4)
+        shade.putpixel((0, y), int(255 * (0.64 + 0.24 * edge)))
+    dark = Image.new("RGB", (CARD_W, CARD_H), (14, 14, 16))
+    return Image.composite(dark, img, shade.resize((CARD_W, CARD_H))).convert("RGBA")
+
+
+def web_card(brand: Brand, s: Sponsor, period: str = "", today: date | None = None) -> Story:
+    """Väyläisännän kortti nettisivulle (sama ilme kuin Instagram-postauksissa). Ladataan sivulle käsin."""
+    img = _card_background(brand, today)
+    blocks = [_title(brand, "VÄYLÄ", "ISÄNTÄ", 104)]
+    if period:
+        blocks.append(_period(brand, period, 62))
+    footer = _footer_logos(brand)
+    logo = sponsor_logo(s.logo, 760, 360)
+    hole = _hole(brand, s.hole, 76)
+    top, bottom = 70, CARD_H - 60 - (footer.height if footer is not None else 0) - 30
+    head_h = sum(b.height for b in blocks)
+    room = bottom - top - head_h - hole.height - 80
+    if logo.height > room:
+        logo = logo.resize((max(1, round(logo.width * room / logo.height)), room), Image.Resampling.LANCZOS)
+    y = top
+    for b in blocks:
+        img.alpha_composite(b, ((CARD_W - b.width) // 2, y))
+        y += b.height
+    rest = bottom - y - logo.height - hole.height
+    y += max(30, rest // 2 - 20)
+    img.alpha_composite(logo, ((CARD_W - logo.width) // 2, y))
+    y += logo.height + 20
+    img.alpha_composite(hole, ((CARD_W - hole.width) // 2, y))
+    if footer is not None:
+        img.alpha_composite(footer, ((CARD_W - footer.width) // 2, CARD_H - 60 - footer.height))
+    data = _png(img.convert("RGB"))
+    caption = f"Väyläisäntä: {s.name} (väylä {s.hole}). Lataa kortti Ratakumppanit-sivulle: {WEB_PAGE}"
+    return Story(data, f"vayla_{s.hole}_{_slug(s.name)}_nettisivu.png", caption, still=data)
+
+
+def web_cards(brand: Brand, sponsors: list[Sponsor], period: str = "") -> list[Story]:
+    return [web_card(brand, s, period) for s in sponsors]

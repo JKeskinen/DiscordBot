@@ -12,6 +12,11 @@ Esimerkiksi:
     vayla_6_stark.jpg                 -> "Stark" (pelkät pienet kirjaimet: sanat isolla alkukirjaimella)
     vayla_8_Palon_Katsastus_Oy.png    -> "Palon Katsastus Oy" (alaviiva = välilyönti)
     vayla_6_STARK.png                 -> "STARK" (muuten nimi sellaisenaan)
+    vayla_3_PopPankkiLakeus.png       -> "Pop Pankki Lakeus" (isot kirjaimet erottavat sanat)
+    vayla_10_JuhaYlinen_pysty.png     -> "Juha Ylinen" (_pysty/_vaaka = saman logon versio)
+
+Saman väylän versioista käytetään ensisijaisesti tiedostoa ilman versiota, sitten vaakaversiota.
+PDF/SVG-tiedostot saavat olla kansiossa, kunhan samalla väylällä on myös PNG tai JPG.
 
 Nimi kirjoitetaan niin kuin se halutaan näkyvän tekstissä. Myös "väylä_3_…" ja "vayla-3-…"
 kelpaavat. Muut tiedostot (esim. desktop.ini, .svg, .pdf) ohitetaan, ja /julkaisu kertoo
@@ -34,6 +39,8 @@ DEFAULT_DIR = "data/vaylaisannat"
 HASHTAGS = "#frisbeegolf #discgolf #väyläisäntä"
 
 _FILE_RE = re.compile(r"^v[äa]yl[äa]\s*[_\- ]?\s*(\d{1,2})\s*[_\- ]+\s*(.+?)\s*$", re.I)
+_VARIANT_RE = re.compile(r"[\s_\-]+(pysty|vaaka|v[äa]ri|valkoinen|musta)$", re.I)
+_VARIANT_ORDER = {"": 0, "vaaka": 1, "pysty": 2}
 _LOWER_FORMS = {"oy": "Oy", "oyj": "Oyj", "ab": "Ab", "ry": "ry", "ky": "Ky", "tmi": "Tmi", "ja": "ja"}
 _COMPANY_WORDS = {"oy", "oyj", "ab", "ry", "ky", "tmi"}
 
@@ -72,10 +79,18 @@ def display_name(raw: str) -> str:
     """Tiedostonimen nimiosa tekstiksi: alaviivat välilyönneiksi; pelkät pienet kirjaimet isoalkuisiksi.
 
     Muuten nimi jää sellaiseksi kuin se on kirjoitettu (STARK pysyy STARKina)."""
+    raw = re.sub(r"(?<=[a-zåäö])(?=[A-ZÅÄÖ])", " ", raw)       # PopPankkiLakeus -> Pop Pankki Lakeus
     name = " ".join(raw.replace("_", " ").split())
+    if name[:1].islower() and not name.islower():
+        name = name[:1].upper() + name[1:]
     if name.islower():
         return " ".join(_LOWER_FORMS.get(w, w[:1].upper() + w[1:]) for w in name.split(" "))
     return name
+
+
+def _split_variant(stem: str) -> tuple[str, str]:
+    m = _VARIANT_RE.search(stem)
+    return (stem[:m.start()], m.group(1).lower()) if m else (stem, "")
 
 
 def parse_filename(filename: str) -> tuple[int, str] | None:
@@ -83,8 +98,12 @@ def parse_filename(filename: str) -> tuple[int, str] | None:
     m = _FILE_RE.match(Path(filename).stem)
     if not m or not 1 <= int(m.group(1)) <= 99:
         return None
-    name = display_name(m.group(2))
+    name = display_name(_split_variant(m.group(2))[0])
     return (int(m.group(1)), name) if name else None
+
+
+def _variant(filename: str) -> int:
+    return _VARIANT_ORDER.get(_split_variant(Path(filename).stem)[1], 3)
 
 
 def load_sponsors(folder: str | Path | None) -> SponsorFolder:
@@ -95,21 +114,25 @@ def load_sponsors(folder: str | Path | None) -> SponsorFolder:
         out.exists = False
         return out
     by_hole: dict[int, Sponsor] = {}
-    for f in sorted(path.iterdir(), key=lambda p: p.name.lower()):
+    unusable: dict[int, str] = {}
+    files = sorted((f for f in path.iterdir()), key=lambda p: (_variant(p.name), p.name.lower()))
+    for f in files:
         if not f.is_file() or f.name.startswith(".") or f.name.lower() == "desktop.ini":
             continue
         parsed = parse_filename(f.name)
         if parsed is None:
             out.skipped.append(f"{f.name} (nimi ei ole muotoa vayla_numero_nimi)")
             continue
-        if f.suffix.lower() not in SUFFIXES:
-            out.skipped.append(f"{f.name} (tallenna PNG- tai JPG-kuvana)")
-            continue
         hole, name = parsed
+        if f.suffix.lower() not in SUFFIXES:
+            unusable.setdefault(hole, f"{f.name} (tallenna PNG- tai JPG-kuvana)")
+            continue
         if hole in by_hole:
-            out.skipped.append(f"{f.name} (väylällä {hole} on jo {by_hole[hole].name})")
+            if by_hole[hole].name != name:            # saman logon versiot (_pysty) ohitetaan hiljaa
+                out.skipped.append(f"{f.name} (väylällä {hole} on jo {by_hole[hole].name})")
             continue
         by_hole[hole] = Sponsor(hole, name, str(f))
+    out.skipped += [text for hole, text in sorted(unusable.items()) if hole not in by_hole]
     out.sponsors = [by_hole[h] for h in sorted(by_hole)]
     return out
 

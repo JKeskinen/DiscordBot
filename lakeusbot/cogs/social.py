@@ -15,6 +15,7 @@
         yhteistyo     väyläisännän esittely: [isanta] = väylän numero tai nimi, oletus esittelyvuorossa seuraava
         yhteistyo_vuosi     kaikki väyläisännät yhdessä tarinassa (offseason-kooste)
         yhteistyo_viikkari  "Tämän viikkokisan isäntänä: …" ja logo, [kisa] kuten viikkarissa
+        yhteistyo_netti     nettisivun kortit (1080×1350 PNG) Ratakumppanit-sivulle, [isanta], oletus kaikki
                       (logot: sponsors.py, kuvat: sponsor_stories.py, ohje docs/YHTEISTYO.md)
         testi         Instagram- ja Facebook-yhteyden tarkistus (ei julkaise mitään)
       kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat
@@ -42,6 +43,10 @@ löytyvät (jobs.py): Discordiin, Instagramiin tarinana ja Reel-videona sekä Fa
 tarinana ja kuvajulkaisuna. Ryhmään sivun julkaisu jaetaan käsin (ryhmille ei ole rajapintaa).
 Jos viikon väyläisännän logo on kansiossa SPONSOR_LOGOS, raportin perään julkaistaan lisäksi
 "Tämän viikkokisan isäntänä: …" -tarina logon kanssa (Discord ja tarinana Instagram/Facebook).
+
+Kun väyläisäntien kansioon tulee uusi logo, botti lähettää ylläpidon kanavalle muistutuksen
+ladata isännän kortti nettisivun Ratakumppanit-sivulle (kortti liitteenä; sivu on Google Sites,
+jota ei voi päivittää rajapinnalla). Tarkistus kuuden tunnin välein.
 
 Väyläisännän esittely voidaan tehdä automaattisesti viikkarikaudella (SPONSOR_HOUR, SPONSOR_DAYS):
 yksi isäntä kerrallaan väylän mukaan, vain viikkoina, joina kotiradalla on viikkari tulevan viikon aikana.
@@ -98,6 +103,9 @@ from .. import sponsors as sponsor_data
 from ..sponsor_stories import annual_story as sponsor_annual_story
 from ..sponsor_stories import feature_story as sponsor_feature_story
 from ..sponsor_stories import weekly_story as sponsor_weekly_story
+from ..sponsor_stories import WEB_PAGE as SPONSOR_WEB_PAGE
+from ..sponsor_stories import web_card as sponsor_web_card
+from ..sponsor_stories import web_cards as sponsor_web_cards
 from ..services.gdrive import DriveError, DriveFolder
 from ..weekly_report import clean_title
 from ..dates import fmt_short
@@ -173,6 +181,7 @@ GREETING_STARTED_KEY = "greeting.started"   # epäonnistuneen julkaisuyrityksen 
 LAST_CLUB_WEEK_KEY = "club_week.last_date"
 SPONSOR_LAST_KEY = "sponsor.last_hole"      # esittelyvuoro: viimeksi julkaistun isännän väylä
 SPONSOR_DATE_KEY = "sponsor.last_date"      # automaattisen esittelyn päivä (kerran päivässä)
+SPONSOR_KNOWN_KEY = "sponsor.known"         # kansion isännät ("väylä|nimi"), joista on jo muistutettu
 DRIVE_SYNC_MINUTES = 10                     # Drive-kansio kopioidaan enintään näin usein
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
 FORMAT_CHOICES = [
@@ -191,6 +200,7 @@ FORMAT_CHOICES = [
     app_commands.Choice(name="Yhteistyö: väyläisännän esittely (esittelyvuoro tai valittu isäntä)", value="yhteistyo"),
     app_commands.Choice(name="Yhteistyö vuosikooste: kaikki väyläisännät yhdessä tarinassa", value="yhteistyo_vuosi"),
     app_commands.Choice(name="Yhteistyö viikkari: tämän viikkokisan isäntä ja logo", value="yhteistyo_viikkari"),
+    app_commands.Choice(name="Yhteistyö nettisivu: väyläisäntien kortit Ratakumppanit-sivulle (PNG)", value="yhteistyo_netti"),
     app_commands.Choice(name="Yhteystesti: tarkista Instagram- ja Facebook-yhteys (ei julkaise mitään)", value="testi"),
 ]
 TARGET_CHOICES = [
@@ -232,6 +242,7 @@ class Social(commands.Cog):
         self._picked_sponsor: sponsor_data.Sponsor | None = None
         if 0 <= cfg.sponsor_hour <= 23:
             self.sponsor_feature.start()
+        self.sponsor_new_check.start()
 
     def schedule(self, now: datetime) -> list[sched.Entry]:
         cfg = self.bot.config
@@ -246,6 +257,7 @@ class Social(commands.Cog):
         self.daily_greeting.cancel()
         self.weekly_results.cancel()
         self.sponsor_feature.cancel()
+        self.sponsor_new_check.cancel()
 
     @property
     def brand(self) -> Brand:
@@ -607,6 +619,53 @@ class Social(commands.Cog):
         story = await render.run(sponsor_feature_story, self.brand, s, cfg.home_course, cfg.sponsor_period)
         return [story], ""
 
+    async def build_sponsor_web(self, choice: str = "") -> tuple[list[Story], str]:
+        """Nettisivun kortit: annettu isäntä tai kaikki (ladataan Ratakumppanit-sivulle käsin)."""
+        folder = await self.sponsor_folder()
+        if not folder.sponsors:
+            return [], self._no_sponsors(folder)
+        chosen = folder.sponsors
+        if choice.strip():
+            s = sponsor_data.pick(folder.sponsors, choice)
+            if s is None:
+                return [], f"Isäntää '{choice}' ei löytynyt."
+            chosen = [s]
+        return await render.run(sponsor_web_cards, self.brand, chosen, self.bot.config.sponsor_period), ""
+
+    async def check_new_sponsors(self) -> list[str]:
+        """Uudet logot kansiossa: muistutus ylläpidolle ladata kortti nettisivulle. Palauttaa uudet isännät.
+
+        Ensimmäisellä kerralla nykyiset isännät vain kirjataan (kortit saa /julkaisu formaatti:Yhteistyö nettisivu).
+        """
+        folder = await self.sponsor_folder()
+        current = {f"{s.hole}|{s.name}": s for s in folder.sponsors}
+        raw = await self.db.get_setting(SPONSOR_KNOWN_KEY)
+        if raw is None:
+            await self.db.set_setting(SPONSOR_KNOWN_KEY, "\n".join(sorted(current)))
+            return []
+        known = set(raw.splitlines())
+        new = [s for key, s in current.items() if key not in known]
+        sent = []
+        for s in new:
+            card = await render.run(sponsor_web_card, self.brand, s, self.bot.config.sponsor_period)
+            text = (f"Uusi väyläisäntä: {s.name} (väylä {s.hole}). Muista ladata kortti nettisivun "
+                    f"Ratakumppanit-sivulle: {SPONSOR_WEB_PAGE}")
+            if await self.bot.send_to("admin", content=text,
+                                      files=[discord.File(io.BytesIO(card.data), filename=card.filename)]):
+                sent.append(f"{s.hole}|{s.name}")
+        if sent or set(current) != known:
+            # poistetut pois, uudet mukaan vain jos muistutus meni perille (muuten yritetään uudelleen)
+            keep = (known & set(current)) | set(sent)
+            await self.db.set_setting(SPONSOR_KNOWN_KEY, "\n".join(sorted(keep)))
+        return [s.split("|", 1)[1] for s in sent]
+
+    @tasks.loop(hours=6)
+    async def sponsor_new_check(self) -> None:
+        try:
+            await self.check_new_sponsors()
+        except Exception:
+            log.exception("Uusien väyläisäntien tarkistus epäonnistui")
+
     async def build_sponsor_annual(self) -> tuple[list[Story], str]:
         """Kaikki väyläisännät yhdessä tarinassa (offseason-kooste)."""
         folder = await self.sponsor_folder()
@@ -834,6 +893,8 @@ class Social(commands.Cog):
             return await self.build_sponsor_feature(isanta)
         if fmt_ == "yhteistyo_vuosi":
             return await self.build_sponsor_annual()
+        if fmt_ == "yhteistyo_netti":
+            return await self.build_sponsor_web(isanta)
         if fmt_ == "yhteistyo_viikkari":
             found = await self.latest_home_weekly(kisa.strip() if kisa else None)
             if found is None:
@@ -1168,6 +1229,7 @@ class Social(commands.Cog):
     @daily_greeting.before_loop
     @weekly_results.before_loop
     @sponsor_feature.before_loop
+    @sponsor_new_check.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
 

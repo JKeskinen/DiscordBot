@@ -1,19 +1,25 @@
 # Yhteistyökumppanit eli väyläisännät
 
 Botti tekee väyläisännistä mainostarinoita (1080×1920, 15 s video) seuran omien
-väyläisäntäkuvien tyyliin: tumma kuva radalta, otsikko **VÄYLÄ**ISÄNTÄ, isännän logo,
+väyläisäntäkuvien tyyliin: mustavalkoinen, tummennettu kuva radalta, otsikko **VÄYLÄ**ISÄNTÄ, isännän logo,
 **#6** VÄYLÄ ja alareunassa seuran ja radan logot.
 
 | Komento | Mitä tekee | Milloin |
 |---|---|---|
 | `/julkaisu formaatti:Yhteistyö` | Yhden isännän esittely. `isanta:` = väylän numero tai nimi; ilman sitä esittelyvuorossa seuraava (väylä kerrallaan, kiertäen) | Viikkarikaudella, esim. kerran viikossa |
 | `/julkaisu formaatti:Yhteistyö vuosikooste` | Kaikki isännät yhdessä tarinassa: KIITOS VÄYLÄISÄNNÄT ja logot väylän mukaan | Offseason, esim. joulun alla tai ennen kauden alkua |
-| `/julkaisu formaatti:Yhteistyö viikkari` | "TÄMÄN VIIKKOKISAN ISÄNTÄNÄ", logo, nimi ja väylä. `kisa:` kuten viikkarissa (oletus viimeisin) | Tekee saman, minkä botti tekee automaattisesti viikkariraportin perään |
+| `/julkaisu formaatti:Yhteistyö nettisivu` | Kortit (1080×1350 PNG) nettisivun Ratakumppanit-sivulle; `isanta:` = yksi isäntä, oletus kaikki | Kun sivua päivitetään (sivu on Google Sites, joten kortit ladataan käsin) |
+| `/julkaisu formaatti:Yhteistyö viikkari` | "TÄMÄN VIIKKOKISAN ISÄNTÄNÄ", logo ja väylä. `kisa:` kuten viikkarissa (oletus viimeisin) | Tekee saman, minkä botti tekee automaattisesti viikkariraportin perään |
 
 Kohde valitaan kuten muissakin julkaisuissa (oletus esikatselu vain sinulle). Esittelyvuoro
 etenee vain, kun esittely oikeasti julkaistaan (ei esikatselusta, eikä kun isäntä valitaan itse).
 
 ## Automaattiset julkaisut
+
+- **Uusi isäntä → muistutus nettisivusta**: kun kansioon tulee uusi logo, botti lähettää ylläpidon
+  kanavalle (`/asetukset` → Ylläpidon ilmoitukset) muistutuksen ladata isännän kortti
+  Ratakumppanit-sivulle, kortti liitteenä. Tarkistus kuuden tunnin välein. Ensimmäisellä kerralla
+  nykyiset isännät vain kirjataan; niiden kortit saa komennolla `/julkaisu formaatti:Yhteistyö nettisivu`.
 
 - **Viikkariraportin yhteydessä**: kun kotiradan viikkarin tulokset löytyvät, botti julkaisee
   raportin ja heti perään "Tämän viikkokisan isäntänä: …" -tarinan logon kanssa (Discordin
@@ -46,14 +52,17 @@ vayla_3_POP Pankki Lakeus.png
 vayla_6_STARK.jpg
 vayla_8_Palon_Katsastus_Oy.png      -> "Palon Katsastus Oy" (alaviiva = välilyönti)
 vayla_10_grillisepät.png            -> "Grillisepät" (pelkät pienet kirjaimet -> isot alkukirjaimet)
+vayla_3_PopPankkiLakeus.png         -> "Pop Pankki Lakeus" (iso kirjain aloittaa uuden sanan)
+vayla_10_JuhaYlinen_pysty.png       -> saman logon pystyversio (_pysty / _vaaka)
 ```
 
 - Kirjoita nimi niin kuin se halutaan näkyvän saatetekstissä ("STARK" pysyy STARKina).
-- Yksi tiedosto väylää kohden. Jos väylällä on kaksi tiedostoa, aakkosissa ensimmäinen käytetään.
-- Paras logo: PNG läpinäkyvällä taustalla, vähintään 800 px leveä. Tumma logo saa automaattisesti
-  valkoisen kortin taakseen; valkoinen reunus rajataan pois. JPG omalla taustallaan näytetään
-  pyöristetyin kulmin sellaisenaan.
-- SVG, PDF ja AI eivät käy: tallenna ne PNG:ksi. `/julkaisu` kertoo ohitetut tiedostot.
+- Saman logon versioista käytetään tiedostoa ilman versiota, sitten `_vaaka`, sitten `_pysty`.
+- Logot näytetään ilman taustaa: valkoinen tausta poistetaan, musta/tummanharmaa teksti muuttuu
+  valkoiseksi ja kokonaan tumma logo (esim. tumma violetti) näytetään valkoisena. Värit säilyvät.
+  Paras logo: PNG läpinäkyvällä taustalla, vähintään 800 px leveä.
+- SVG, PDF ja AI eivät käy botille, mutta ne saavat olla kansiossa, kun samalla väylällä on myös
+  PNG tai JPG. Jos väylällä on vain PDF, `/julkaisu` kertoo siitä.
 
 ## Logot Google Drivesta (suositus)
 
