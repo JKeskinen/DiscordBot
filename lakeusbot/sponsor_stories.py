@@ -184,6 +184,8 @@ def sponsor_logo(path: str, max_w: int, max_h: int, card: bool | None = None) ->
     if logo is None:
         return Image.new("RGBA", (1, 1), (0, 0, 0, 0))
     card = needs_card(logo) if card is None else card
+    if logo.height > 0.8 * logo.width:                  # pystylogo: korkeutta enemmän, ettei jää pieneksi
+        max_h = round(max_h * 1.3)
     inner = (max_w - 2 * CARD_PAD, max_h - 2 * CARD_PAD) if card else (max_w, max_h)
     logo = logo.copy()
     scale = min(inner[0] / logo.width, inner[1] / logo.height)
@@ -235,6 +237,15 @@ def _stack(blocks: list[tuple[Image.Image, int, str, bool]], brand: Brand, top: 
     footer = _footer_logos(brand)
     bottom = SAFE_BOTTOM - (footer.height if footer is not None else 0) - 40
     total = sum(img.height + gap for img, gap, _, _ in blocks)
+    room = bottom - top
+    if total > room:                                    # ei mahdu: pienennetään logoa (ponnahtava osa)
+        big = max((i for i, b in enumerate(blocks) if b[2] == "pop"), key=lambda i: blocks[i][0].height, default=None)
+        if big is not None:
+            img, gap, effect, shine = blocks[big]
+            h = max(80, img.height - (total - room))
+            img = img.resize((max(1, round(img.width * h / img.height)), h), Image.Resampling.LANCZOS)
+            blocks = blocks[:big] + [(img, gap, effect, shine)] + blocks[big + 1:]
+            total = sum(im.height + g for im, g, _, _ in blocks)
     y = top + max(0, (bottom - top - total) // 3)      # hieman yläpuolelle, kuten seuran kuvissa
     items: list[Item] = []
     t = 0.0
@@ -285,7 +296,7 @@ def weekly_items(brand: Brand, s: Sponsor, competition: str = "") -> list[Item]:
               (_words([("ISÄNTÄNÄ", brand.accent)], 112), 0, "rise", False),
               (sponsor_logo(s.logo, *LOGO_MAX), 60, "pop", True)]
     name_lines = _lines(s.name, 56, TEXT)
-    blocks += [(img, 40 if i == 0 else 0, "rise", False) for i, img in enumerate(name_lines)]
+    blocks += [(img, 34 if i == 0 else -28, "rise", False) for i, img in enumerate(name_lines)]
     blocks.append((_hole(brand, s.hole, 70), 18, "rise", False))
     if competition:
         blocks.append((_words([(competition, TEXT)], 40), 30, "rise", False))
