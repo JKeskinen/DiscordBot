@@ -1,7 +1,8 @@
 # Tekee Ratakumppanit-sivun Google Sites -upotuskoodin.
 # Käyttö: python googleSites/ratakumppanit/gen_upotus.py   -> kirjoittaa upotuskoodi.html samaan kansioon
 # Väyläisännät: vaylaisannat.json (väylänumero -> nimi), kortit: kortit/vayla_N.jpg tai .png (1080x1350).
-# Väylät ovat yhdessä 260 px levyisessä sarakkeessa kiinteillä korkeuksilla, joten upotuksen korkeus on sama kaikilla näytöillä.
+# Kaksi väylää vierekkäin. Kaikki mitat ovat vw-yksiköissä, joten sisältö skaalautuu upotuslaatikon leveyden mukaan
+# ja korkeus on aina sama suhde leveyteen (Google Sites säilyttää upotuksen kuvasuhteen mobiilissa).
 # Ei sivuttaisvieritystä. Väylät tulevat esiin siirtymällä, kun sivua vieritetään alaspäin.
 # Johdantoteksti on Google Sitesin omassa tekstilohkossa, ei tässä koodissa.
 # Kuvat upotetaan koodiin (base64 WebP), joten ne eivät tarvitse erillistä julkista osoitetta.
@@ -22,26 +23,25 @@ for n in range(1,19):
         kortit.append(f'<li class="k"><div class="kuva"><img src="{kuva(n)}" alt="Väylän {n} väyläisäntä: {nimi}" width="440" height="550"></div><div class="nro">VÄYLÄ {n}</div><div class="nimi">{nimi}</div></li>')
     else:
         aihe=f'V%C3%A4yl%C3%A4is%C3%A4nnyys%2C%20v%C3%A4yl%C3%A4%20{n}'
-        kortit.append(f'<li class="k vapaa"><div class="laatikko"><div class="iso"><b>#{n}</b> VÄYLÄ</div><p class="t">Vapaana.<br>Logosi tähän?</p><a class="nappi" href="mailto:{POSTI}?subject={aihe}" target="_blank" rel="noopener">Ota yhteyttä</a></div></li>')
+        kortit.append(f'<li class="k vapaa"><div class="kuva"><div class="iso"><b>#{n}</b><br>VÄYLÄ</div><p class="t">Yrityksesi logo ja mainos tähän?</p><a class="nappi" href="mailto:{POSTI}?subject={aihe}" target="_blank" rel="noopener">Ota yhteyttä</a></div><div class="nro">VÄYLÄ {n}</div><div class="nimi">Vapaana</div></li>')
 CSS="""*{box-sizing:border-box;min-width:0}
-html,body{margin:0;background:#111;color:#f9f9f9;font:16px/1.6 Comfortaa,system-ui,sans-serif;overflow:hidden}
+html,body{margin:0;background:#111;color:#f9f9f9;font:3.8vw/1.4 Comfortaa,system-ui,sans-serif;overflow:hidden}
 a{color:#f5c500}
-.sarake{width:260px;margin:0 auto;padding:12px 0 8px}
-.lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:24px}
-.k{height:393px}
-.k.vapaa{height:118px}
-.kuva{width:260px;height:325px;border-radius:10px;overflow:hidden;background:#181a18;box-shadow:0 8px 20px rgb(0 0 0/.5);margin-bottom:10px}
+.sarake{padding:3vw 3vw 2vw}
+.lista{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:5vw 3vw}
+.kuva{width:100%;height:56.875vw;border-radius:2vw;overflow:hidden;background:#181a18;box-shadow:0 1.5vw 3.5vw rgb(0 0 0/.5);margin-bottom:1.8vw}
 .kuva img{width:100%;height:100%;object-fit:cover;display:block}
-.nro{font:700 13px/16px 'League Spartan',sans-serif;color:#f5c500;letter-spacing:.02em;height:16px}
-.nimi{font-weight:700;font-size:15px;line-height:21px;height:42px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.laatikko{height:118px;border:2px dashed rgb(245 197 0/.55);border-radius:10px;background:radial-gradient(120% 120% at 50% 0%,#24261f,#141513 70%);display:grid;grid-template-columns:1fr auto;grid-template-rows:auto 1fr;gap:4px 10px;padding:14px 14px 12px;align-items:center}
-.iso{font:800 24px/1 'League Spartan',sans-serif;grid-column:1/3}.iso b{color:#f5c500}
-.t{margin:0;font-size:13px;line-height:18px;color:#b9bcb8}
-.nappi{display:inline-block;padding:9px 14px;border-radius:999px;background:#f5c500;color:#111;font-weight:700;font-size:13px;line-height:1.3;text-decoration:none;white-space:nowrap}
+.nro{font:700 3vw/3.6vw 'League Spartan',sans-serif;color:#f5c500;letter-spacing:.02em;height:3.6vw}
+.nimi{font-weight:700;font-size:3.8vw;line-height:5vw;height:10vw;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.vapaa .kuva{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3vw;padding:3vw;text-align:center;border:.5vw dashed rgb(245 197 0/.55);background:radial-gradient(120% 80% at 50% 0%,#2a2c27,#121311 70%);box-shadow:none}
+.iso{font:800 8vw/1 'League Spartan',sans-serif}.iso b{color:#f5c500}
+.t{margin:0;font-size:3.4vw;line-height:4.6vw;color:#b9bcb8}
+.vapaa .nimi{color:#b9bcb8;font-weight:400}
+.nappi{display:inline-block;padding:2.2vw 4vw;border-radius:99vw;background:#f5c500;color:#111;font-weight:700;font-size:3.4vw;line-height:1.3;text-decoration:none;white-space:nowrap}
 .nappi:focus-visible{outline:3px solid #fff;outline-offset:3px}
-.cta{margin-top:32px;height:150px;border-radius:14px;background:#1b1d19;padding:20px;text-align:center}
-.cta h2{margin:0 0 6px;font:800 22px/1.1 'League Spartan',sans-serif}.cta p{margin:0 0 14px;color:#b9bcb8;font-size:14px;line-height:20px}
-.js .k{opacity:0;transform:translateY(40px) scale(.97);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+.cta{margin-top:7vw;height:34vw;border-radius:3vw;background:#1b1d19;padding:5vw;text-align:center}
+.cta h2{margin:0 0 1.5vw;font:800 6vw/1.1 'League Spartan',sans-serif}.cta p{margin:0 0 3.5vw;color:#b9bcb8;font-size:3.6vw;line-height:5vw}
+.js .k{opacity:0;transform:translateY(6vw) scale(.97);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
 .js .k.esiin{opacity:1;transform:none}
 @media(prefers-reduced-motion:reduce){.js .k{opacity:1;transform:none;transition:none}}"""
 JS="""{const d=document.documentElement,k=[...document.querySelectorAll('.k')];
