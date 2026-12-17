@@ -15,4 +15,4 @@ Google Sites -sivun [Ratakumppanit](https://www.lakeusdiscgolf.com/valikko/ratak
 
 ## Sitesiin lisääminen ensimmäisellä kerralla
 
-Lisää → Upota → Upota koodi → liitä koodi. Venytä laatikko koko sivun levyiseksi ja noin 1950 px korkeaksi, ettei sisälle jää vierityspalkkia. Johdantoteksti on Sitesin omassa tekstilohkossa.
+Lisää → Upota → Upota koodi → liitä koodi. Venytä laatikko koko sivun levyiseksi ja noin 440 px korkeaksi. Kortit ovat yhdellä pyyhkäistävällä vaakarivillä, joten korkeus on sama tietokoneella ja puhelimella. Johdantoteksti on Sitesin omassa tekstilohkossa.
