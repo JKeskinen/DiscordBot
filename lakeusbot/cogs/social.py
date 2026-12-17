@@ -664,7 +664,7 @@ class Social(commands.Cog):
         return await render.run(sponsor_web_cards, self.brand, chosen, self.bot.config.sponsor_period), ""
 
     async def build_sponsor_reels(self, choice: str = "") -> tuple[list[Story], str]:
-        """Reels-videot (seuran aiempien väyläisäntävideoiden malli) kansioon SPONSOR_VIDEOS.
+        """Reels-videot (sama väyläisäntävideo kuin esittelyssä) kansioon SPONSOR_VIDEOS.
 
         Ääntä ei ole: video ladataan Instagramiin käsin, ja musiikki valitaan siellä.
         Palauttaa ensimmäisen videon esikatseluun ja tiedon tallennetuista tiedostoista.
@@ -682,7 +682,9 @@ class Social(commands.Cog):
         out_dir.mkdir(parents=True, exist_ok=True)
         made = []
         for s in chosen:
-            story = await render.run(sponsor_reel_video, self.brand, s)
+            cfg = self.bot.config
+            story = await render.run(sponsor_reel_video, self.brand, s, cfg.home_course, cfg.sponsor_period,
+                                     cfg.sponsor_style)
             await asyncio.to_thread((out_dir / story.filename).write_bytes, story.data)
             made.append(story)
         names = ", ".join(st.filename for st in made)
