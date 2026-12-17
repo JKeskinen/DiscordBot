@@ -624,7 +624,7 @@ def feature_story(brand: Brand, s: Sponsor, course: str, period: str = "", anima
 
 
 def recruit_items(brand: Brand, contact: str = "", info: str = "") -> list[Item]:
-    """Kumppanihaku, yleinen huomiomainos: TUO BRÄNDISI RADALLE, OTA YHTEYTTÄ, yhteystieto ja lisätiedot."""
+    """Kumppanihaku, yleinen huomiomainos: TUO BRÄNDISI RADALLE, OTA YHTEYTTÄ ja yhteystiedot (iskulause julisteessa)."""
     blocks = [(_words([("TUO BRÄNDISI", TEXT)], 104), 0, "now", False),
               (_words([("RADALLE", brand.accent)], 132), 0, "now", False),
               (_words([("OTA YHTEYTTÄ!", brand.accent)], 96), 120, "pop", True)]
