@@ -419,3 +419,17 @@ def test_black_tail_no_crossfade():
         assert not (px[0] > 0 and px[2] > 0 and px[1] == 0)            # punainen ja sininen eivät sekoitu
         assert not (px[1] > 0 and (px[0] < 255 or px[2] < 255) and px[0] != px[1])   # valkoinen ei sekoitu logoihin
     assert f(white, 1.0 + sponsor_stories._tail_length(2, hold), 1.0, [red, blue], hold).getpixel((0, 0)) == (0, 0, 255)
+
+
+def test_recruit_frames_parts(tmp_path):
+    """Osa 1 → osa 2 samalla kuvalla, sitten musta: aallot vain mustissa logo-osissa."""
+    Image.new("RGBA", (300, 200), (255, 200, 0, 255)).save(tmp_path / "aalto.png")
+    items = sponsor_stories.recruit_items(BRAND, "info@seura.fi", "www.seura.fi")
+    frames = list(sponsor_stories.recruit_frames(BRAND, items, None, waves=str(tmp_path / "aalto.png"), seconds=15, fps=2))
+    assert len(frames) == 30
+    assert frames[2].getpixel((1080 - 20, 1500)) != (255, 200, 0)     # osa 1: ei aaltoja kuvassa
+    assert frames[-1].getpixel((1080 - 20, 1500))[0] > 200           # osa 3: aallot mustalla
+    assert frames[-1].getpixel((5, 5)) == (0, 0, 0)
+    story = sponsor_stories.recruit_story(BRAND, "info@seura.fi", "www.seura.fi", animate=False,
+                                          waves=str(tmp_path / "aalto.png"))
+    assert story.data[:4] == b"\x89PNG"

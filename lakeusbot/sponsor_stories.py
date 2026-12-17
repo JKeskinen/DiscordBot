@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 from .sponsors import Sponsor, annual_caption, feature_caption, period_text, recruit_caption, weekly_caption
 from .stories import (
@@ -678,35 +678,163 @@ def _element(path: str, width: int) -> Image.Image | None:
     return img.resize((width, max(1, round(img.height * width / img.width))), Image.Resampling.LANCZOS)
 
 
-def recruit_items(brand: Brand, contact: str = "", info: str = "", waves: str = "") -> list[Item]:
-    """Kumppanihaku, yleinen huomiomainos: TUO BRÄNDISI RADALLE, OTA YHTEYTTÄ ja yhteystiedot (iskulause julisteessa)."""
-    blocks = [(_words([("TUO BRÄNDISI", TEXT)], 104), 0, "now", False),
-              (_words([("RADALLE", brand.accent)], 132), 0, "now", False),
-              (_words([("OTA YHTEYTTÄ!", brand.accent)], 96), 120, "pop", True)]
+RECRUIT_LOGO_Y = 330            # radan logon yläreuna osissa 1 ja 2 (logo pysyy paikallaan, vain teksti vaihtuu)
+RECRUIT_LOGO_W = 720
+
+
+def _recruit_logo(brand: Brand) -> Image.Image | None:
+    logo = _trimmed(brand.course_logo, 2000) if brand.course_logo else None
+    if logo is None:
+        return None
+    return logo.resize((RECRUIT_LOGO_W, max(1, round(logo.height * RECRUIT_LOGO_W / logo.width))),
+                       Image.Resampling.LANCZOS)
+
+
+def _text_top(brand: Brand) -> int:
+    logo = _recruit_logo(brand)
+    return RECRUIT_LOGO_Y + (logo.height + 150 if logo is not None else 200)
+
+
+def recruit_items(brand: Brand, contact: str = "", info: str = "") -> list[Item]:
+    """Kumppanihaun osa 1 (info) radan logon alle: TUO BRÄNDISI RADALLE, OTA YHTEYTTÄ ja yhteystiedot."""
+    rows = [(_words([("TUO BRÄNDISI", TEXT)], 96), 0), (_words([("RADALLE", brand.accent)], 124), 0),
+            (_words([("OTA YHTEYTTÄ!", brand.accent)], 88), 110)]
     if contact:
-        blocks.append((_words([(contact, TEXT)], 50), 20, "rise", False))
+        rows.append((_words([(contact, TEXT)], 48), 20))
     if info:
-        blocks.append((_words([("Lisätiedot: ", TEXT), (info, brand.accent)], 40), 40, "rise", False))
-    items = _stack(blocks, brand)
-    deco = _element(waves, 560) if waves else None
-    if deco is not None:                       # kultaiset aallot oikeaan alakulmaan tekstien alle (seuran ilme)
-        footer = items[-1] if _footer_logos(brand) is not None else None
-        text_bottom = max(it.y + it.img.height for it in (items[:-1] if footer else items))
-        room = (footer.y if footer else SAFE_BOTTOM) - 30 - (text_bottom + 20)
-        if deco.height > room > 80:            # mahtuu tekstien ja logojen väliin
-            deco = deco.resize((round(deco.width * room / deco.height), room), Image.Resampling.LANCZOS)
-        if room > 80:
-            items.insert(0, Item(deco, WIDTH - deco.width + 40, text_bottom + 20, 0.4, "rise"))
+        rows.append((_words([("Lisätiedot: ", TEXT), (info, brand.accent)], 38), 30))
+    items, y = [], _text_top(brand)
+    for img, gap in rows:
+        y += gap
+        items.append(Item(img, (WIDTH - img.width) // 2, y, -5.0, "now"))
+        y += img.height - 6
     return items
 
 
+def _brand_text(parts: list[tuple[str, tuple]], size: int, font: str = "") -> Image.Image:
+    """Teksti Ahonkylän fontilla (esim. Josefin Sans), jos tiedosto löytyy, muuten botin fontilla."""
+    try:
+        f = ImageFont.truetype(font, size) if font else None
+    except OSError:
+        f = None
+    if f is None:
+        return _words(parts, size)
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    w = sum(probe.textlength(t, font=f) for t, _ in parts)
+    while w > WIDTH - 2 * 60 and size > 30:
+        size = int(size * 0.93)
+        f = ImageFont.truetype(font, size)
+        w = sum(probe.textlength(t, font=f) for t, _ in parts)
+    asc, desc = f.getmetrics()
+    pad = size // 3                           # ääkkösten pisteet ylärajan yli
+    img = Image.new("RGBA", (math.ceil(w) + 4, asc + desc + pad + 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    x = 0.0
+    for t, color in parts:
+        d.text((x, pad), t, font=f, fill=tuple(color) + (255,))
+        x += d.textlength(t, font=f)
+    return _shadowed(img, blur=5, offset=3)
+
+
+def recruit_part2(brand: Brand, font: str = "") -> Image.Image:
+    """Kumppanihaun osa 2: VÄYLÄISÄNNYYS-julisteen tekstit radan logon alle läpinäkyvälle kerrokselle."""
+    layer = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    y = _text_top(brand) + 60
+    title = _brand_text([("VÄYLÄISÄNNYYS", brand.accent)], 112, font)
+    layer.alpha_composite(title, ((WIDTH - title.width) // 2, y))
+    y += title.height + 10
+    line = _brand_text([("Brändisi esillä ", brand.accent), ("jokaisella kierroksella!", TEXT)], 54, font)
+    layer.alpha_composite(line, ((WIDTH - line.width) // 2, y))
+    return layer
+
+
+# Kumppanihaun video osissa, ilman päällekkäisiä siirtymiä (edellinen pois ennen kuin seuraava tulee):
+# osa 1 info → osa 2 julisteen tekstit samalla kuvalla → musta: Lakeuksen logo → Ahonkylän logo (aallot mustalla)
+RECRUIT_PART1 = 5.0             # s osa 1 (info)
+RECRUIT_PART2 = 4.6             # s osa 2 (sisään tulo mukaan lukien)
+RECRUIT_LOGO = 2.0              # s Lakeuksen logo mustalla ennen vaihtoa
+
+
+def recruit_frames(brand: Brand, items: list[Item], photo: str | None, font: str = "", waves: str = "",
+                   seconds: float = VIDEO_SECONDS, fps: int = VIDEO_FPS, style: str = "eloisa"):
+    vivid = style == "eloisa"
+    base = (_photo(photo) if vivid else _bw_photo(photo)) if photo else _background(brand)
+    part2 = recruit_part2(brand, font)
+    logo = _recruit_logo(brand)
+    black = Image.new("RGB", (WIDTH, HEIGHT), (0, 0, 0))
+    deco = _element(waves, 520) if waves else None
+    cards = []
+    for path in (brand.logo_path, brand.course_logo):          # osa 3-1 Lakeus, osa 3-2 Ahonkylä
+        card = _black_logo(path, 760)
+        if card is not None:
+            cards.append(card)
+    wave_layer = black.copy()
+    if deco is not None:
+        wave_layer.paste(deco, (WIDTH - deco.width + 30, 1420), deco)
+    F = BLACK_FADE
+    t1_out = RECRUIT_PART1
+    t2_in = t1_out + F
+    t2_out = t2_in + RECRUIT_PART2
+    t_black = t2_out + F
+    for i in range(int(seconds * fps)):
+        t = i / fps
+        img = _zoom_bg(base, 1 + (ZOOM * 1.6 if vivid else ZOOM) * t / seconds)
+        img = _darken(img, VIVID_DARK if vivid else 1.0).convert("RGBA")
+        if logo is not None:                               # radan logo pysyy paikallaan osissa 1 ja 2
+            img.alpha_composite(logo, ((WIDTH - logo.width) // 2, RECRUIT_LOGO_Y))
+        if t < t2_in:                                      # osa 1 ja sen häivytys
+            frame = img.copy()
+            for item in items:
+                frame.alpha_composite(item.img, (item.x, item.y))
+            if t >= t1_out:
+                frame = Image.blend(frame, img, _fade_k(t, t1_out))
+            out = frame.convert("RGB")
+        elif t < t2_out + F:                               # osa 2 samalla kuvalla, sitten mustaan
+            k = _fade_k(t, t2_in)
+            frame = img.copy()
+            lay = part2 if k >= 1 else part2.copy()
+            if k < 1:
+                lay.putalpha(lay.getchannel("A").point(lambda a, k=k: int(a * k)))
+            frame.alpha_composite(lay)
+            out = frame.convert("RGB")
+            if t >= t2_out:
+                out = Image.blend(out, black, _fade_k(t, t2_out))
+        else:                                              # osa 3: aallot mustalla ja logot vuorotellen
+            at = t_black
+            out = Image.blend(black, wave_layer, _fade_k(t, at))   # ilman logoja pelkät aallot
+            if cards:
+                first = cards[0].copy()
+                if deco is not None:
+                    first.paste(deco, (WIDTH - deco.width + 30, 1420), deco)
+                out = Image.blend(black, first, _fade_k(t, at))
+                if len(cards) > 1:
+                    swap = at + F + RECRUIT_LOGO
+                    second = cards[1].copy()
+                    if deco is not None:
+                        second.paste(deco, (WIDTH - deco.width + 30, 1420), deco)
+                    if t >= swap:                          # logo pois (aallot jäävät), sitten seuraava logo
+                        out = Image.blend(first, wave_layer, _fade_k(t, swap))
+                    if t >= swap + F:
+                        out = Image.blend(wave_layer, second, _fade_k(t, swap + F))
+        yield out
+
+
 def recruit_story(brand: Brand, contact: str = "", info: str = "", animate: bool = True, today: date | None = None,
-                  style: str = "tumma", poster: str = "", waves: str = "") -> Story:
-    """Kumppanihaun mainos (uudet väyläisännät). Ei lukuja eikä kehuja, vain huomio ja yhteydenotto.
-    `poster` = valmis julistekuva (nettisivun VÄYLÄISÄNNYYS), joka näytetään videon lopussa ennen logoja."""
+                  style: str = "eloisa", font: str = "", waves: str = "") -> Story:
+    """Kumppanihaun mainos (uudet väyläisännät), ei lukuja eikä kehuja. Video osissa: info → VÄYLÄISÄNNYYS →
+    Lakeuksen logo → Ahonkylän logo (aallot mustalla). `font` = Ahonkylän fontti, `waves` = kultaiset aallot."""
     caption = recruit_caption(contact, info, brand.hashtag)
-    return _story(brand, recruit_items(brand, contact, info, waves), "vaylaisannaksi", caption, animate, today, style,
-                  (poster,) if poster else ())
+    items = recruit_items(brand, contact, info)
+    logo = _recruit_logo(brand)
+    if logo is not None:
+        items = [Item(logo, (WIDTH - logo.width) // 2, RECRUIT_LOGO_Y, -5.0, "now")] + items
+    photo = _summer_photo(brand, today)
+    still = _still(brand, items, photo, style)
+    items = items[1:] if logo is not None else items     # videossa logo piirretään taustan mukana
+    if not animate:
+        return Story(still, "vaylaisannaksi.png", caption, still=still)
+    data, ext = encode_video(recruit_frames(brand, items, photo, font, waves, style=style), crf=VIDEO_CRF)
+    return Story(data, f"vaylaisannaksi.{ext}", caption, still=still)
 
 
 def weekly_story(brand: Brand, s: Sponsor, competition: str = "", animate: bool = True,

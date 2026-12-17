@@ -252,7 +252,7 @@ class Config:
     sponsor_style: str = "tumma"         # Instagram-tarinoiden tyyli: tumma (mustavalkoinen kuva) tai eloisa (värikuva)
     sponsor_contact: str = ""            # kumppanihaun yhteystieto tarinaan, esim. sähköpostiosoite
     sponsor_info: str = ""               # kumppanihaun lisätietosivu, esim. www.lakeusdiscgolf.com
-    sponsor_poster: str = "data/logot/vaylaisannyys.png"   # kumppanihakuvideon loppuun näytettävä juliste
+    sponsor_font: str = "data/fontit/JosefinSans-Bold.ttf"   # Ahonkylän fontti kumppanihaun VÄYLÄISÄNNYYS-osaan
     sponsor_waves: str = "data/logot/ahonkyla-DG-elementti-02.png"   # kultaiset aallot (Ahonkylän graafinen elementti)
     sponsor_period: str = ""             # sopimuskausi tarinaan, esim. 2025-2027; tyhjä = ei näytetä
     sponsor_hour: int = -1               # väyläisännän esittely viikkarikaudella tähän aikaan, -1 = ei automaattista
@@ -362,7 +362,7 @@ class Config:
             sponsor_period=os.environ.get("SPONSOR_PERIOD", "").strip(),
             sponsor_contact=os.environ.get("SPONSOR_CONTACT", "").strip(),
             sponsor_info=os.environ.get("SPONSOR_INFO", "").strip(),
-            sponsor_poster=os.environ.get("SPONSOR_POSTER", "").strip() or "data/logot/vaylaisannyys.png",
+            sponsor_font=os.environ.get("SPONSOR_FONT", "").strip() or "data/fontit/JosefinSans-Bold.ttf",
             sponsor_waves=os.environ.get("SPONSOR_WAVES", "").strip() or "data/logot/ahonkyla-DG-elementti-02.png",
             sponsor_style=(os.environ.get("SPONSOR_STYLE", "").strip().lower() or "tumma"),
             sponsor_annual=(os.environ.get("SPONSOR_ANNUAL", "").strip().lower() or "nimet"),
