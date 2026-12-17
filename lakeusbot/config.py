@@ -244,6 +244,12 @@ class Config:
     record_layouts: tuple[str, ...] = ("46755",)   # layoutit, joille pidetään rataennätystä (46755 = Ahonkylä NEW 2026)
     record_layout_names: tuple[tuple[str, str], ...] = (("46755", "Ahonkylä NEW 2026"),)   # layoutin näyttönimi
     record_competitions: tuple[str, ...] = ("viikkari", "seuranmestaruus")   # ennätykseen kelpaavat kisat nimen osalla (+ PDGA)
+    # Yhteistyökumppanit eli väyläisännät (sponsors.py, docs/YHTEISTYO.md)
+    sponsor_logos: str = "data/vaylaisannat"   # logot: vayla_<numero>_<nimi>.png; puuttuva kansio = ei isäntiä
+    sponsor_drive_folder: str = ""       # Google Drive -kansion tunnus, josta logot kopioidaan; tyhjä = ei kopiointia
+    sponsor_period: str = ""             # sopimuskausi tarinaan, esim. 2025-2027; tyhjä = ei näytetä
+    sponsor_hour: int = -1               # väyläisännän esittely viikkarikaudella tähän aikaan, -1 = ei automaattista
+    sponsor_days: tuple[int, ...] = (2,)  # ... näinä viikonpäivinä (oletus ke)
 
     @classmethod
     def load(cls, env_file: str | os.PathLike | None = None, require_token: bool = True) -> "Config":
@@ -344,6 +350,11 @@ class Config:
             record_layouts=tuple(i for i, _ in _layouts("RECORD_LAYOUTS", DEFAULT_LAYOUTS)),
             record_layout_names=_layouts("RECORD_LAYOUTS", DEFAULT_LAYOUTS),
             record_competitions=_list("RECORD_COMPETITIONS", ("viikkari", "seuranmestaruus")),
+            sponsor_logos=os.environ.get("SPONSOR_LOGOS", "").strip() or "data/vaylaisannat",
+            sponsor_drive_folder=os.environ.get("SPONSOR_DRIVE_FOLDER", "").strip(),
+            sponsor_period=os.environ.get("SPONSOR_PERIOD", "").strip(),
+            sponsor_hour=_int("SPONSOR_HOUR", -1),
+            sponsor_days=_weekdays("SPONSOR_DAYS", (2,)),
         )
 
     @property

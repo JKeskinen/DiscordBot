@@ -1,0 +1,193 @@
+"""Yhteistyökumppanit eli väyläisännät: logot kansiosta ja mainosten tekstit.
+
+Logot ovat kansiossa SPONSOR_LOGOS (oletus data/vaylaisannat). Tiedosto nimetään
+väylän ja isännän mukaan:
+
+    vayla_<väylän numero>_<isännän nimi>.<png|jpg|jpeg|webp>
+
+Esimerkiksi:
+
+    vayla_1_Ilmajoki.png
+    vayla_3_POP Pankki Lakeus.png
+    vayla_6_stark.jpg                 -> "Stark" (pelkät pienet kirjaimet: sanat isolla alkukirjaimella)
+    vayla_8_Palon_Katsastus_Oy.png    -> "Palon Katsastus Oy" (alaviiva = välilyönti)
+    vayla_6_STARK.png                 -> "STARK" (muuten nimi sellaisenaan)
+
+Nimi kirjoitetaan niin kuin se halutaan näkyvän tekstissä. Myös "väylä_3_…" ja "vayla-3-…"
+kelpaavat. Muut tiedostot (esim. desktop.ini, .svg, .pdf) ohitetaan, ja /julkaisu kertoo
+ohitetuista kuvista. Jos kansiota ei ole, isäntiä ei ole: mikään ei kaadu.
+
+Kolme käyttöä (cogs/social.py, kuvat sponsor_stories.py):
+    vuosikooste    kaikki isännät yhdessä tarinassa (offseason: "Kiitos väyläisännät")
+    esittely       yksi isäntä kerrallaan, vuorotellen väylä kerrallaan (viikkarikaudella)
+    viikkari       "Tämän viikkokisan isäntänä: <isäntä>" ja logo viikkariraportin yhteydessä
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+DEFAULT_DIR = "data/vaylaisannat"
+HASHTAGS = "#frisbeegolf #discgolf #väyläisäntä"
+
+_FILE_RE = re.compile(r"^v[äa]yl[äa]\s*[_\- ]?\s*(\d{1,2})\s*[_\- ]+\s*(.+?)\s*$", re.I)
+_LOWER_FORMS = {"oy": "Oy", "oyj": "Oyj", "ab": "Ab", "ry": "ry", "ky": "Ky", "tmi": "Tmi", "ja": "ja"}
+_COMPANY_WORDS = {"oy", "oyj", "ab", "ry", "ky", "tmi"}
+
+
+@dataclass(frozen=True)
+class Sponsor:
+    """Väyläisäntä: väylä, nimi ja logotiedosto."""
+
+    hole: int
+    name: str
+    logo: str
+
+    @property
+    def text(self) -> str:
+        return f"{self.name} (väylä {self.hole})"
+
+
+@dataclass
+class SponsorFolder:
+    """Kansion sisältö: isännät väylän mukaan järjestettynä ja ohitetut tiedostot (syineen)."""
+
+    path: str
+    sponsors: list[Sponsor] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+    exists: bool = True
+
+    def problems(self) -> str:
+        """Lyhyt huomautus ohitetuista tiedostoista /julkaisu-vastaukseen. Tyhjä = ei huomautettavaa."""
+        if not self.skipped:
+            return ""
+        shown = ", ".join(self.skipped[:6]) + (" …" if len(self.skipped) > 6 else "")
+        return f"Ohitettiin {len(self.skipped)} tiedostoa: {shown}"
+
+
+def display_name(raw: str) -> str:
+    """Tiedostonimen nimiosa tekstiksi: alaviivat välilyönneiksi; pelkät pienet kirjaimet isoalkuisiksi.
+
+    Muuten nimi jää sellaiseksi kuin se on kirjoitettu (STARK pysyy STARKina)."""
+    name = " ".join(raw.replace("_", " ").split())
+    if name.islower():
+        return " ".join(_LOWER_FORMS.get(w, w[:1].upper() + w[1:]) for w in name.split(" "))
+    return name
+
+
+def parse_filename(filename: str) -> tuple[int, str] | None:
+    """"vayla_3_POP Pankki Lakeus.png" -> (3, "POP Pankki Lakeus"). Väärä muoto -> None."""
+    m = _FILE_RE.match(Path(filename).stem)
+    if not m or not 1 <= int(m.group(1)) <= 99:
+        return None
+    name = display_name(m.group(2))
+    return (int(m.group(1)), name) if name else None
+
+
+def load_sponsors(folder: str | Path | None) -> SponsorFolder:
+    """Lukee isännät kansiosta. Puuttuva kansio = tyhjä lista (exists=False)."""
+    path = Path(folder or DEFAULT_DIR)
+    out = SponsorFolder(str(path))
+    if not path.is_dir():
+        out.exists = False
+        return out
+    by_hole: dict[int, Sponsor] = {}
+    for f in sorted(path.iterdir(), key=lambda p: p.name.lower()):
+        if not f.is_file() or f.name.startswith(".") or f.name.lower() == "desktop.ini":
+            continue
+        parsed = parse_filename(f.name)
+        if parsed is None:
+            out.skipped.append(f"{f.name} (nimi ei ole muotoa vayla_numero_nimi)")
+            continue
+        if f.suffix.lower() not in SUFFIXES:
+            out.skipped.append(f"{f.name} (tallenna PNG- tai JPG-kuvana)")
+            continue
+        hole, name = parsed
+        if hole in by_hole:
+            out.skipped.append(f"{f.name} (väylällä {hole} on jo {by_hole[hole].name})")
+            continue
+        by_hole[hole] = Sponsor(hole, name, str(f))
+    out.sponsors = [by_hole[h] for h in sorted(by_hole)]
+    return out
+
+
+def _norm(text: str) -> str:
+    words = [w for w in re.findall(r"[0-9a-zåäö]+", text.lower()) if w not in _COMPANY_WORDS]
+    return "".join(words)
+
+
+def find_sponsor(sponsors: list[Sponsor], name: str, hole: int | None = None) -> Sponsor | None:
+    """Viikkarin isännän logo: ensin nimen perusteella (osa nimestä riittää), sitten väylän numerolla.
+
+    "Länsi/Palon Katsastus" löytää tiedoston "vayla_8_Palon Katsastus Oy.png".
+    """
+    key = _norm(name)
+    if len(key) >= 3:
+        hits = [s for s in sponsors if (k := _norm(s.name)) and len(k) >= 3 and (k in key or key in k)]
+        if hits:
+            return next((s for s in hits if s.hole == hole), hits[0])
+    if hole is not None:
+        return next((s for s in sponsors if s.hole == hole), None)
+    return None
+
+
+def pick(sponsors: list[Sponsor], choice: str = "", last_hole: int | None = None) -> Sponsor | None:
+    """Esiteltävä isäntä: annettu väylä tai nimi, muuten esittelyvuorossa seuraava (last_hole + 1, kiertäen)."""
+    if not sponsors:
+        return None
+    choice = (choice or "").strip()
+    if choice:
+        m = re.fullmatch(r"#?\s*(\d{1,2})", choice)
+        if m:
+            return next((s for s in sponsors if s.hole == int(m.group(1))), None)
+        return find_sponsor(sponsors, choice)
+    if last_hole is None:
+        return sponsors[0]
+    return next((s for s in sponsors if s.hole > last_hole), sponsors[0])
+
+
+def period_text(period: str) -> str:
+    """"2025-2027" -> "2025–2027" (ajatusviiva)."""
+    return re.sub(r"\s*[-–]\s*", "–", (period or "").strip())
+
+
+# --------------------------------------------------------------------------- #
+# Saatetekstit (Instagram, Facebook ja Discord)
+# --------------------------------------------------------------------------- #
+def _tags(club_tag: str) -> str:
+    return f"{HASHTAGS} {club_tag}".strip()
+
+
+def feature_caption(s: Sponsor, course: str, club: str, period: str = "", club_tag: str = "") -> str:
+    """Yhden isännän esittely."""
+    head = f"Väyläisäntä {period_text(period)}: {s.name}" if period else f"Väyläisäntä: {s.name}"
+    return "\n".join([
+        head,
+        f"{course}, väylä {s.hole}.",
+        "",
+        f"Kiitos, että olette mukana tukemassa radan ja {club}in toimintaa!",
+        "",
+        _tags(club_tag),
+    ])
+
+
+def annual_caption(sponsors: list[Sponsor], course: str, club: str, period: str = "", club_tag: str = "") -> str:
+    """Vuosikooste: kaikki isännät väylän mukaan."""
+    head = f"Kiitos väyläisännät {period_text(period)}!" if period else "Kiitos väyläisännät!"
+    lines = [head, ""]
+    lines += [f"Väylä {s.hole}: {s.name}" for s in sponsors]
+    lines += ["", f"Teidän ansiostanne {course} kehittyy ja pelaajat pääsevät heittämään. "
+                  f"Kiitos, että olette mukana {club}in matkassa!", "", _tags(club_tag)]
+    return "\n".join(lines)
+
+
+def weekly_caption(s: Sponsor, competition: str = "", club_tag: str = "") -> str:
+    """Viikkariraportin yhteyteen: "Tämän viikkokisan isäntänä: …"."""
+    lines = [f"Tämän viikkokisan isäntänä: {s.name} (väylä {s.hole})."]
+    if competition:
+        lines.append(competition)
+    lines += ["Kiitos tuesta!", "", _tags(club_tag) + " #viikkokisat"]
+    return "\n".join(lines)

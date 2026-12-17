@@ -1,0 +1,195 @@
+"""Yhteistyökumppanit eli väyläisännät: kansio, nimet, haku, tekstit ja tarinat."""
+from __future__ import annotations
+
+import io
+import json
+from types import SimpleNamespace
+
+from PIL import Image, ImageDraw
+
+from lakeusbot import sponsors, sponsor_stories, stories
+from lakeusbot.sponsors import Sponsor
+
+BRAND = stories.Brand("Lakeus Disc Golf")
+
+
+def _logo(path, color=(0, 90, 160, 255), size=(400, 160), alpha=True, bg=None):
+    img = Image.new("RGBA", size, bg or ((0, 0, 0, 0) if alpha else (255, 255, 255, 255)))
+    ImageDraw.Draw(img).ellipse([40, 40, size[0] - 40, size[1] - 40], fill=color)
+    img.save(path)
+
+
+def test_parse_filename():
+    assert sponsors.parse_filename("vayla_3_POP Pankki Lakeus.png") == (3, "POP Pankki Lakeus")
+    assert sponsors.parse_filename("väylä_12_palon_katsastus_oy.jpg") == (12, "Palon Katsastus Oy")
+    assert sponsors.parse_filename("VAYLA-6-STARK.jpeg") == (6, "STARK")
+    assert sponsors.parse_filename("vayla 1 ilmajoki.png") == (1, "Ilmajoki")
+    assert sponsors.parse_filename("POP_LOGO.png") is None
+    assert sponsors.parse_filename("vayla_3.png") is None
+
+
+def test_missing_folder_is_empty(tmp_path):
+    folder = sponsors.load_sponsors(tmp_path / "ei-ole")
+    assert folder.sponsors == [] and folder.exists is False
+
+
+def test_load_sponsors(tmp_path):
+    for name in ("vayla_3_POP Pankki Lakeus.png", "vayla_1_ilmajoki.png", "vayla_10_Grillisepät.png"):
+        _logo(tmp_path / name)
+    _logo(tmp_path / "vayla_3_toinen.png")                     # sama väylä kahdesti
+    (tmp_path / "vayla_4_logo.svg").write_text("<svg/>")
+    (tmp_path / "desktop.ini").write_text("x")
+    (tmp_path / ".drive.json").write_text("{}")
+    (tmp_path / "muistiinpano.txt").write_text("x")
+    folder = sponsors.load_sponsors(tmp_path)
+    assert [(s.hole, s.name) for s in folder.sponsors] == [(1, "Ilmajoki"), (3, "POP Pankki Lakeus"),
+                                                            (10, "Grillisepät")]
+    problems = folder.problems()
+    assert "vayla_4_logo.svg" in problems and "vayla_3_toinen.png" in problems and "muistiinpano.txt" in problems
+    assert "desktop.ini" not in problems
+
+
+def test_find_and_pick():
+    items = [Sponsor(1, "Ilmajoki", "a"), Sponsor(3, "POP Pankki Lakeus", "b"), Sponsor(8, "Palon Katsastus Oy", "c")]
+    assert sponsors.find_sponsor(items, "POP Pankki Lakeus", 3).hole == 3
+    assert sponsors.find_sponsor(items, "Länsi/Palon Katsastus").hole == 8        # osa nimestä riittää
+    assert sponsors.find_sponsor(items, "Tuntematon", 1).hole == 1                 # väylän numerolla
+    assert sponsors.find_sponsor(items, "Tuntematon") is None
+    assert sponsors.pick(items).hole == 1                                           # esittelyvuoro alkaa alusta
+    assert sponsors.pick(items, last_hole=3).hole == 8
+    assert sponsors.pick(items, last_hole=8).hole == 1                              # kierto alkaa alusta
+    assert sponsors.pick(items, "#3").hole == 3 and sponsors.pick(items, "pop pankki").hole == 3
+    assert sponsors.pick(items, "5") is None and sponsors.pick([]) is None
+
+
+def test_captions():
+    s = Sponsor(3, "POP Pankki Lakeus", "x")
+    text = sponsors.feature_caption(s, "Ahonkylä Disc Golf", "Lakeus Disc Golf", "2025-2027", "#lakeusdiscgolf")
+    assert text.startswith("Väyläisäntä 2025–2027: POP Pankki Lakeus") and "väylä 3" in text
+    annual = sponsors.annual_caption([Sponsor(1, "Ilmajoki", ""), s], "Ahonkylä Disc Golf", "Lakeus Disc Golf")
+    assert "Väylä 1: Ilmajoki\nVäylä 3: POP Pankki Lakeus" in annual
+    weekly = sponsors.weekly_caption(s, "Ahonkylän viikkarit #11 su 20.9.")
+    assert weekly.startswith("Tämän viikkokisan isäntänä: POP Pankki Lakeus (väylä 3).")
+
+
+def test_needs_card(tmp_path):
+    _logo(tmp_path / "tumma.png", color=(20, 20, 20, 255))
+    _logo(tmp_path / "vaalea.png", color=(0, 190, 255, 255))
+    _logo(tmp_path / "valkoinen-tausta.png", alpha=False)
+    _logo(tmp_path / "oma-tausta.png", bg=(120, 120, 120, 255))
+    load = sponsor_stories._load_logo
+    assert sponsor_stories.needs_card(load(str(tmp_path / "tumma.png"))) is True
+    assert sponsor_stories.needs_card(load(str(tmp_path / "vaalea.png"))) is False
+    assert sponsor_stories.needs_card(load(str(tmp_path / "valkoinen-tausta.png"))) is True
+    assert sponsor_stories.needs_card(load(str(tmp_path / "oma-tausta.png"))) is False
+    # valkoinen reunus rajataan pois, jotta logo näkyy isona
+    assert load(str(tmp_path / "valkoinen-tausta.png")).width < 400
+
+
+def test_stories_render(tmp_path):
+    items = []
+    for i in range(1, 10):
+        _logo(tmp_path / f"vayla_{i}_isanta{i}.png")
+        items.append(Sponsor(i, f"Isäntä {i}", str(tmp_path / f"vayla_{i}_isanta{i}.png")))
+    one = sponsor_stories.feature_story(BRAND, items[2], "Ahonkylä Disc Golf", "2025-2027", animate=False)
+    assert one.filename == "vaylaisanta-3-isanta-3.png" and one.still == one.data
+    assert Image.open(io.BytesIO(one.data)).size == (1080, 1920)
+    week = sponsor_stories.weekly_story(BRAND, items[0], "Ahonkylän viikkarit #11", animate=False)
+    assert week.filename.startswith("viikkarin-isanta") and "Tämän viikkokisan isäntänä" in week.caption
+    annual = sponsor_stories.annual_story(BRAND, items, "Ahonkylä Disc Golf", animate=False)
+    assert annual.filename == "vaylaisannat.png" and "Väylä 9: Isäntä 9" in annual.caption
+    # rikkinäinen logo ei kaada tarinaa
+    (tmp_path / "rikki.png").write_bytes(b"ei kuva")
+    assert sponsor_stories.feature_story(BRAND, Sponsor(5, "Rikki", str(tmp_path / "rikki.png")), "Rata",
+                                         animate=False).data[:4] == b"\x89PNG"
+
+
+def test_video_frames(tmp_path):
+    _logo(tmp_path / "l.png")
+    items = sponsor_stories.feature_items(BRAND, Sponsor(1, "A", str(tmp_path / "l.png")), "2025-2027")
+    frames = list(sponsor_stories._frames(BRAND, items, None, seconds=4, fps=2))
+    assert len(frames) == 8 and frames[0].size == (1080, 1920)
+    assert frames[0].tobytes() != frames[-1].tobytes()          # osat tulevat esiin
+
+
+async def test_drive_sync(tmp_path, monkeypatch):
+    from lakeusbot.services import gdrive
+
+    remote = {"a1": ("vayla_1_Ilmajoki.png", b"PNG1", "t1"), "a2": ("vayla_2_Stark.jpg", b"JPG", "t1"),
+              "doc": ("Muistio", b"", "t1")}
+    downloads = []
+
+    async def list_files(self):
+        return [{"id": k, "name": n, "modifiedTime": t,
+                 "mimeType": "application/vnd.google-apps.document" if k == "doc" else "image/png"}
+                for k, (n, _, t) in remote.items()]
+
+    async def download(self, file_id):
+        downloads.append(file_id)
+        return remote[file_id][1]
+
+    monkeypatch.setattr(gdrive.DriveFolder, "list_files", list_files)
+    monkeypatch.setattr(gdrive.DriveFolder, "download", download)
+    drive = gdrive.DriveFolder(None, "kansio", "avain.json")
+    target = tmp_path / "isannat"
+    (target).mkdir()
+    (target / "vayla_9_kasin.png").write_bytes(b"oma")          # käsin lisätty: ei kosketa
+    res = await drive.sync_to(target)
+    assert sorted(res.downloaded) == ["vayla_1_Ilmajoki.png", "vayla_2_Stark.jpg"] and res.skipped == ["Muistio"]
+    assert (target / "vayla_1_Ilmajoki.png").read_bytes() == b"PNG1"
+    res = await drive.sync_to(target)                              # ei muutoksia: ei latauksia
+    assert not res.changed and len(downloads) == 2
+    del remote["a2"]
+    remote["a1"] = ("vayla_1_Ilmajoki.png", b"PNG2", "t2")
+    res = await drive.sync_to(target)
+    assert res.downloaded == ["vayla_1_Ilmajoki.png"] and res.removed == ["vayla_2_Stark.jpg"]
+    assert (target / "vayla_9_kasin.png").exists() and not (target / "vayla_2_Stark.jpg").exists()
+    assert set(json.loads((target / ".drive.json").read_text())) == {"vayla_1_Ilmajoki.png"}
+
+
+async def test_julkaisu_yhteistyo(db, now, tmp_path, monkeypatch):
+    """/julkaisu formaatti:Yhteistyö: puuttuva kansio, esittelyvuoro ja viikkarin isäntä."""
+    from lakeusbot import render
+    from lakeusbot.cogs import social
+    from lakeusbot.config import Config
+    from lakeusbot.weekly_report import Host
+
+    monkeypatch.setenv("DB_PATH", ":memory:")
+    monkeypatch.setenv("SPONSOR_LOGOS", str(tmp_path / "isannat"))
+    config = Config.load(env_file="/nonexistent", require_token=False)
+    calls = []
+
+    async def fake_run(fn, *args):
+        calls.append((fn.__name__, args))
+        return stories.Story(b"x", "x.png", "teksti")
+
+    monkeypatch.setattr(render, "run", fake_run)
+    monkeypatch.setattr(social.Social, "brand", property(lambda self: BRAND))
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(config=config, now=lambda: now, _session=None)
+    cog.db = db
+    cog._drive_synced, cog._picked_sponsor = None, None
+
+    got, error = await cog.build_format("yhteistyo")
+    assert got == [] and "kansiota ei ole vielä" in error
+
+    (tmp_path / "isannat").mkdir()
+    for name in ("vayla_1_Ilmajoki.png", "vayla_3_POP Pankki Lakeus.png"):
+        _logo(tmp_path / "isannat" / name)
+    got, error = await cog.build_format("yhteistyo")
+    assert len(got) == 1 and calls[-1][1][1].hole == 1
+    await db.set_setting(social.SPONSOR_LAST_KEY, "1")
+    await cog.build_format("yhteistyo")
+    assert calls[-1][1][1].hole == 3                                 # esittelyvuoro etenee
+    await cog.build_format("yhteistyo", isanta="1")
+    assert calls[-1][1][1].hole == 1
+    await cog.build_format("yhteistyo_vuosi")
+    assert calls[-1][0] == "annual_story" and len(calls[-1][1][1]) == 2
+
+    row = SimpleNamespace(id="1", name="Ahonkylän viikkarit #11 ISÄNTÄNÄ: POP PANKKI LAKEUS", start_at=now, url="")
+    res = SimpleNamespace(name=row.name)
+    story, _ = await cog.weekly_host_story(row, res, hosts=[Host("POP Pankki Lakeus", 3)])
+    assert story is not None and calls[-1][0] == "weekly_story" and calls[-1][1][1].hole == 3
+    assert calls[-1][1][2].startswith("Ahonkylän viikkarit #11 ")
+    story, reason = await cog.weekly_host_story(row, res, hosts=[Host("Tuntematon Oy", 7)])
+    assert story is None and "logoa ei löytynyt" in reason

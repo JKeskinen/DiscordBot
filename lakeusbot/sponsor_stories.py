@@ -1,0 +1,476 @@
+"""Yhteistyökumppanien (väyläisäntien) mainostarinat: 1080×1920-video ja pysäytyskuva.
+
+Ulkoasu seuraa seuran omia väyläisäntäkuvia: tumma kuva radalta, otsikko "VÄYLÄ" valkoisella ja
+"ISÄNTÄ" seuran värillä, isännän logo keskellä, "#6 VÄYLÄ" sen alla ja alareunassa seuran ja
+radan logot.
+
+    feature_story()   yksi isäntä: "VÄYLÄISÄNTÄ 2025–2027", logo, "#6 VÄYLÄ"
+    weekly_story()    viikkariraportin yhteyteen: "TÄMÄN VIIKKOKISAN ISÄNTÄNÄ", logo, nimi, väylä
+    annual_story()    vuosikooste: "KIITOS VÄYLÄISÄNNÄT", kaikkien isäntien logot ruudukossa
+
+Video (15 s): kuva radalta näkyy ensin kirkkaana ja tummuu, otsikko nousee esiin, logo
+ponnahtaa esiin ja sen yli kulkee valon välähdys, väylä ja alareunan logot tulevat perään.
+Vuosikoosteessa logot tulevat esiin yksi kerrallaan väylän mukaan. Ilman kuvia tausta on tumma.
+Tiedot (isännät ja logot): sponsors.py.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from datetime import date
+from functools import lru_cache
+
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+
+from .sponsors import Sponsor, annual_caption, feature_caption, period_text, weekly_caption
+from .stories import (
+    DARKEN_SECONDS,
+    HEIGHT,
+    INTRO_SECONDS,
+    MARGIN,
+    SAFE_BOTTOM,
+    SAFE_TOP,
+    TEXT,
+    VIDEO_CRF,
+    VIDEO_FPS,
+    VIDEO_SECONDS,
+    WIDTH,
+    ZOOM,
+    Brand,
+    Story,
+    _background,
+    _darken,
+    _font,
+    _photo,
+    _png,
+    _smooth,
+    _story_photo,
+    _trimmed,
+    _wrap,
+    encode_video,
+)
+
+SHADOW_ALPHA = 170
+LOGO_MAX = (820, 430)          # isännän logo yhden isännän tarinassa (leveys, korkeus)
+CARD_PAD = 34                  # valkoisen kortin reunus logon ympärillä
+CARD_RADIUS = 28
+CARD_COLOR = (255, 255, 255, 255)
+DARK_TEXT = (24, 24, 28)
+FOOTER_LOGO_H = 112            # seuran ja radan logo alareunassa
+GRID_GAP = 22
+TEXT_START = 0.35              # s tummennuksen alusta, kun otsikko alkaa tulla esiin
+STEP = 0.45                    # s elementtien välillä
+RISE = 0.6                     # s yhden elementin esiin tulo
+POP = 0.75                     # s logon ponnahdus
+SHINE_AFTER = 0.9              # s logon esiin tulosta valon välähdykseen
+SHINE_FOR = 1.1                # s välähdyksen kesto
+GRID_STAGGER = 0.2             # s vuosikoosteen logojen välillä
+
+
+# ------------------------------------------------------------------ #
+# Elementit
+# ------------------------------------------------------------------ #
+@dataclass
+class Item:
+    """Tarinan osa: kuva, paikka (vasen yläkulma), alkuhetki ja tapa tulla esiin ("rise" tai "pop")."""
+
+    img: Image.Image
+    x: int
+    y: int
+    start: float
+    effect: str = "rise"
+    shine: bool = False
+
+
+def _shadowed(img: Image.Image, blur: int = 6, offset: int = 4) -> Image.Image:
+    """Kuva tai teksti pehmeällä varjolla (erottuu myös vaaleasta taustasta)."""
+    pad = blur * 3 + offset
+    out = Image.new("RGBA", (img.width + 2 * pad, img.height + 2 * pad), (0, 0, 0, 0))
+    shadow = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    shadow.putalpha(img.getchannel("A").point(lambda a: a * SHADOW_ALPHA // 255))
+    out.alpha_composite(shadow, (pad + offset, pad + offset))
+    out = out.filter(ImageFilter.GaussianBlur(blur))
+    out.alpha_composite(img, (pad, pad))
+    return out
+
+
+def _words(parts: list[tuple[str, tuple]], size: int, max_width: int = WIDTH - 2 * MARGIN) -> Image.Image:
+    """Yksi rivi tekstiä, jonka osilla on eri värit: [("VÄYLÄ", valkoinen), ("ISÄNTÄ", kulta)].
+
+    Liian pitkä rivi pienennetään mahtumaan.
+    """
+    font = _font(size, True)
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    width = sum(probe.textlength(t, font=font) for t, _ in parts)
+    while width > max_width and size > 24:
+        size = int(size * 0.92)
+        font = _font(size, True)
+        width = sum(probe.textlength(t, font=font) for t, _ in parts)
+    asc, desc = font.getmetrics()
+    img = Image.new("RGBA", (math.ceil(width) + 4, asc + desc + 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    x = 0.0
+    for text, color in parts:
+        d.text((x, 0), text, font=font, fill=tuple(color) + (255,) if len(color) == 3 else color)
+        x += d.textlength(text, font=font)
+    return _shadowed(img, blur=5, offset=3)
+
+
+def _lines(text: str, size: int, color, max_lines: int = 2) -> list[Image.Image]:
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    return [_words([(line, color)], size) for line in _wrap(probe, text, _font(size, True), WIDTH - 2 * MARGIN,
+                                                            max_lines)]
+
+
+def needs_card(logo: Image.Image) -> bool:
+    """Tarvitseeko läpinäkyvä logo valkoisen kortin alle? Kyllä, jos logossa on paljon tummaa
+    (tumma teksti katoaisi tummaan taustaan). Logo omalla taustallaan (JPG) näytetään sellaisenaan."""
+    alpha = logo.getchannel("A")
+    if alpha.getextrema()[0] >= 250:            # ei läpinäkyvyyttä: logolla on oma tausta
+        corner = logo.convert("L").getpixel((0, 0))
+        return corner >= 225                    # valkoinen tausta: kortti reunuksineen, muuten sellaisenaan
+    small = logo.copy()
+    small.thumbnail((120, 120))
+    opaque = small.getchannel("A").point(lambda v: 255 if v > 128 else 0)
+    dark = ImageChops.multiply(opaque, small.convert("L").point(lambda v: 255 if v < 80 else 0))
+    n_opaque, n_dark = opaque.histogram()[255], dark.histogram()[255]
+    return n_opaque == 0 or n_dark / n_opaque > 0.3
+
+
+def _rounded(img: Image.Image, radius: int) -> Image.Image:
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, img.width - 1, img.height - 1], radius=radius, fill=255)
+    out = img.copy()
+    out.putalpha(ImageChops.multiply(out.getchannel("A"), mask))
+    return out
+
+
+@lru_cache(maxsize=32)
+def _load_logo(path: str) -> Image.Image | None:
+    """Isännän logo RGBA-kuvana (läpinäkyvät reunat rajattu pois). Rikkinäinen tiedosto = None."""
+    try:
+        img = ImageOps.exif_transpose(Image.open(path)).convert("RGBA")
+    except (OSError, ValueError):
+        return None
+    box = img.getchannel("A").getbbox()
+    img = img.crop(box) if box else img
+    return _trim_plain_border(img)
+
+
+def _trim_plain_border(img: Image.Image, tolerance: int = 24) -> Image.Image:
+    """Rajaa pois tasavärisen reunuksen (esim. valkoinen tausta logon ympärillä), jotta logo näkyy isona.
+
+    Reunuksen väri luetaan kulmista; jos kulmat ovat eri värisiä, kuvaa ei rajata."""
+    rgb = img.convert("RGB")
+    w, h = rgb.size
+    corners = [rgb.getpixel(p) for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
+    if img.getchannel("A").getextrema()[0] < 250 or max(
+            abs(a - b) for c in corners for a, b in zip(c, corners[0])) > tolerance:
+        return img
+    diff = ImageChops.difference(rgb, Image.new("RGB", rgb.size, corners[0])).convert("L")
+    box = diff.point(lambda v: 255 if v > tolerance else 0).getbbox()
+    if not box:
+        return img
+    margin = round(0.04 * max(box[2] - box[0], box[3] - box[1]))
+    box = (max(0, box[0] - margin), max(0, box[1] - margin), min(w, box[2] + margin), min(h, box[3] + margin))
+    if (box[2] - box[0]) * (box[3] - box[1]) > 0.9 * w * h:
+        return img
+    return img.crop(box)
+
+
+def sponsor_logo(path: str, max_w: int, max_h: int, card: bool | None = None) -> Image.Image:
+    """Logo valmiina tarinaan: pienennetty laatikkoon, tarvittaessa valkoisella kortilla. Puuttuva = tyhjä."""
+    logo = _load_logo(path)
+    if logo is None:
+        return Image.new("RGBA", (1, 1), (0, 0, 0, 0))
+    card = needs_card(logo) if card is None else card
+    inner = (max_w - 2 * CARD_PAD, max_h - 2 * CARD_PAD) if card else (max_w, max_h)
+    logo = logo.copy()
+    scale = min(inner[0] / logo.width, inner[1] / logo.height)
+    logo = logo.resize((max(1, round(logo.width * scale)), max(1, round(logo.height * scale))),
+                       Image.Resampling.LANCZOS)
+    if card:
+        out = Image.new("RGBA", (logo.width + 2 * CARD_PAD, logo.height + 2 * CARD_PAD), (0, 0, 0, 0))
+        ImageDraw.Draw(out).rounded_rectangle([0, 0, out.width - 1, out.height - 1], radius=CARD_RADIUS,
+                                              fill=CARD_COLOR)
+        out.alpha_composite(logo, (CARD_PAD, CARD_PAD))
+        return _shadowed(out, blur=10, offset=6)
+    if logo.getchannel("A").getextrema()[0] >= 250:      # oma tausta: pyöristetyt kulmat
+        return _shadowed(_rounded(logo, 18), blur=10, offset=6)
+    return _shadowed(logo, blur=6, offset=3)
+
+
+def _footer_logos(brand: Brand) -> Image.Image | None:
+    """Seuran ja radan logot vierekkäin alareunaan (kuten seuran omissa väyläisäntäkuvissa)."""
+    logos = []
+    for path in (brand.logo_path, brand.course_logo):
+        logo = _trimmed(path, 420) if path else None
+        if logo is not None:
+            h = FOOTER_LOGO_H
+            logos.append(logo.resize((max(1, round(logo.width * h / logo.height)), h), Image.Resampling.LANCZOS))
+    if not logos:
+        return None
+    gap = 70
+    w = sum(im.width for im in logos) + gap * (len(logos) - 1)
+    if w > WIDTH - 2 * MARGIN:                          # liian leveä: pienennetään molempia
+        k = (WIDTH - 2 * MARGIN) / w
+        logos = [im.resize((max(1, round(im.width * k)), max(1, round(im.height * k)))) for im in logos]
+        gap = round(gap * k)
+        w = sum(im.width for im in logos) + gap * (len(logos) - 1)
+    out = Image.new("RGBA", (w, max(im.height for im in logos)), (0, 0, 0, 0))
+    x = 0
+    for im in logos:
+        out.alpha_composite(im, (x, (out.height - im.height) // 2))
+        x += im.width + gap
+    return _shadowed(out, blur=5, offset=3)
+
+
+def _stack(blocks: list[tuple[Image.Image, int, str, bool]], brand: Brand, top: int = SAFE_TOP + 30
+           ) -> list[Item]:
+    """Asettelee osat allekkain keskelle: [(kuva, väli ennen, tapa, välähdys)], alareunaan logot.
+
+    Osat jaetaan tasaisesti otsikon ja alareunan logojen väliin, jotta tarina näyttää täydeltä
+    oli otsikkorivejä yksi tai kolme.
+    """
+    footer = _footer_logos(brand)
+    bottom = SAFE_BOTTOM - (footer.height if footer is not None else 0) - 40
+    total = sum(img.height + gap for img, gap, _, _ in blocks)
+    y = top + max(0, (bottom - top - total) // 3)      # hieman yläpuolelle, kuten seuran kuvissa
+    items: list[Item] = []
+    t = 0.0
+    for img, gap, effect, shine in blocks:
+        y += gap
+        items.append(Item(img, (WIDTH - img.width) // 2, y, t, effect, shine))
+        y += img.height
+        t += STEP if effect == "rise" else STEP + 0.3
+    if footer is not None:
+        items.append(Item(footer, (WIDTH - footer.width) // 2, SAFE_BOTTOM - footer.height, t + 0.2))
+    return items
+
+
+def _title(brand: Brand, first: str, second: str, size: int = 118) -> Image.Image:
+    return _words([(first, TEXT), (second, brand.accent)], size)
+
+
+def _hole(brand: Brand, hole: int, size: int = 84) -> Image.Image:
+    return _words([(f"#{hole} ", brand.accent), ("VÄYLÄ", TEXT)], size)
+
+
+def _period(brand: Brand, period: str, size: int = 70) -> Image.Image:
+    """"2025–2027": vuosiluvun kaksi viimeistä numeroa seuran värillä, kuten seuran kuvissa."""
+    parts: list[tuple[str, tuple]] = []
+    for i, year in enumerate(period_text(period).split("–")):
+        if i:
+            parts.append(("–", TEXT))
+        if len(year) == 4 and year.isdigit():
+            parts += [(year[:2], TEXT), (year[2:], brand.accent)]
+        else:
+            parts.append((year, TEXT))
+    return _words(parts, size)
+
+
+# ------------------------------------------------------------------ #
+# Tarinat
+# ------------------------------------------------------------------ #
+def feature_items(brand: Brand, s: Sponsor, period: str = "") -> list[Item]:
+    blocks = [(_title(brand, "VÄYLÄ", "ISÄNTÄ"), 0, "rise", False)]
+    if period:
+        blocks.append((_period(brand, period), 6, "rise", False))
+    blocks += [(sponsor_logo(s.logo, *LOGO_MAX), 70, "pop", True), (_hole(brand, s.hole), 60, "rise", False)]
+    return _stack(blocks, brand)
+
+
+def weekly_items(brand: Brand, s: Sponsor, competition: str = "") -> list[Item]:
+    blocks = [(_words([("TÄMÄN VIIKKOKISAN", TEXT)], 74), 0, "rise", False),
+              (_words([("ISÄNTÄNÄ", brand.accent)], 112), 0, "rise", False),
+              (sponsor_logo(s.logo, *LOGO_MAX), 60, "pop", True)]
+    name_lines = _lines(s.name, 56, TEXT)
+    blocks += [(img, 40 if i == 0 else 0, "rise", False) for i, img in enumerate(name_lines)]
+    blocks.append((_hole(brand, s.hole, 70), 18, "rise", False))
+    if competition:
+        blocks.append((_words([(competition, TEXT)], 40), 30, "rise", False))
+    return _stack(blocks, brand)
+
+
+def _grid_cell(s: Sponsor, w: int, h: int) -> Image.Image:
+    """Vuosikoosteen kortti: logo valkoisella pohjalla ja alla "VÄYLÄ n"."""
+    label_h = max(34, h // 5)
+    card = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    ImageDraw.Draw(card).rounded_rectangle([0, 0, w - 1, h - 1], radius=22, fill=CARD_COLOR)
+    logo = _load_logo(s.logo)
+    if logo is not None:
+        pad = 16
+        box = (w - 2 * pad, h - label_h - 2 * pad + 6)
+        logo = logo.copy()
+        k = min(box[0] / logo.width, box[1] / logo.height)
+        logo = logo.resize((max(1, round(logo.width * k)), max(1, round(logo.height * k))), Image.Resampling.LANCZOS)
+        card.alpha_composite(logo, ((w - logo.width) // 2, pad + (box[1] - logo.height) // 2))
+    d = ImageDraw.Draw(card)
+    font = _font(max(20, label_h - 12), True)
+    label = f"VÄYLÄ {s.hole}"
+    d.text(((w - d.textlength(label, font=font)) / 2, h - label_h - 4), label, font=font, fill=DARK_TEXT)
+    return _shadowed(card, blur=8, offset=5)
+
+
+def annual_items(brand: Brand, sponsors: list[Sponsor], period: str = "") -> list[Item]:
+    head = [(_words([("KIITOS", TEXT)], 80), 0, "rise", False), (_title(brand, "VÄYLÄ", "ISÄNNÄT", 112), 0, "rise", False)]
+    if period:
+        head.append((_period(brand, period, 62), 4, "rise", False))
+    items = _stack(head, brand)
+    footer = items.pop() if _footer_logos(brand) is not None else None
+    top = items[-1].y + items[-1].img.height + 40
+    bottom = (footer.y if footer else SAFE_BOTTOM) - 40
+    n = len(sponsors)
+    cols = 1 if n <= 1 else 2 if n <= 4 else 3 if n <= 12 else 4
+    rows = max(1, math.ceil(n / cols))
+    cell_w = (WIDTH - 2 * 70 - GRID_GAP * (cols - 1)) // cols
+    cell_h = min(round(cell_w * 0.72), (bottom - top - GRID_GAP * (rows - 1)) // rows)
+    grid_h = rows * cell_h + GRID_GAP * (rows - 1)
+    y0 = top + max(0, (bottom - top - grid_h) // 2)
+    start = items[-1].start + STEP
+    for i, s in enumerate(sponsors):
+        r, c = divmod(i, cols)
+        in_row = min(cols, n - r * cols)                # vajaa viimeinen rivi keskelle
+        x0 = (WIDTH - (in_row * cell_w + GRID_GAP * (in_row - 1))) // 2
+        cell = _grid_cell(s, cell_w, cell_h)
+        pad = (cell.width - cell_w) // 2
+        items.append(Item(cell, x0 + c * (cell_w + GRID_GAP) - pad, y0 + r * (cell_h + GRID_GAP) - pad,
+                          start + i * GRID_STAGGER, "pop"))
+    if footer is not None:
+        footer.start = start + n * GRID_STAGGER + 0.2
+        items.append(footer)
+    return items
+
+
+# ------------------------------------------------------------------ #
+# Kuva ja video
+# ------------------------------------------------------------------ #
+def _ease_out_back(t: float) -> float:
+    """0→1, menee hieman yli ja palaa (ponnahdus)."""
+    t = min(max(t, 0.0), 1.0)
+    c = 1.4
+    return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2
+
+
+@lru_cache(maxsize=4)
+def _shine_band(h: int) -> Image.Image:
+    """Vino valojuova (L-kanava), jota liu'utetaan logon yli."""
+    w = 180
+    band = Image.new("L", (w, 1))
+    for x in range(w):
+        band.putpixel((x, 0), int(150 * math.exp(-((x - w / 2) / (w / 5)) ** 2)))
+    band = band.resize((w, h * 2))
+    return band.rotate(-18, resample=Image.Resampling.BILINEAR, expand=True)
+
+
+def _shine(img: Image.Image, k: float) -> Image.Image:
+    """Logon päälle valon välähdys kohdassa k (0–1), vain logon omien pikselien kohdalle."""
+    band = _shine_band(img.height)
+    mask = Image.new("L", img.size, 0)
+    x = round(-band.width + (img.width + band.width) * k)
+    mask.paste(band, (x, (img.height - band.height) // 2))
+    mask = ImageChops.multiply(mask, img.getchannel("A"))
+    light = Image.new("RGBA", img.size, (255, 255, 255, 0))
+    light.putalpha(mask)
+    out = img.copy()
+    out.alpha_composite(light)
+    return out
+
+
+def _place(frame: Image.Image, item: Item, t: float) -> None:
+    """Piirtää osan ruutuun hetkellä t (sekuntia osan alusta)."""
+    if t <= 0:
+        return
+    img = item.img
+    if item.effect == "pop":
+        k = min(t / POP, 1.0)
+        alpha = _smooth(k * 1.6)
+        scale = 0.82 + 0.18 * _ease_out_back(k)
+        if item.shine and SHINE_AFTER < t < SHINE_AFTER + SHINE_FOR:
+            img = _shine(img, (t - SHINE_AFTER) / SHINE_FOR)
+        if scale != 1.0 and k < 1:
+            w, h = max(1, round(img.width * scale)), max(1, round(img.height * scale))
+            img = img.resize((w, h), Image.Resampling.BILINEAR)
+        x, y = item.x + (item.img.width - img.width) // 2, item.y + (item.img.height - img.height) // 2
+    else:
+        k = _smooth(t / RISE)
+        alpha = k
+        x, y = item.x, item.y + round(36 * (1 - k))
+    if alpha < 1:
+        img = img.copy()
+        img.putalpha(img.getchannel("A").point(lambda a: int(a * alpha)))
+    frame.alpha_composite(img, (x, y))
+
+
+def _photo_path(brand: Brand, today: date | None) -> str | None:
+    return None if brand.template else _story_photo(brand, "tulokset", today)
+
+
+def _frames(brand: Brand, items: list[Item], photo: str | None, seconds: float = VIDEO_SECONDS,
+            fps: int = VIDEO_FPS):
+    clear = _photo(photo) if photo else _background(brand)
+    intro = INTRO_SECONDS if photo else 0.0
+    start = intro + (TEXT_START if photo else 0.2)
+    for i in range(int(seconds * fps)):
+        t = i / fps
+        if photo:
+            img = _zoom_bg(clear, 1 + ZOOM * t / seconds)
+            img = _darken(img, _smooth((t - intro) / DARKEN_SECONDS))
+        else:
+            img = clear
+        frame = img.convert("RGBA")
+        for item in items:
+            _place(frame, item, t - start - item.start)
+        yield frame.convert("RGB")
+
+
+def _zoom_bg(img: Image.Image, factor: float) -> Image.Image:
+    w, h = WIDTH / factor, HEIGHT / factor
+    left, top = (WIDTH - w) / 2, (HEIGHT - h) / 2
+    return img.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR, box=(left, top, left + w, top + h))
+
+
+def _still(brand: Brand, items: list[Item], photo: str | None) -> bytes:
+    base = _darken(_photo(photo)) if photo else _background(brand)
+    frame = base.convert("RGBA")
+    for item in items:
+        frame.alpha_composite(item.img, (item.x, item.y))
+    return _png(frame.convert("RGB"))
+
+
+def _story(brand: Brand, items: list[Item], name: str, caption: str, animate: bool, today: date | None) -> Story:
+    photo = _photo_path(brand, today)
+    still = _still(brand, items, photo)
+    if not animate:
+        return Story(still, f"{name}.png", caption, still=still)
+    data, ext = encode_video(_frames(brand, items, photo), crf=VIDEO_CRF)
+    return Story(data, f"{name}.{ext}", caption, still=still)
+
+
+def _slug(text: str) -> str:
+    import re
+
+    return re.sub(r"[^a-z0-9]+", "-", text.lower().translate(str.maketrans("äöå", "aoa"))).strip("-")[:40] or "isanta"
+
+
+def feature_story(brand: Brand, s: Sponsor, course: str, period: str = "", animate: bool = True,
+                  today: date | None = None) -> Story:
+    """Yhden väyläisännän esittely (viikkarikaudella vuorotellen)."""
+    caption = feature_caption(s, course, brand.club_name, period, brand.hashtag)
+    return _story(brand, feature_items(brand, s, period), f"vaylaisanta-{s.hole}-{_slug(s.name)}", caption,
+                  animate, today)
+
+
+def weekly_story(brand: Brand, s: Sponsor, competition: str = "", animate: bool = True,
+                 today: date | None = None) -> Story:
+    """"Tämän viikkokisan isäntänä: …" viikkariraportin yhteyteen."""
+    return _story(brand, weekly_items(brand, s, competition), f"viikkarin-isanta-{_slug(s.name)}",
+                  weekly_caption(s, competition, brand.hashtag), animate, today)
+
+
+def annual_story(brand: Brand, sponsors: list[Sponsor], course: str, period: str = "", animate: bool = True,
+                 today: date | None = None) -> Story:
+    """Vuosikooste: kaikki isännät yhdessä tarinassa."""
+    caption = annual_caption(sponsors, course, brand.club_name, period, brand.hashtag)
+    return _story(brand, annual_items(brand, sponsors, period), "vaylaisannat", caption, animate, today)
+
