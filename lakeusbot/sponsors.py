@@ -34,7 +34,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
-SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".svg", ".pdf"}
+# Saman logon useasta tiedostomuodosta käytetään ensimmäinen: PNG, SVG, WEBP, JPG, PDF
+_SUFFIX_ORDER = {".png": 0, ".svg": 1, ".webp": 2, ".jpg": 3, ".jpeg": 3, ".pdf": 4}
 DEFAULT_DIR = "data/vaylaisannat"
 HASHTAGS = "#frisbeegolf #discgolf #väyläisäntä"
 
@@ -120,7 +122,8 @@ def load_sponsors(folder: str | Path | None) -> SponsorFolder:
         return out
     by_hole: dict[tuple[int, str], Sponsor] = {}     # samalla väylällä voi olla useampi isäntä
     unusable: dict[int, str] = {}
-    files = sorted((f for f in path.iterdir()), key=lambda p: (_variant(p.name), p.name.lower()))
+    files = sorted((f for f in path.iterdir()), key=lambda p: (_variant(p.name), _SUFFIX_ORDER.get(p.suffix.lower(), 9),
+                                                    p.name.lower()))
     for f in files:
         if not f.is_file() or f.name.startswith(".") or f.name.lower() == "desktop.ini":
             continue
@@ -130,7 +133,7 @@ def load_sponsors(folder: str | Path | None) -> SponsorFolder:
             continue
         hole, name = parsed
         if f.suffix.lower() not in SUFFIXES:
-            unusable.setdefault(hole, f"{f.name} (tallenna PNG- tai JPG-kuvana)")
+            unusable.setdefault(hole, f"{f.name} (tallenna PNG-, JPG-, SVG- tai PDF-muodossa)")
             continue
         key = (hole, _norm(name))
         if key in by_hole:                            # saman logon versiot (_pysty) ohitetaan hiljaa
