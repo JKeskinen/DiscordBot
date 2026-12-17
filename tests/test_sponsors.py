@@ -91,6 +91,12 @@ def test_logo_as_is(tmp_path):
     assert white_bg.getpixel((0, 0)) == (255, 255, 255, 255)
     dark = load(str(tmp_path / "tumma.png"))
     assert dark.getpixel((dark.width // 2, dark.height // 2)) == (60, 20, 110, 255)
+    assert sponsor_stories._is_dark(dark)                                # tumma logo saa vaalean kortin taakse
+    _logo(tmp_path / "keltainen.png", color=(255, 200, 0, 255))
+    assert not sponsor_stories._is_dark(load(str(tmp_path / "keltainen.png")))
+    card = sponsor_stories._light_card(dark)
+    assert card.getpixel((card.width // 2, card.height // 2)) == (60, 20, 110, 255)   # logo sellaisenaan
+    assert card.getpixel((card.width // 2, 10)) == (250, 250, 246, 255)
 
 
 def test_logo_svg_and_pdf(tmp_path):

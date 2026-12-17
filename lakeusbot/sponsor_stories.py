@@ -174,7 +174,27 @@ def sponsor_logo(path: str, max_w: int, max_h: int) -> Image.Image:
                        Image.Resampling.LANCZOS)
     if logo.getchannel("A").getextrema()[0] >= 250:      # oma tausta (esim. valkoinen laatikko): säilyy
         return _shadowed(logo, blur=10, offset=6)
+    if _is_dark(logo):                                   # tumma logo ei erotu tummasta kuvasta: vaalea kortti taakse
+        return _shadowed(_light_card(logo), blur=10, offset=6)
     return _shadowed(logo, blur=6, offset=3)
+
+
+def _is_dark(logo: Image.Image, share: float = 0.25) -> bool:
+    """Onko logon näkyvistä pikseleistä merkittävä osa tummia (musta teksti läpinäkyvällä pohjalla)."""
+    opaque = logo.getchannel("A").point(lambda v: 255 if v > 128 else 0)
+    n = opaque.histogram()[255]
+    if n == 0:
+        return False
+    dark = ImageChops.multiply(opaque, logo.convert("L").point(lambda v: 255 if v < 90 else 0))
+    return dark.histogram()[255] / n >= share
+
+
+def _light_card(logo: Image.Image) -> Image.Image:
+    """Logo sellaisenaan vaalean pyöristetyn kortin päällä (logoa itseään ei muuteta)."""
+    pad = round(0.12 * min(logo.width, logo.height)) + 24
+    card = _rounded(Image.new("RGBA", (logo.width + 2 * pad, logo.height + 2 * pad), (250, 250, 246, 255)), 28)
+    card.alpha_composite(logo, (pad, pad))
+    return card
 
 
 def _footer_logos(brand: Brand) -> Image.Image | None:
