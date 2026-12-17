@@ -93,6 +93,11 @@ def _split_variant(stem: str) -> tuple[str, str]:
     return (stem[:m.start()], m.group(1).lower()) if m else (stem, "")
 
 
+def is_logo_name(name: str) -> bool:
+    """Drive-kopioon kelpaava nimi: vayla_N_nimi (muut, esim. sopimukset, jätetään Driveen)."""
+    return parse_filename(name) is not None
+
+
 def parse_filename(filename: str) -> tuple[int, str] | None:
     """"vayla_3_POP Pankki Lakeus.png" -> (3, "POP Pankki Lakeus"). Väärä muoto -> None."""
     m = _FILE_RE.match(Path(filename).stem)

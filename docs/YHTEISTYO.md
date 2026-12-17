@@ -98,7 +98,9 @@ ylläpidetään vain Drivessa.
 5. Käynnistä botti uudelleen (`/botti`). Kansio kopioidaan aina ennen yhteistyötarinaa
    (enintään 10 minuutin välein): uudet ja muuttuneet tiedostot ladataan, Drivesta poistetut
    poistetaan. Käsin `data/vaylaisannat/`-kansioon lisättyihin tiedostoihin ei kosketa.
-   Jos Drive ei vastaa, käytetään edellistä kopiota.
+   Jos Drive ei vastaa, käytetään edellistä kopiota. Botti käy läpi myös alikansiot ja kopioi
+   vain `vayla_N_nimi`-alkuiset tiedostot, joten tunnukseksi käy myös yläkansio, jossa on
+   esim. sopimuksia.
 
 Ilman Drivea kansion voi täyttää käsin.
 
