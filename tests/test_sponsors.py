@@ -127,16 +127,20 @@ async def test_drive_sync(tmp_path, monkeypatch):
 
     remote = {"a1": ("vayla_1_Ilmajoki.png", b"PNG1", "t1"), "a2": ("vayla_2_Stark.jpg", b"JPG", "t1"),
               "doc": ("Muistio", b"", "t1")}
+    sub = {"s1": ("vayla_5_Ideapark.png", b"PNG5", "t1"), "s2": ("sopimus.pdf", b"PDF", "t1")}
     downloads = []
 
-    async def list_files(self):
+    async def list_files(self, folder_id=None):
+        if folder_id == "LOGOT":
+            return [{"id": k, "name": n, "modifiedTime": t, "mimeType": "image/png"} for k, (n, _, t) in sub.items()]
         return [{"id": k, "name": n, "modifiedTime": t,
                  "mimeType": "application/vnd.google-apps.document" if k == "doc" else "image/png"}
-                for k, (n, _, t) in remote.items()]
+                for k, (n, _, t) in remote.items()] + [{"id": "LOGOT", "name": "LOGOT",
+                                                        "mimeType": "application/vnd.google-apps.folder"}]
 
     async def download(self, file_id):
         downloads.append(file_id)
-        return remote[file_id][1]
+        return {**remote, **sub}[file_id][1]
 
     monkeypatch.setattr(gdrive.DriveFolder, "list_files", list_files)
     monkeypatch.setattr(gdrive.DriveFolder, "download", download)
@@ -145,16 +149,17 @@ async def test_drive_sync(tmp_path, monkeypatch):
     (target).mkdir()
     (target / "vayla_9_kasin.png").write_bytes(b"oma")          # käsin lisätty: ei kosketa
     res = await drive.sync_to(target)
-    assert sorted(res.downloaded) == ["vayla_1_Ilmajoki.png", "vayla_2_Stark.jpg"] and res.skipped == ["Muistio"]
+    assert sorted(res.downloaded) == ["sopimus.pdf", "vayla_1_Ilmajoki.png", "vayla_2_Stark.jpg",
+                                      "vayla_5_Ideapark.png"] and res.skipped == ["Muistio"]   # alikansio mukana
     assert (target / "vayla_1_Ilmajoki.png").read_bytes() == b"PNG1"
     res = await drive.sync_to(target)                              # ei muutoksia: ei latauksia
-    assert not res.changed and len(downloads) == 2
+    assert not res.changed and len(downloads) == 4
     del remote["a2"]
     remote["a1"] = ("vayla_1_Ilmajoki.png", b"PNG2", "t2")
-    res = await drive.sync_to(target)
-    assert res.downloaded == ["vayla_1_Ilmajoki.png"] and res.removed == ["vayla_2_Stark.jpg"]
+    res = await drive.sync_to(target, sponsors.is_logo_name)       # vain logot: sopimus poistuu kopiosta
+    assert res.downloaded == ["vayla_1_Ilmajoki.png"] and sorted(res.removed) == ["sopimus.pdf", "vayla_2_Stark.jpg"]
     assert (target / "vayla_9_kasin.png").exists() and not (target / "vayla_2_Stark.jpg").exists()
-    assert set(json.loads((target / ".drive.json").read_text())) == {"vayla_1_Ilmajoki.png"}
+    assert set(json.loads((target / ".drive.json").read_text())) == {"vayla_1_Ilmajoki.png", "vayla_5_Ideapark.png"}
 
 
 async def test_julkaisu_yhteistyo(db, now, tmp_path, monkeypatch):

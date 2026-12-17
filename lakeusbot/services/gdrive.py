@@ -13,7 +13,9 @@ Kopiointi:
     - uusi tai Drivessa muuttunut tiedosto ladataan
     - Drivesta poistettu tiedosto poistetaan myös paikallisesta kansiosta, jos botti oli sen
       sinne ladannut (kirjanpito .drive.json). Käsin kansioon lisättyihin tiedostoihin ei kosketa.
-    - Googlen omat tiedostot (Docs, Sheets) ja alikansiot ohitetaan
+    - alikansiot käydään läpi (enintään 3 tasoa), joten tunnukseksi käy myös yläkansio
+    - Googlen omat tiedostot (Docs, Sheets) ohitetaan, ja `accept` rajaa ladattavat nimet
+      (väyläisännillä vain vayla_N_nimi-kuvat, ei esim. sopimuksia)
 Jos Drive ei vastaa, käytetään paikallisen kansion edellistä kopiota.
 """
 from __future__ import annotations
@@ -23,6 +25,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 import aiohttp
 
@@ -32,6 +35,8 @@ FILES_API = "https://www.googleapis.com/drive/v3/files"
 SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 MANIFEST = ".drive.json"
 MAX_BYTES = 20_000_000          # logo on pieni; isommat tiedostot ohitetaan
+FOLDER = "application/vnd.google-apps.folder"
+MAX_DEPTH = 3
 
 
 class DriveError(Exception):
@@ -94,10 +99,10 @@ class DriveFolder:
                 raise DriveError(f"Drive vastasi {resp.status}{hint}: {text}")
             return await resp.read() if raw else await resp.json(content_type=None)
 
-    async def list_files(self) -> list[dict]:
+    async def list_files(self, folder_id: str | None = None) -> list[dict]:
         """Kansion tiedostot: [{id, name, mimeType, modifiedTime, size}]."""
         out: list[dict] = []
-        params = {"q": f"'{self.folder_id}' in parents and trashed = false",
+        params = {"q": f"'{folder_id or self.folder_id}' in parents and trashed = false",
                   "fields": "nextPageToken, files(id, name, mimeType, modifiedTime, size)",
                   "pageSize": "1000", "supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
         while True:
@@ -108,11 +113,29 @@ class DriveFolder:
                 return out
             params["pageToken"] = token
 
+    async def walk(self) -> list[dict]:
+        """Kansion ja sen alikansioiden tiedostot (alikansiot eivät ole listalla)."""
+        out: list[dict] = []
+        todo, seen = [(self.folder_id, 0)], set()
+        while todo:
+            fid, depth = todo.pop(0)
+            if fid in seen:
+                continue
+            seen.add(fid)
+            for f in await self.list_files(fid):
+                if f.get("mimeType") == FOLDER:
+                    if depth < MAX_DEPTH and f.get("id"):
+                        todo.append((f["id"], depth + 1))
+                else:
+                    out.append(f)
+        return out
+
     async def download(self, file_id: str) -> bytes:
         return await self._get(f"{FILES_API}/{file_id}", {"alt": "media", "supportsAllDrives": "true"}, raw=True)
 
-    async def sync_to(self, target: str | Path) -> SyncResult:
-        """Kopioi kansion tiedostot paikalliseen kansioon (vain muuttuneet). Heittää DriveError."""
+    async def sync_to(self, target: str | Path, accept: Callable[[str], bool] | None = None) -> SyncResult:
+        """Kopioi kansion (ja alikansioiden) tiedostot paikalliseen kansioon (vain muuttuneet).
+        `accept(nimi)` rajaa ladattavat tiedostot; muut ohitetaan hiljaa. Heittää DriveError."""
         target = Path(target)
         target.mkdir(parents=True, exist_ok=True)
         manifest_path = target / MANIFEST
@@ -122,12 +145,13 @@ class DriveFolder:
             manifest = {}
         result = SyncResult()
         seen: dict[str, dict] = {}
-        for f in await self.list_files():
+        for f in await self.walk():
             name = _safe_name(f.get("name", ""))
             mime = f.get("mimeType", "")
+            if accept is not None and not accept(name):
+                continue
             if mime.startswith("application/vnd.google-apps"):
-                if mime != "application/vnd.google-apps.folder":
-                    result.skipped.append(name)
+                result.skipped.append(name)
                 continue
             if int(f.get("size") or 0) > MAX_BYTES:
                 result.skipped.append(f"{name} (liian iso)")

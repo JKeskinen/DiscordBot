@@ -618,7 +618,7 @@ class Social(commands.Cog):
         if drive.configured and (self._drive_synced is None
                                  or now - self._drive_synced > timedelta(minutes=DRIVE_SYNC_MINUTES)):
             try:
-                await drive.sync_to(cfg.sponsor_logos)
+                await drive.sync_to(cfg.sponsor_logos, sponsor_data.is_logo_name)
                 self._drive_synced = now
             except (DriveError, OSError, aiohttp.ClientError, asyncio.TimeoutError) as exc:
                 log.warning("Väyläisäntien Drive-kansiota ei saatu kopioitua: %s", exc)
