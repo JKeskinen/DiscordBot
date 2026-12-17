@@ -12,6 +12,7 @@ kertoo Discordissa:
   Pisteet kirjataan kisalistojen tuloshausta ja kerran yössä (klo 3 jälkeen) seuran aktiivisuussyötteestä (myös kisat, jotka pelattiin botin ollessa kiinni, 60 päivää taaksepäin).
 - Instagram- ja Facebook-sivun tarinat tulevista kisoista, tapahtumista ja kelistä
 - Kotiradan viikkarin raportti Facebook-sivulle, Instagramiin ja Discordiin (top 3 luokittain, sää, väyläisäntä)
+- Väyläisäntien mainostarinat logoineen: esittely, vuosikooste ja "Tämän viikkokisan isäntänä" viikkariraportin perään (docs/YHTEISTYO.md)
 
 > **PDGA:han haetaan vain kerran päivässä** (PDGA:n vaatimus). Kiekkolista, kiekkojen kuvat ja
 > pelaajien PDGA-profiilit haetaan yhdellä kertaa aamuisin (`PDGA_HOUR`), ja komennot näyttävät
@@ -52,7 +53,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 |---|---|
 | `/asetukset` | Valitse kanava kullekin ilmoitustyypille |
 | `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti, päivitä nettisivun kalenterit tai lähetä aamukooste |
-| `/julkaisu formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, kisat, keli, juhla, tapahtuma, kävijät, kausikooste (kotiradan kausi tulosarkistosta: kisamäärät, rataennätys, seuranmestarit, paras keskiarvosijoitus, ahkerimmat ja eniten luokkavoittoja; `kisa:` = vuosi). Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat. Formaatti *Yhteystesti* tarkistaa Instagram- ja Facebook-yhteyden julkaisematta mitään |
+| `/julkaisu formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, viikkarin ennakko (aika, ilmoittautuneet / vapaat paikat, isäntä ja logo, linkki saatteessa), kisat, keli, juhla, tapahtuma, kävijät, yhteistyö (väyläisännän esittely, vuosikooste ja viikkarin isäntä logoineen, ohje [docs/YHTEISTYO.md](docs/YHTEISTYO.md)), kausikooste (kotiradan kausi tulosarkistosta: kisamäärät, rataennätys, seuranmestarit, paras keskiarvosijoitus, ahkerimmat ja eniten luokkavoittoja; `kisa:` = vuosi). Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat. Formaatti *Yhteystesti* tarkistaa Instagram- ja Facebook-yhteyden julkaisematta mitään |
 | `/taustavideo kuva kaytto` | Lisää kuvan tarinoiden taustaksi (kesä, talvi, kisat, tulokset tai aktiivisuus) ja laskee siitä heti valmiin 15 s taustavideon, jotta julkaisut valmistuvat nopeasti. Kuvat tallentuvat kansioon `data/kuvat/lisatyt/`; kuvan saa pois poistamalla tiedoston |
 | `/rata aseta:<Auki/Kiinni/Automaattinen> [syy]` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon); Automaattinen palauttaa sen |
 | `/rataennatys aseta` · `/rataennatys poista` | Lisää käsin vanha ennätys (jota Metrix ei enää anna, yli vuoden vanhat tulokset) tai poista käsin lisätyt |
@@ -149,6 +150,8 @@ komennolla `/asetukset` → *Keli ja rata*.
 | Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | hakupäivien haun jälkeen |
 | Oman maakunnan viikkarien palkintosijat (teksti) | Viikko- ja parikisat | kerran päivässä klo 21.30 pelattujen kisojen jälkeen |
 | Kotiradan viikkarin raportti ja tulosvideo (myös Instagramiin ja Facebook-sivulle, `INSTAGRAM_AUTO_PUBLISH` / `FACEBOOK_AUTO_PUBLISH`) | Tulokset ja kisat | samoin |
+| Viikkarin väyläisäntä: "Tämän viikkokisan isäntänä" ja logo (video, myös tarinaksi) | Tulokset ja kisat | viikkariraportin perään, jos isännän logo on kansiossa `data/vaylaisannat` |
+| Väyläisännän esittely viikkarikaudella (video ja julkaisu) | Tulokset ja kisat | valinnainen: `SPONSOR_HOUR`, `SPONSOR_DAYS` (oletus pois) |
 | Viikon tulokset seuran jäseniltä (video) | Tulokset ja kisat | sunnuntaina klo 20 (`CLUB_WEEK_HOUR`) |
 | Kotiradan kävijät: viikkoraportti (kuva, myös Instagram- ja Facebook-tarinaksi) | Keli ja rata | maanantaina klo 10 (`VISITOR_REPORT_HOUR`) edelliseltä viikolta |
 | Kotiradan kävijät: kuukausiraportti (kuva, tarinat ja Facebook-sivun julkaisu) | Keli ja rata | kuun 1. päivänä klo 10 edelliseltä kuukaudelta |

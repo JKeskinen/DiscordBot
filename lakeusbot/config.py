@@ -244,6 +244,19 @@ class Config:
     record_layouts: tuple[str, ...] = ("46755",)   # layoutit, joille pidetään rataennätystä (46755 = Ahonkylä NEW 2026)
     record_layout_names: tuple[tuple[str, str], ...] = (("46755", "Ahonkylä NEW 2026"),)   # layoutin näyttönimi
     record_competitions: tuple[str, ...] = ("viikkari", "seuranmestaruus")   # ennätykseen kelpaavat kisat nimen osalla (+ PDGA)
+    # Yhteistyökumppanit eli väyläisännät (sponsors.py, docs/YHTEISTYO.md)
+    sponsor_logos: str = "data/vaylaisannat"   # logot: vayla_<numero>_<nimi>.png; puuttuva kansio = ei isäntiä
+    sponsor_drive_folder: str = ""       # Google Drive -kansion tunnus, josta logot kopioidaan; tyhjä = ei kopiointia
+    sponsor_videos: str = "data/vaylaisanta-videot"   # Reels-videot (ilman ääntä) käsin ladattaviksi
+    sponsor_annual: str = "nimet"        # vuosikooste: nimet, lista, paneeli tai logot (sponsor_stories.ANNUAL_LAYOUTS)
+    sponsor_style: str = "tumma"         # Instagram-tarinoiden tyyli: tumma (mustavalkoinen kuva) tai eloisa (värikuva)
+    sponsor_contact: str = ""            # kumppanihaun yhteystieto tarinaan, esim. sähköpostiosoite
+    sponsor_info: str = ""               # kumppanihaun lisätietosivu, esim. www.lakeusdiscgolf.com
+    sponsor_font: str = "data/fontit/JosefinSans-Bold.ttf"   # Ahonkylän fontti kumppanihaun VÄYLÄISÄNNYYS-osaan
+    sponsor_waves: str = "data/logot/ahonkyla-DG-elementti-02.png"   # kultaiset aallot (Ahonkylän graafinen elementti)
+    sponsor_period: str = ""             # sopimuskausi tarinaan, esim. 2025-2027; tyhjä = ei näytetä
+    sponsor_hour: int = -1               # väyläisännän esittely viikkarikaudella tähän aikaan, -1 = ei automaattista
+    sponsor_days: tuple[int, ...] = (2,)  # ... näinä viikonpäivinä (oletus ke)
 
     @classmethod
     def load(cls, env_file: str | os.PathLike | None = None, require_token: bool = True) -> "Config":
@@ -344,6 +357,18 @@ class Config:
             record_layouts=tuple(i for i, _ in _layouts("RECORD_LAYOUTS", DEFAULT_LAYOUTS)),
             record_layout_names=_layouts("RECORD_LAYOUTS", DEFAULT_LAYOUTS),
             record_competitions=_list("RECORD_COMPETITIONS", ("viikkari", "seuranmestaruus")),
+            sponsor_logos=os.environ.get("SPONSOR_LOGOS", "").strip() or "data/vaylaisannat",
+            sponsor_drive_folder=os.environ.get("SPONSOR_DRIVE_FOLDER", "").strip(),
+            sponsor_period=os.environ.get("SPONSOR_PERIOD", "").strip(),
+            sponsor_contact=os.environ.get("SPONSOR_CONTACT", "").strip(),
+            sponsor_info=os.environ.get("SPONSOR_INFO", "").strip(),
+            sponsor_font=os.environ.get("SPONSOR_FONT", "").strip() or "data/fontit/JosefinSans-Bold.ttf",
+            sponsor_waves=os.environ.get("SPONSOR_WAVES", "").strip() or "data/logot/ahonkyla-DG-elementti-02.png",
+            sponsor_style=(os.environ.get("SPONSOR_STYLE", "").strip().lower() or "tumma"),
+            sponsor_annual=(os.environ.get("SPONSOR_ANNUAL", "").strip().lower() or "nimet"),
+            sponsor_videos=os.environ.get("SPONSOR_VIDEOS", "").strip() or "data/vaylaisanta-videot",
+            sponsor_hour=_int("SPONSOR_HOUR", -1),
+            sponsor_days=_weekdays("SPONSOR_DAYS", (2,)),
         )
 
     @property

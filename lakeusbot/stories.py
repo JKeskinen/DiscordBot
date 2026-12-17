@@ -568,7 +568,8 @@ def _week_lines(blocks: list["CompetitionBlock"], won: list[str]) -> list[tuple[
     return lines
 
 
-WEEK_ROW_HEIGHTS = {"comp": 64, "info": 46, "player": 52, "gap": 24, "cheer": 70, "win": 56, "host": 70, "season": 42}
+WEEK_ROW_HEIGHTS = {"comp": 64, "info": 46, "player": 52, "gap": 24, "cheer": 70, "win": 56, "host": 70, "season": 42,
+                    "logo": 230}
 SEASON_CHARS = 44                           # kauden isäntien lista rivitetään noin näin pitkiksi riveiksi
 SEASON_LINES = 4                            # ... enintään näin monelle riville
 NAME_SEP = "\x1f"                           # nimien erotin: rivitys vain nimien välistä, ei nimen keskeltä
@@ -645,8 +646,17 @@ def _rows_layer(brand: Brand, title: str, subtitle: str, count: int, make_lines,
         if kind == "gap":
             y += round(24 * scale)
             continue
-        f = fonts[kind]
         top = y
+        if kind == "logo":           # väyläisännän logo (polku), ilman taustaa
+            from .sponsor_stories import sponsor_logo
+            logo = sponsor_logo(left, round(560 * scale), round(160 * scale))   # pystylogo 1,3 × korkeampi
+            if logo.width > 1:
+                box = round(WEEK_ROW_HEIGHTS[kind] * scale)
+                img.alpha_composite(logo, ((WIDTH - logo.width) // 2, y + max(0, (box - logo.height) // 2)))
+            y += round(WEEK_ROW_HEIGHTS[kind] * scale)
+            bands.append((max(top - 4, 0), min(y + 4, HEIGHT)))
+            continue
+        f = fonts[kind]
         if kind == "season":         # kauden muut isännät pienellä, keskitettynä, nimet kokonaisina
             for part in _wrap_names(d, left.split(NAME_SEP), f, width):
                 _center(d, y, part, f, TEXT)
@@ -828,7 +838,7 @@ def holiday_story(brand: Brand, title: str, subtitle: str, lines: tuple[str, ...
 # Kotiradan viikkarin tulokset (luokittain top 3)
 # ------------------------------------------------------------------ #
 def _podium_lines(podiums: list["ClassReport"], thanks: list[str] | None = None,
-                  season: list[str] | None = None) -> list[tuple[str, str, str]]:
+                  season: list[str] | None = None, logo: str = "") -> list[tuple[str, str, str]]:
     """Luokka otsikkona ja sen alla sijoitus (jaettu sija T2), nimi ja tulos. Lopuksi kiitos isännälle."""
     lines: list[tuple[str, str, str]] = []
     for c in podiums:
@@ -836,7 +846,10 @@ def _podium_lines(podiums: list["ClassReport"], thanks: list[str] | None = None,
         lines += [("player", f"{p.label}. {p.name}", par_label(p.to_par)) for p in c.placings]
         lines.append(("gap", "", ""))
     if thanks:   # "Kiitos väyläisännälle!" ja isäntien nimet isommalla fontilla
-        lines += [("gap", "", ""), ("win", thanks[0], "")] + [("host", text, "") for text in thanks[1:]]
+        lines += [("gap", "", ""), ("win", thanks[0], "")]
+        if logo:                     # isännän logo kiitosrivin alla (polku kansiosta)
+            lines.append(("logo", logo, ""))
+        lines += [("host", text, "") for text in thanks[1:]]
     if season:   # "Menossa mukana:" omalla rivillään ja kauden muut isännät pienemmällä sen alla
         lines += [("gap", "", ""), ("win", "Menossa mukana:", ""), ("season", NAME_SEP.join(season), "")]
     if thanks or season:
@@ -846,13 +859,14 @@ def _podium_lines(podiums: list["ClassReport"], thanks: list[str] | None = None,
 
 def weekly_results_story(brand: Brand, results: "CompetitionResults", when: datetime | None = None,
                          url: str = "", animate: bool = True, report: str = "", hosts: list | None = None,
-                         season: list[str] | None = None) -> Story:
+                         season: list[str] | None = None, logo: str = "") -> Story:
     """Viikkarin tulokset: jokaisen luokan kolme parasta. Taustana kauden kuva.
 
     `report` = viikkariraportti (weekly_report.build_report), joka on saatetekstinä sellaisenaan
     Instagramissa, Facebookissa ja Discordissa. Ilman sitä tehdään raportti ilman säätä ja isäntiä.
     `hosts` = viikon väyläisännät: kiitos näkyy myös kuvassa isolla (tarinassa julkaisun tekstiä ei näytetä).
     `season` = kauden muut isännät, kuvassa pienemmällä.
+    `logo` = viikon isännän logo (polku väyläisäntäkansiosta), kiitosrivin alla.
     """
     from .weekly_report import build_report, class_reports, clean_title, host_story_lines
 
@@ -860,10 +874,12 @@ def weekly_results_story(brand: Brand, results: "CompetitionResults", when: date
     podiums = class_reports(results)
     subtitle = _when(when) if when else ""
     thanks = host_story_lines(hosts or [])
+    if logo and len(hosts or []) == 1 and hosts[0].hole:   # logo kertoo nimen: sen alle vain väylä
+        thanks = [thanks[0], f"Väylä {hosts[0].hole}"]
     caption = report or build_report(results, when, url, hosts, season=season)
     caption += f"\n\n#frisbeegolf #discgolf #viikkokisat {brand.hashtag}"
     return _rows_story(brand, f"Tulokset: {name}", subtitle, len(podiums),
-                       lambda n: _podium_lines(podiums[:n], thanks, season),
+                       lambda n: _podium_lines(podiums[:n], thanks, season, logo if thanks else ""),
                        when.date() if when else None, "viikkarin-tulokset", caption, animate)
 
 

@@ -12,6 +12,17 @@
         kavijat_viikko / kavijat_kk / kavijat_kausi   kotiradan kävijäraportti (cogs/visitors.py):
                       edellinen viikko tai kuukausi (tai viimeisin, jolta on tietoja), tai koko kausi
         kausi         kotiradan kauden kooste tulosarkistosta (season_summary.py), [kisa = vuosi]
+        yhteistyo     väyläisännän esittely: [isanta] = väylän numero tai nimi, oletus esittelyvuorossa seuraava
+        yhteistyo_vuosi     kaikki väyläisännät yhdessä tarinassa (offseason-kooste)
+        yhteistyo_viikkari  "Tämän viikkokisan isäntänä: …" ja logo, [kisa] kuten viikkarissa
+        yhteistyo_haku      kumppanihaku: "Tuo brändisi radalle", ota yhteyttä
+                            (SPONSOR_CONTACT)
+        viikkari_ennakko    tuleva viikkari: aika, ilmoittautuneet / maksimi, vapaat paikat, isäntä + logo, linkki
+                            saatetekstissä; [kisa] = kisan numero/linkki tai päivä, oletus seuraava 14 pv sisällä
+        yhteistyo_video     Reels-videot (värikuva, lautapinta, lopussa radan ja seuran logot mustalla), ilman ääntä,
+                      tallennetaan kansioon SPONSOR_VIDEOS käsin ladattaviksi, [isanta], oletus kaikki
+        yhteistyo_netti     nettisivun kortit (1080×1350 PNG) Ratakumppanit-sivulle, [isanta], oletus kaikki
+                      (logot: sponsors.py, kuvat: sponsor_stories.py, ohje docs/YHTEISTYO.md)
         testi         Instagram- ja Facebook-yhteyden tarkistus (ei julkaise mitään)
       kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat
     /taustavideo kuva kaytto       ylläpitäjä lisää taustakuvan (kesä, talvi, kisat, tulokset, aktiivisuus);
@@ -36,6 +47,15 @@ auringonnousu ja -lasku sekä viimeinen aloitusaika (services/sun.py).
 Kotiradan viikkarin raportti (weekly_report.py) julkaistaan automaattisesti heti, kun tulokset
 löytyvät (jobs.py): Discordiin, Instagramiin tarinana ja Reel-videona sekä Facebook-sivulle
 tarinana ja kuvajulkaisuna. Ryhmään sivun julkaisu jaetaan käsin (ryhmille ei ole rajapintaa).
+Jos viikon väyläisännän logo on kansiossa SPONSOR_LOGOS, raportin perään julkaistaan lisäksi
+"Tämän viikkokisan isäntänä: …" -tarina logon kanssa (Discord ja tarinana Instagram/Facebook).
+
+Kun väyläisäntien kansioon tulee uusi logo, botti lähettää ylläpidon kanavalle muistutuksen
+ladata isännän kortti nettisivun Ratakumppanit-sivulle (kortti liitteenä; sivu on Google Sites,
+jota ei voi päivittää rajapinnalla). Tarkistus kuuden tunnin välein.
+
+Väyläisännän esittely voidaan tehdä automaattisesti viikkarikaudella (SPONSOR_HOUR, SPONSOR_DAYS):
+yksi isäntä kerrallaan väylän mukaan, vain viikkoina, joina kotiradalla on viikkari tulevan viikon aikana.
 
 Kaikki tarinat julkaistaan Instagramin lisäksi seuran Facebook-sivun tarinoiksi
 (services/facebook.py), kun FACEBOOK_PAGE_ID on asetettu ja FACEBOOK_AUTO_PUBLISH=true.
@@ -57,10 +77,12 @@ import dataclasses
 import io
 import logging
 import re
+from types import SimpleNamespace
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
@@ -84,6 +106,21 @@ from ..visitors import VisitorError
 from .. import records
 from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
 from ..weather_fx import SKIES
+from .. import sponsors as sponsor_data
+from ..sponsor_stories import LIGHT_VARIANTS
+from ..sponsor_stories import annual_post as sponsor_annual_post
+from ..sponsor_stories import annual_story as sponsor_annual_story
+from ..sponsor_stories import feature_story as sponsor_feature_story
+from ..sponsor_stories import recruit_story as sponsor_recruit_story
+from ..sponsor_stories import weekly_preview_story as sponsor_preview_story
+from ..sponsor_stories import weekly_story as sponsor_weekly_story
+from ..sponsor_stories import WEB_PAGE as SPONSOR_WEB_PAGE
+from ..sponsor_stories import reel_video as sponsor_reel_video
+from ..sponsor_stories import web_card as sponsor_web_card
+from ..sponsor_stories import web_cards as sponsor_web_cards
+from ..services.gdrive import DriveError, DriveFolder
+from ..weekly_report import clean_title
+from ..dates import fmt_short
 from .. import season_summary
 from ..bagtag import MEMBERS_KEY
 from ..stories import (
@@ -154,6 +191,10 @@ GREETING_WINDOW_HOURS = 3   # tervehdys tehdään klo GREETING_HOUR … +3 h, jo
 GREETING_TRY_KEY = "greeting.try"   # viimeisin yritys (päivä:tunti): enintään yksi yritys tunnissa
 GREETING_STARTED_KEY = "greeting.started"   # epäonnistuneen julkaisuyrityksen alkuhetki (Instagram-tarkistusta varten)
 LAST_CLUB_WEEK_KEY = "club_week.last_date"
+SPONSOR_LAST_KEY = "sponsor.last_hole"      # esittelyvuoro: viimeksi julkaistu isäntä ("väylä:nimi")
+SPONSOR_DATE_KEY = "sponsor.last_date"      # automaattisen esittelyn päivä (kerran päivässä)
+SPONSOR_KNOWN_KEY = "sponsor.known"         # kansion isännät ("väylä|nimi"), joista on jo muistutettu
+DRIVE_SYNC_MINUTES = 10                     # Drive-kansio kopioidaan enintään näin usein
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
 FORMAT_CHOICES = [
     app_commands.Choice(name="Aktiivisuus: tulevat kisat, joihin jäseniä on ilmoittautunut", value="aktiivisuus"),
@@ -168,6 +209,15 @@ FORMAT_CHOICES = [
     app_commands.Choice(name="Kävijät viikko: kotiradan kävijälaskurin viikkoraportti", value="kavijat_viikko"),
     app_commands.Choice(name="Kävijät kuukausi: kotiradan kävijälaskurin kuukausiraportti", value="kavijat_kk"),
     app_commands.Choice(name="Kävijät kausi: kotiradan kävijät koko kaudelta (yhteenveto)", value="kavijat_kausi"),
+    app_commands.Choice(name="Yhteistyö: väyläisännän esittely (esittelyvuoro tai valittu isäntä)", value="yhteistyo"),
+    app_commands.Choice(name="Yhteistyö vuosikooste: kaikki väyläisännät yhdessä tarinassa", value="yhteistyo_vuosi"),
+    app_commands.Choice(name="Yhteistyö viikkari: tämän viikkokisan isäntä ja logo", value="yhteistyo_viikkari"),
+    app_commands.Choice(name="Yhteistyö haku: tuo brändisi radalle, ota yhteyttä (uudet väyläisännät)",
+                        value="yhteistyo_haku"),
+    app_commands.Choice(name="Viikkarin ennakko: aika, ilmoittautuneet / vapaat paikat, isäntä ja linkki",
+                        value="viikkari_ennakko"),
+    app_commands.Choice(name="Yhteistyö video: väyläisäntien Reels-videot kansioon (ilman ääntä)", value="yhteistyo_video"),
+    app_commands.Choice(name="Yhteistyö nettisivu: väyläisäntien kortit Ratakumppanit-sivulle (PNG)", value="yhteistyo_netti"),
     app_commands.Choice(name="Yhteystesti: tarkista Instagram- ja Facebook-yhteys (ei julkaise mitään)", value="testi"),
 ]
 TARGET_CHOICES = [
@@ -205,17 +255,26 @@ class Social(commands.Cog):
         if cfg.club_week_hour is not None and 0 <= cfg.club_week_hour <= 23:
             self.weekly_results.change_interval(time=time(hour=cfg.club_week_hour, tzinfo=cfg.timezone))
             self.weekly_results.start()
+        self._drive_synced: datetime | None = None
+        self._picked_sponsor: sponsor_data.Sponsor | None = None
+        if 0 <= cfg.sponsor_hour <= 23:
+            self.sponsor_feature.start()
+        self.sponsor_new_check.start()
 
     def schedule(self, now: datetime) -> list[sched.Entry]:
         cfg = self.bot.config
         return [
             ("Kelitervehdys / juhlapäivän tervehdys (Instagram)", sched.next_at(now, cfg.greeting_hour)),
             ("Viikon tulokset -tarina (su)", sched.next_at(now, cfg.club_week_hour, day_ok=sched.weekdays(6))),
+            ("Väyläisännän esittely (viikkarikaudella)",
+             sched.next_at(now, cfg.sponsor_hour, day_ok=sched.weekdays(*cfg.sponsor_days))),
         ]
 
     async def cog_unload(self) -> None:
         self.daily_greeting.cancel()
         self.weekly_results.cancel()
+        self.sponsor_feature.cancel()
+        self.sponsor_new_check.cancel()
 
     @property
     def brand(self) -> Brand:
@@ -487,20 +546,33 @@ class Social(commands.Cog):
         return None
 
     def weekly_story(self, row: "CompRow", results: "CompetitionResults", report: str = "", hosts=None,
-                     season: list[str] | None = None) -> Story:
+                     season: list[str] | None = None, logo: str = "") -> Story:
         """Tulosvideo (tarina) ja sen pysäytyskuva Facebook-sivun julkaisuun. Saatetekstinä raportti,
-        kuvassa lopuksi kiitos viikon isännälle isolla ja kauden muut isännät pienemmällä."""
+        kuvassa lopuksi kiitos viikon isännälle isolla (ja logo) ja kauden muut isännät pienemmällä."""
         story = weekly_results_story(self.brand, results, row.start_at, row.url, report=report, hosts=hosts,
-                                     season=season)
+                                     season=season, logo=logo)
         still = weekly_results_story(self.brand, results, row.start_at, row.url, animate=False, report=report,
-                                     hosts=hosts, season=season)
+                                     hosts=hosts, season=season, logo=logo)
         story.still = still.data
         return story
+
+    async def host_logo(self, hosts) -> str:
+        """Viikon isännän logon polku väyläisäntäkansiosta (vain yksi isäntä), muuten ""."""
+        if not hosts or len(hosts) != 1:
+            return ""
+        try:
+            folder = await self.sponsor_folder()
+        except Exception as exc:     # kansio ei auennut: tulostarina tehdään ilman logoa
+            log.warning("Väyläisäntäkansio ei auennut: %s", exc)
+            return ""
+        s = sponsor_data.find_sponsor(folder.sponsors, hosts[0].name, hosts[0].hole)
+        return str(s.logo) if s is not None else ""
 
     async def build_weekly(self, row: "CompRow", results: "CompetitionResults") -> Story:
         hosts, season = await self.weekly_hosts(row, results)
         report = await self.weekly_report(row, results, hosts, season)
-        return await asyncio.to_thread(self.weekly_story, row, results, report, hosts, season)
+        logo = await self.host_logo(hosts)
+        return await asyncio.to_thread(self.weekly_story, row, results, report, hosts, season, logo)
 
     async def publish_weekly_results(self, row: "CompRow", results: "CompetitionResults") -> bool:
         """Kotiradan viikkarin raportti Discordiin, Instagramiin ja Facebook-sivulle.
@@ -528,7 +600,240 @@ class Social(commands.Cog):
         if self.can_publish():
             ok, _ = await self.publish_story(story, feed=True)
             done = done or ok
+        try:
+            await self.publish_weekly_host(row, results)
+        except Exception:   # isännän tarina ei saa kaataa raporttia
+            log.exception("Viikkarin isännän tarina epäonnistui (%s)", row.id)
         return done
+
+    # -------------------------------------------------------------- #
+    # Yhteistyökumppanit eli väyläisännät (sponsors.py, sponsor_stories.py)
+    # -------------------------------------------------------------- #
+    async def sponsor_folder(self) -> sponsor_data.SponsorFolder:
+        """Väyläisännät kansiosta SPONSOR_LOGOS. Jos SPONSOR_DRIVE_FOLDER on asetettu, kansio päivitetään
+        ensin Google Drivesta (enintään kerran 10 minuutissa). Drive-virhe: käytetään edellistä kopiota."""
+        cfg = self.bot.config
+        drive = DriveFolder(self.bot._session, cfg.sponsor_drive_folder, cfg.google_service_account_file)
+        now = self.bot.now()
+        if drive.configured and (self._drive_synced is None
+                                 or now - self._drive_synced > timedelta(minutes=DRIVE_SYNC_MINUTES)):
+            try:
+                await drive.sync_to(cfg.sponsor_logos)
+                self._drive_synced = now
+            except (DriveError, OSError, aiohttp.ClientError, asyncio.TimeoutError) as exc:
+                log.warning("Väyläisäntien Drive-kansiota ei saatu kopioitua: %s", exc)
+        elif cfg.sponsor_drive_folder and not drive.configured:
+            log.warning("SPONSOR_DRIVE_FOLDER on asetettu, mutta palvelutilin avainta ei löydy (%s)",
+                        cfg.google_service_account_file)
+        return await asyncio.to_thread(sponsor_data.load_sponsors, cfg.sponsor_logos)
+
+    def _no_sponsors(self, folder: sponsor_data.SponsorFolder) -> str:
+        if not folder.exists:
+            return (f"Väyläisäntien kansiota ei ole vielä ({folder.path}). Luo kansio ja lisää logot nimellä "
+                    "vayla_<numero>_<nimi>.png, esim. vayla_3_POP Pankki Lakeus.png (ohje: docs/YHTEISTYO.md).")
+        note = folder.problems()
+        return f"Kansiossa {folder.path} ei ole väyläisäntien logoja." + (f"\n{note}" if note else "")
+
+    async def build_sponsor_feature(self, choice: str = "") -> tuple[list[Story], str]:
+        """Yhden väyläisännän esittely: annettu väylä tai nimi, muuten esittelyvuorossa seuraava."""
+        folder = await self.sponsor_folder()
+        if not folder.sponsors:
+            return [], self._no_sponsors(folder)
+        last = await self.db.get_setting(SPONSOR_LAST_KEY)
+        s = sponsor_data.pick(folder.sponsors, choice, last or None)
+        if s is None:
+            holes = ", ".join(f"{x.hole} {x.name}" for x in folder.sponsors)
+            return [], f"Isäntää '{choice}' ei löytynyt. Kansiossa: {holes}"
+        self._picked_sponsor = s
+        cfg = self.bot.config
+        story = await render.run(sponsor_feature_story, self.brand, s, cfg.home_course, cfg.sponsor_period,
+                                   True, None, cfg.sponsor_style)
+        return [story], ""
+
+    async def build_sponsor_web(self, choice: str = "") -> tuple[list[Story], str]:
+        """Nettisivun kortit: annettu isäntä tai kaikki (ladataan Ratakumppanit-sivulle käsin)."""
+        folder = await self.sponsor_folder()
+        if not folder.sponsors:
+            return [], self._no_sponsors(folder)
+        chosen = folder.sponsors
+        if choice.strip():
+            s = sponsor_data.pick(folder.sponsors, choice)
+            if s is None:
+                return [], f"Isäntää '{choice}' ei löytynyt."
+            chosen = [s]
+        return await render.run(sponsor_web_cards, self.brand, chosen, self.bot.config.sponsor_period), ""
+
+    async def build_sponsor_reels(self, choice: str = "") -> tuple[list[Story], str]:
+        """Reels-videot (seuran aiempien väyläisäntävideoiden malli) kansioon SPONSOR_VIDEOS.
+
+        Ääntä ei ole: video ladataan Instagramiin käsin, ja musiikki valitaan siellä.
+        Palauttaa ensimmäisen videon esikatseluun ja tiedon tallennetuista tiedostoista.
+        """
+        folder = await self.sponsor_folder()
+        if not folder.sponsors:
+            return [], self._no_sponsors(folder)
+        chosen = folder.sponsors
+        if choice.strip():
+            s = sponsor_data.pick(folder.sponsors, choice)
+            if s is None:
+                return [], f"Isäntää '{choice}' ei löytynyt."
+            chosen = [s]
+        out_dir = Path(self.bot.config.sponsor_videos)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        made = []
+        for s in chosen:
+            story = await render.run(sponsor_reel_video, self.brand, s)
+            await asyncio.to_thread((out_dir / story.filename).write_bytes, story.data)
+            made.append(story)
+        names = ", ".join(st.filename for st in made)
+        first = made[0]
+        first.caption = f"Tallennettu kansioon {out_dir}: {names}\n\n{first.caption}"
+        return [first], ""
+
+    async def check_new_sponsors(self) -> list[str]:
+        """Uudet logot kansiossa: muistutus ylläpidolle ladata kortti nettisivulle. Palauttaa uudet isännät.
+
+        Ensimmäisellä kerralla nykyiset isännät vain kirjataan (kortit saa /julkaisu formaatti:Yhteistyö nettisivu).
+        """
+        folder = await self.sponsor_folder()
+        current = {f"{s.hole}|{s.name}": s for s in folder.sponsors}
+        raw = await self.db.get_setting(SPONSOR_KNOWN_KEY)
+        if raw is None:
+            await self.db.set_setting(SPONSOR_KNOWN_KEY, "\n".join(sorted(current)))
+            return []
+        known = set(raw.splitlines())
+        new = [s for key, s in current.items() if key not in known]
+        sent = []
+        for s in new:
+            card = await render.run(sponsor_web_card, self.brand, s, self.bot.config.sponsor_period)
+            text = (f"Uusi väyläisäntä: {s.name} (väylä {s.hole}). Muista ladata kortti nettisivun "
+                    f"Ratakumppanit-sivulle: {SPONSOR_WEB_PAGE}")
+            if await self.bot.send_to("admin", content=text,
+                                      files=[discord.File(io.BytesIO(card.data), filename=card.filename)]):
+                sent.append(f"{s.hole}|{s.name}")
+        if sent or set(current) != known:
+            # poistetut pois, uudet mukaan vain jos muistutus meni perille (muuten yritetään uudelleen)
+            keep = (known & set(current)) | set(sent)
+            await self.db.set_setting(SPONSOR_KNOWN_KEY, "\n".join(sorted(keep)))
+        return [s.split("|", 1)[1] for s in sent]
+
+    @tasks.loop(hours=6)
+    async def sponsor_new_check(self) -> None:
+        try:
+            await self.check_new_sponsors()
+        except Exception:
+            log.exception("Uusien väyläisäntien tarkistus epäonnistui")
+
+    async def build_sponsor_annual(self) -> tuple[list[Story], str]:
+        """Kaikki väyläisännät yhdessä tarinassa (offseason-kooste)."""
+        folder = await self.sponsor_folder()
+        if not folder.sponsors:
+            return [], self._no_sponsors(folder)
+        cfg = self.bot.config
+        if cfg.sponsor_annual in LIGHT_VARIANTS:     # vaalea somejulkaisu 1080×1350 (kuva)
+            return [await render.run(sponsor_annual_post, self.brand, folder.sponsors, cfg.home_course,
+                                     cfg.sponsor_period, cfg.sponsor_annual)], ""
+        return [await render.run(sponsor_annual_story, self.brand, folder.sponsors, cfg.home_course,
+                                 cfg.sponsor_period, True, None, cfg.sponsor_style, cfg.sponsor_annual)], ""
+
+    async def weekly_host_story(self, row: "CompRow", results: "CompetitionResults",
+                                hosts=None) -> tuple[Story | None, str]:
+        """"Tämän viikkokisan isäntänä: …" ja logo. Isäntä kisan tiedoista (weekly_hosts), logo kansiosta."""
+        if hosts is None:
+            hosts, _ = await self.weekly_hosts(row, results)
+        if not hosts:
+            return None, "Viikkarin tiedoissa ei ole väyläisäntää (ISÄNTÄ: VÄYLÄ n - nimi)."
+        folder = await self.sponsor_folder()
+        for host in hosts:
+            s = sponsor_data.find_sponsor(folder.sponsors, host.name, host.hole)
+            if s is not None:
+                title = clean_title(results.name or row.name)
+                when = f" {fmt_short(row.start_at)}" if row.start_at else ""
+                story = await render.run(sponsor_weekly_story, self.brand, s, f"{title}{when}", True, None,
+                                           self.bot.config.sponsor_style)
+                return story, ""
+        names = ", ".join(h.text for h in hosts)
+        return None, (f"Viikkarin isännän ({names}) logoa ei löytynyt kansiosta {folder.path}. "
+                      "Lisää se nimellä vayla_<numero>_<nimi>.png.")
+
+    async def publish_weekly_host(self, row: "CompRow", results: "CompetitionResults") -> bool:
+        """Viikkariraportin perään: isännän tarina Discordin tuloskanavalle ja tarinana someen."""
+        story, reason = await self.weekly_host_story(row, results)
+        if story is None:
+            log.info("Viikkarin isännän tarina ohitettu: %s", reason)
+            return False
+        content, file = self._public_message(story)
+        done = await self.bot.send_to("results", content=content, files=[file])
+        if self.can_publish():
+            ok, _ = await self.publish_story(story)
+            done = done or ok
+        return bool(done)
+
+    async def next_weekly_row(self, comp: str | None = None) -> "CompRow | None":
+        """Tuleva kotiradan viikkari: annettu kisa (numero, linkki tai päivä) tai seuraava 14 päivän sisällä."""
+        rows = [r for r in await self.home_competitions(14) if self.is_home_weekly(r)]
+        if not comp:
+            return rows[0] if rows else None
+        day = parse_day(comp, self.bot.now())
+        m = re.search(r"(\d{5,})", comp)
+        for r in rows:
+            if (day is not None and r.start_at and r.start_at.date() == day.date()) or (m and r.id == m.group(1)):
+                return r
+        return await self.db.get_competition(m.group(1)) if m else None
+
+    async def build_weekly_preview(self, comp: str | None = None) -> tuple[list[Story], str]:
+        """Viikkarin ennakkotarina: aika, ilmoittautuneet / maksimi, vapaat paikat, isäntä ja logo, tervetuloa.
+        Ilmoittautumislinkki on saatetekstissä (Instagramin rajapinta ei lisää linkkitarraa)."""
+        row = await self.next_weekly_row(comp)
+        if row is None:
+            return [], ("Tulevaa kotiradan viikkaria ei löytynyt (14 päivän sisällä). Anna kisan numero tai linkki "
+                        "Metrixistä tai pelipäivä (esim. 14.6.2026).")
+        hosts, _ = await self.weekly_hosts(row, SimpleNamespace(name=row.name))
+        s = None
+        if hosts:
+            folder = await self.sponsor_folder()
+            s = next((x for h in hosts if (x := sponsor_data.find_sponsor(folder.sponsors, h.name, h.hole))), None)
+        when = fmt_short(row.start_at) if row.start_at else row.date_raw
+        story = await render.run(sponsor_preview_story, self.brand, clean_title(row.name), when, row.registered,
+                                 row.max_players, s, row.url, True, None, self.bot.config.sponsor_style)
+        return [story], ""
+
+    async def home_weekly_soon(self, days: int = 7) -> bool:
+        """Onko kotiradalla viikkari seuraavan `days` päivän aikana (= viikkarikausi)."""
+        return any(self.is_home_weekly(c) for c in await self.home_competitions(days))
+
+    async def post_sponsor_feature(self, now: datetime | None = None) -> bool:
+        """Automaattinen väyläisännän esittely (kerran päivässä, vain viikkarikaudella)."""
+        now = now or self.bot.now()
+        if await self.db.get_setting(SPONSOR_DATE_KEY) == now.date().isoformat():
+            return False
+        if not await self.home_weekly_soon():
+            return False
+        stories, reason = await self.build_sponsor_feature()
+        if not stories:
+            log.info("Väyläisännän esittely ohitettu: %s", reason)
+            return False
+        story = stories[0]
+        content, file = self._public_message(story)
+        done = await self.bot.send_to("results", content=content, files=[file])
+        if self.can_publish():
+            ok, _ = await self.publish_story(story, feed=True)
+            done = done or ok
+        if done:
+            await self.db.set_setting(SPONSOR_DATE_KEY, now.date().isoformat())
+            if self._picked_sponsor is not None:
+                await self.db.set_setting(SPONSOR_LAST_KEY, sponsor_data.rotation_key(self._picked_sponsor))
+        return bool(done)
+
+    @tasks.loop(minutes=30)
+    async def sponsor_feature(self) -> None:
+        cfg = self.bot.config
+        try:
+            now = self.bot.now()
+            if now.weekday() in cfg.sponsor_days and now.hour >= cfg.sponsor_hour:
+                await self.post_sponsor_feature(now)
+        except Exception:
+            log.exception("Väyläisännän esittely epäonnistui")
 
     # -------------------------------------------------------------- #
     # Lähetys
@@ -625,7 +930,8 @@ class Social(commands.Cog):
         formaatti="Mikä tarina tehdään",
         kohde="Minne: esikatselu vain sinulle (oletus), Discord, Instagram ja Facebook, vain Facebook tai kaikki",
         paivia="kisat: montako päivää eteenpäin (oletus 14)",
-        kisa="viikkari: kisan numero, linkki tai pelipäivä (20.9.2026); kausikooste: vuosi (2026)",
+        kisa="viikkari ja yhteistyö viikkari: kisan numero, linkki tai pelipäivä (20.9.2026); kausikooste: vuosi (2026)",
+        isanta="yhteistyö: väylän numero tai isännän nimi (oletus: esittelyvuorossa seuraava)",
         otsikko="tapahtuma: esim. Ahonkylän talkoot",
         aika="tapahtuma: esim. la 12.12. klo 10",
         paikka="tapahtuma: oletus kotirata",
@@ -636,7 +942,7 @@ class Social(commands.Cog):
         self, interaction: discord.Interaction, formaatti: app_commands.Choice[str],
         kohde: app_commands.Choice[str] | None = None, paivia: app_commands.Range[int, 1, 60] = 14,
         kisa: str | None = None, otsikko: str | None = None, aika: str | None = None, paikka: str | None = None,
-        kuvaus: str = "",
+        kuvaus: str = "", isanta: str | None = None,
     ) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         target = kohde.value if kohde else "esikatselu"
@@ -648,14 +954,19 @@ class Social(commands.Cog):
             await interaction.followup.send("Tapahtumaan tarvitaan otsikko ja aika.", ephemeral=True)
             return
         stories, error = await self.build_format(fmt_, paivia=paivia, kisa=kisa, otsikko=otsikko or "", aika=aika or "",
-                                                 paikka=paikka, kuvaus=kuvaus)
+                                                 paikka=paikka, kuvaus=kuvaus, isanta=isanta or "")
         if not stories:
             await interaction.followup.send(error, ephemeral=True)
             return
         # tervehdykset ja kävijäraportit kelikanavalle, muut tuloskanavalle
         channel = "social" if fmt_ in ("keli", "juhla", "kavijat_viikko", "kavijat_kk", "kavijat_kausi") else "results"   # kausi: tuloskanava
-        await self._deliver(interaction, stories, target, feed=fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi"),
-                            channel=channel, carousel=fmt_ == "kausi")
+        feed = fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi", "yhteistyo", "yhteistyo_vuosi", "yhteistyo_haku")   # ennakko: vain tarina
+        if fmt_ in ("yhteistyo_video", "yhteistyo_netti"):
+            target = "esikatselu"     # ladataan käsin (Instagram omalla musiikilla, nettisivu Google Sitesiin)
+        await self._deliver(interaction, stories, target, feed=feed, channel=channel, carousel=fmt_ == "kausi")
+        if fmt_ == "yhteistyo" and target != "esikatselu" and not isanta and self._picked_sponsor is not None:
+            # esittelyvuoro etenee vain julkaisusta (ei esikatselusta eikä itse valitusta isännästä)
+            await self.db.set_setting(SPONSOR_LAST_KEY, sponsor_data.rotation_key(self._picked_sponsor))
         if fmt_ == "keli" and self.forecast_error:
             await interaction.followup.send(
                 f"Huom: sääennustetta ei saatu, joten videossa ei ole säätä eikä sääefektejä. Syy: {self.forecast_error}",
@@ -669,8 +980,29 @@ class Social(commands.Cog):
         await interaction.followup.send("\n".join(lines), ephemeral=True)
 
     async def build_format(self, fmt_: str, paivia: int = 14, kisa: str | None = None, otsikko: str = "", aika: str = "",
-                           paikka: str | None = None, kuvaus: str = "") -> tuple[list[Story], str]:
+                           paikka: str | None = None, kuvaus: str = "", isanta: str = "") -> tuple[list[Story], str]:
         """Tarinat formaatin mukaan. Palauttaa (tarinat, virheteksti, jos tarinoita ei tullut)."""
+        if fmt_ == "yhteistyo":
+            return await self.build_sponsor_feature(isanta)
+        if fmt_ == "yhteistyo_vuosi":
+            return await self.build_sponsor_annual()
+        if fmt_ == "yhteistyo_video":
+            return await self.build_sponsor_reels(isanta)
+        if fmt_ == "yhteistyo_netti":
+            return await self.build_sponsor_web(isanta)
+        if fmt_ == "yhteistyo_haku":
+            cfg = self.bot.config
+            return [await render.run(sponsor_recruit_story, self.brand, cfg.sponsor_contact, cfg.sponsor_info, True, None,
+                                     cfg.sponsor_style, cfg.sponsor_font, cfg.sponsor_waves)], ""
+        if fmt_ == "viikkari_ennakko":
+            return await self.build_weekly_preview(kisa.strip() if kisa else None)
+        if fmt_ == "yhteistyo_viikkari":
+            found = await self.latest_home_weekly(kisa.strip() if kisa else None)
+            if found is None:
+                return [], ("Viikkaria ei löytynyt. Anna kisan numero tai linkki Metrixistä, tai pelipäivä "
+                            "(esim. 20.9.2026). Ilman valintaa haetaan viimeisin kotiradan viikkari 30 päivän ajalta.")
+            story, reason = await self.weekly_host_story(*found)
+            return ([story], "") if story else ([], reason)
         if fmt_ == "kisat":
             comps = await self.home_competitions(paivia)
             return [await render.run(upcoming_story, self.brand, self.bot.config.home_course, comps)], ""
@@ -997,6 +1329,8 @@ class Social(commands.Cog):
 
     @daily_greeting.before_loop
     @weekly_results.before_loop
+    @sponsor_feature.before_loop
+    @sponsor_new_check.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
 
