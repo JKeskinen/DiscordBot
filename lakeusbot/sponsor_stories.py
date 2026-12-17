@@ -535,14 +535,32 @@ def _end_cards(brand: Brand) -> list[Image.Image]:
     return [im for im in (_black_logo(brand.course_logo, 760), _black_logo(brand.logo_path, 760)) if im is not None]
 
 
+POSTER_SECONDS = 3.0            # s kumppanuusjulisteen (esim. nettisivun VÄYLÄISÄNNYYS-kuva) näkyminen lopussa
+
+
+def _poster_card(path: str) -> Image.Image | None:
+    """Valmis julistekuva mustalle pohjalle koko leveydelle (puuttuva tai rikkinäinen = None)."""
+    try:
+        img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    except (OSError, ValueError):
+        return None
+    img = ImageOps.contain(img, (WIDTH, HEIGHT - 2 * 120), Image.Resampling.LANCZOS)
+    frame = Image.new("RGB", (WIDTH, HEIGHT), (0, 0, 0))
+    frame.paste(img, ((WIDTH - img.width) // 2, (HEIGHT - img.height) // 2))
+    return frame
+
+
 def _frames(brand: Brand, items: list[Item], photo: str | None, seconds: float = VIDEO_SECONDS,
-            fps: int = VIDEO_FPS, style: str = "tumma", ending: bool = True):
+            fps: int = VIDEO_FPS, style: str = "tumma", ending: bool = True, posters: tuple[str, ...] = ()):
     vivid = style == "eloisa"
     clear = (_photo(photo) if vivid else _bw_photo(photo)) if photo else _background(brand)
     intro = SPONSOR_INTRO if photo else 0.0
     start = intro + (TEXT_START if photo else 0.2)
-    ends = _end_cards(brand) if ending else []
-    end_at = [seconds - END_CARD * (len(ends) - j) for j in range(len(ends))]
+    logos = _end_cards(brand) if ending else []
+    extra = [c for c in (_poster_card(p) for p in posters) if c is not None]
+    ends = extra + logos
+    durations = [POSTER_SECONDS] * len(extra) + [END_CARD] * len(logos)
+    end_at = [seconds - sum(durations[j:]) for j in range(len(ends))]
     for i in range(int(seconds * fps)):
         t = i / fps
         if photo:
@@ -582,12 +600,12 @@ def _still(brand: Brand, items: list[Item], photo: str | None, style: str = "tum
 
 
 def _story(brand: Brand, items: list[Item], name: str, caption: str, animate: bool, today: date | None,
-           style: str = "tumma") -> Story:
+           style: str = "tumma", posters: tuple[str, ...] = ()) -> Story:
     photo = _summer_photo(brand, today) if style == "eloisa" else _photo_path(brand, today)
     still = _still(brand, items, photo, style)
     if not animate:
         return Story(still, f"{name}.png", caption, still=still)
-    data, ext = encode_video(_frames(brand, items, photo, style=style), crf=VIDEO_CRF)
+    data, ext = encode_video(_frames(brand, items, photo, style=style, posters=posters), crf=VIDEO_CRF)
     return Story(data, f"{name}.{ext}", caption, still=still)
 
 
@@ -618,10 +636,12 @@ def recruit_items(brand: Brand, contact: str = "", info: str = "") -> list[Item]
 
 
 def recruit_story(brand: Brand, contact: str = "", info: str = "", animate: bool = True, today: date | None = None,
-                  style: str = "tumma") -> Story:
-    """Kumppanihaun mainos (uudet väyläisännät). Ei lukuja eikä kehuja, vain huomio ja yhteydenotto."""
+                  style: str = "tumma", poster: str = "") -> Story:
+    """Kumppanihaun mainos (uudet väyläisännät). Ei lukuja eikä kehuja, vain huomio ja yhteydenotto.
+    `poster` = valmis julistekuva (nettisivun VÄYLÄISÄNNYYS), joka näytetään videon lopussa ennen logoja."""
     caption = recruit_caption(contact, info, brand.hashtag)
-    return _story(brand, recruit_items(brand, contact, info), "vaylaisannaksi", caption, animate, today, style)
+    return _story(brand, recruit_items(brand, contact, info), "vaylaisannaksi", caption, animate, today, style,
+                  (poster,) if poster else ())
 
 
 def weekly_story(brand: Brand, s: Sponsor, competition: str = "", animate: bool = True,

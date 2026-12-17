@@ -394,3 +394,12 @@ def test_annual_light_post(tmp_path):
         post = sponsor_stories.annual_post(BRAND, items, "Rata", "2025-2027", variant)
         assert Image.open(io.BytesIO(post.data)).size == (1080, 1350)
         assert post.filename == f"vaylaisannat-{variant}.png" and "Isäntä 2" in post.caption
+
+
+def test_recruit_video_poster(tmp_path):
+    Image.new("RGB", (400, 500), (10, 10, 10)).save(tmp_path / "juliste.png")
+    card = sponsor_stories._poster_card(str(tmp_path / "juliste.png"))
+    assert card.size == (1080, 1920) and sponsor_stories._poster_card(str(tmp_path / "puuttuu.png")) is None
+    items = sponsor_stories.recruit_items(BRAND, "info@seura.fi")
+    frames = list(sponsor_stories._frames(BRAND, items, None, seconds=6, fps=2, posters=(str(tmp_path / "juliste.png"),)))
+    assert len(frames) == 12

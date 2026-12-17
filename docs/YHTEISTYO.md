@@ -11,7 +11,7 @@ väyläisäntäkuvien tyyliin: mustavalkoinen, tummennettu kuva radalta, otsikko
 | `/julkaisu formaatti:Yhteistyö video` | Reels-videot (värikuva, VÄYLÄ 3 / VÄYLÄISÄNTÄNÄ, logo lautapinnalla, lopuksi radan ja seuran logot mustalla), ilman ääntä. Tallennetaan kansioon `data/vaylaisanta-videot` käsin ladattaviksi omalla musiikilla; `isanta:` = yksi, oletus kaikki | Instagram-julkaisut, ajastus Instagramissa |
 | `/julkaisu formaatti:Yhteistyö nettisivu` | Kortit (1080×1350 PNG) nettisivun Ratakumppanit-sivulle; `isanta:` = yksi isäntä, oletus kaikki | Kun sivua päivitetään (sivu on Google Sites, joten kortit ladataan käsin) |
 | `/julkaisu formaatti:Yhteistyö viikkari` | "TÄMÄN VIIKKOKISAN ISÄNTÄNÄ", logo ja väylä. `kisa:` kuten viikkarissa (oletus viimeisin) | Tekee saman, minkä botti tekee automaattisesti viikkariraportin perään |
-| `/julkaisu formaatti:Yhteistyö haku` | Yleinen huomiomainos uusille kumppaneille: TUO BRÄNDISI RADALLE, OTA YHTEYTTÄ!, yhteystieto (`SPONSOR_CONTACT`) ja lisätietosivu (`SPONSOR_INFO`) | Kun väyliä on vapaana, esim. ennen kautta |
+| `/julkaisu formaatti:Yhteistyö haku` | Yleinen huomiomainos uusille kumppaneille: TUO BRÄNDISI RADALLE, OTA YHTEYTTÄ!, yhteystieto (`SPONSOR_CONTACT`) ja lisätietosivu (`SPONSOR_INFO`). Videon lopussa näytetään nettisivun VÄYLÄISÄNNYYS-juliste (`SPONSOR_POSTER`, oletus `data/logot/vaylaisannyys.png`) ja sitten radan ja seuran logot | Kun väyliä on vapaana, esim. ennen kautta |
 | `/julkaisu formaatti:Viikkarin ennakko` | Tuleva viikkari: nimi ja aika, ilmoittautuneet / maksimi (esim. 41 / 72), vapaat paikat, ISÄNTÄNÄ + logo + väylä, TERVETULOA. Ilmoittautumislinkki on saatetekstissä (Instagramin rajapinta ei lisää linkkitarraa, sen voi lisätä tarinaan käsin). `kisa:` = kisan numero, linkki tai päivä; oletus seuraava kotiradan viikkari 14 päivän sisällä | Kisapäivän aamuna tai edellisenä iltana |
 
 Kohde valitaan kuten muissakin julkaisuissa (oletus esikatselu vain sinulle). Esittelyvuoro
@@ -111,6 +111,7 @@ Ilman Drivea kansion voi täyttää käsin.
 | `SPONSOR_STYLE` | `tumma` | Tarinoiden tyyli: tumma tai eloisa |
 | `SPONSOR_ANNUAL` | `nimet` | Vuosikooste: `nimet`, `lista`, `paneeli`, `logot`, `vaalea`, `gradientti` tai `laatikko` |
 | `SPONSOR_CONTACT` | tyhjä | Kumppanihaun yhteystieto tarinaan, esim. `info@lakeusdiscgolf.com` |
+| `SPONSOR_POSTER` | `data/logot/vaylaisannyys.png` | Kumppanihakuvideon loppujuliste |
 | `SPONSOR_INFO` | tyhjä | Kumppanihaun lisätietosivu, esim. `www.lakeusdiscgolf.com` |
 | `SPONSOR_VIDEOS` | `data/vaylaisanta-videot` | Reels-videoiden kansio |
 | `SPONSOR_PERIOD` | tyhjä | Sopimuskausi tarinaan, esim. `2025-2027` |

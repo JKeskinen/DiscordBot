@@ -993,7 +993,7 @@ class Social(commands.Cog):
         if fmt_ == "yhteistyo_haku":
             cfg = self.bot.config
             return [await render.run(sponsor_recruit_story, self.brand, cfg.sponsor_contact, cfg.sponsor_info, True, None,
-                                     cfg.sponsor_style)], ""
+                                     cfg.sponsor_style, cfg.sponsor_poster)], ""
         if fmt_ == "viikkari_ennakko":
             return await self.build_weekly_preview(kisa.strip() if kisa else None)
         if fmt_ == "yhteistyo_viikkari":
