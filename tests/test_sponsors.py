@@ -463,3 +463,23 @@ def test_recruit_frames_parts(tmp_path):
     story = sponsor_stories.recruit_story(BRAND, "info@seura.fi", "www.seura.fi", animate=False,
                                           waves=str(tmp_path / "aalto.png"))
     assert story.data[:4] == b"\x89PNG"
+
+
+def test_shared_hole(tmp_path):
+    """Saman väylän isännät yhdessä: nimet "A ja B", logot vierekkäin, otsikko monikossa."""
+    _logo(tmp_path / "vayla_12_Palon Katsastus.png", color=(230, 90, 30, 255))
+    _logo(tmp_path / "vayla_12_Lännen Autokatsastus.png", color=(0, 120, 110, 255))
+    _logo(tmp_path / "vayla_18_Lakka.png")
+    folder = sponsors.load_sponsors(tmp_path)
+    assert len(folder.sponsors) == 3
+    holes = folder.holes
+    assert [(s.hole, s.many) for s in holes] == [(12, True), (18, False)]
+    assert holes[0].name == "Lännen Autokatsastus ja Palon Katsastus"
+    assert sponsors.find_sponsor(holes, "Palon Katsastus", 12) is holes[0]
+    assert sponsors.pick(holes, "12") is holes[0]
+    one = sponsor_stories._load_logo(folder.sponsors[0].logo)
+    both = sponsor_stories._load_logo(holes[0].logo)
+    assert both.width > one.width * 1.5 or both.height > one.height * 1.5
+    assert sponsors.feature_caption(holes[0], "Rata", "Seura", "2025-2027").startswith("Väyläisännät 2025–2027:")
+    story = sponsor_stories.feature_story(BRAND, holes[0], "Rata", "2025-2027", animate=False)
+    assert story.data[:4] == b"\x89PNG"

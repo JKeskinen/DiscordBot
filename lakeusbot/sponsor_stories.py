@@ -24,7 +24,7 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
-from .sponsors import Sponsor, annual_caption, feature_caption, period_text, recruit_caption, weekly_caption
+from .sponsors import LOGO_SEP, Sponsor, annual_caption, feature_caption, period_text, recruit_caption, weekly_caption
 from .stories import (
     DARKEN_SECONDS,
     HEIGHT,
@@ -147,7 +147,10 @@ def _open_vector(path: str) -> Image.Image | None:
 @lru_cache(maxsize=32)
 def _load_logo(path: str) -> Image.Image | None:
     """Isännän logo RGBA-kuvana sellaisenaan: värejä tai taustaa ei muuteta, vain läpinäkyvät
-    reunat rajataan pois. PNG, JPG, WEBP, SVG tai PDF. Rikkinäinen tiedosto = None."""
+    reunat rajataan pois. PNG, JPG, WEBP, SVG tai PDF. Rikkinäinen tiedosto = None.
+    Saman väylän useampi isäntä (polut rivinvaihdolla, sponsors.by_hole): logot vierekkäin."""
+    if LOGO_SEP in path:
+        return _logo_group([lg for lg in (_load_logo(p) for p in path.split(LOGO_SEP)) if lg is not None])
     if Path(path).suffix.lower() in VECTOR_SUFFIXES:
         img = _open_vector(path)
         if img is None:
@@ -159,6 +162,34 @@ def _load_logo(path: str) -> Image.Image | None:
             return None
     box = img.getchannel("A").getbbox()
     return img.crop(box) if box else img
+
+
+def _logo_group(logos: list[Image.Image], aspect: float = 2.2) -> Image.Image | None:
+    """Usean isännän logot yhdeksi kuvaksi sellaisinaan: samankokoisiksi (pinta-ala) ja vierekkäin
+    tai päällekkäin sen mukaan, kumpi on lähempänä tarinan logotilan muotoa."""
+    if not logos:
+        return None
+    if len(logos) == 1:
+        return logos[0]
+    area = 400 * 400
+    scaled = []
+    for lg in logos:
+        k = math.sqrt(area / (lg.width * lg.height))
+        scaled.append(lg.resize((max(1, round(lg.width * k)), max(1, round(lg.height * k))), Image.Resampling.LANCZOS))
+    gap = 90
+    side = (sum(im.width for im in scaled) + gap * (len(scaled) - 1), max(im.height for im in scaled))
+    stack = (max(im.width for im in scaled), sum(im.height for im in scaled) + gap * (len(scaled) - 1))
+    horizontal = abs(math.log(side[0] / side[1] / aspect)) <= abs(math.log(stack[0] / stack[1] / aspect))
+    out = Image.new("RGBA", side if horizontal else stack, (0, 0, 0, 0))
+    pos = 0
+    for im in scaled:
+        if horizontal:
+            out.alpha_composite(im, (pos, (out.height - im.height) // 2))
+            pos += im.width + gap
+        else:
+            out.alpha_composite(im, ((out.width - im.width) // 2, pos))
+            pos += im.height + gap
+    return out
 
 
 def sponsor_logo(path: str, max_w: int, max_h: int) -> Image.Image:
@@ -281,7 +312,7 @@ def _period(brand: Brand, period: str, size: int = 70) -> Image.Image:
 # ------------------------------------------------------------------ #
 def feature_items(brand: Brand, s: Sponsor, period: str = "") -> list[Item]:
     # Otsikko näkyy heti, jotta katsoja tietää ensimmäisestä hetkestä, että kyse on mainoksesta.
-    blocks = [(_title(brand, "VÄYLÄ", "ISÄNTÄ"), 0, "now", False)]
+    blocks = [(_title(brand, "VÄYLÄ", "ISÄNNÄT" if s.many else "ISÄNTÄ"), 0, "now", False)]
     if period:
         blocks.append((_period(brand, period), 6, "now", False))
     blocks += [(sponsor_logo(s.logo, *LOGO_MAX), 70, "pop", True), (_hole(brand, s.hole), 60, "rise", False)]
@@ -290,7 +321,7 @@ def feature_items(brand: Brand, s: Sponsor, period: str = "") -> list[Item]:
 
 def weekly_items(brand: Brand, s: Sponsor, competition: str = "") -> list[Item]:
     blocks = [(_words([("TÄMÄN VIIKKOKISAN", TEXT)], 74), 0, "now", False),
-              (_words([("ISÄNTÄNÄ", brand.accent)], 112), 0, "now", False),
+              (_words([("ISÄNTINÄ" if s.many else "ISÄNTÄNÄ", brand.accent)], 112), 0, "now", False),
               (sponsor_logo(s.logo, *LOGO_MAX), 60, "pop", True)]
     blocks.append((_hole(brand, s.hole, 76), 50, "rise", False))
     if competition:
@@ -861,7 +892,7 @@ def _card_background(brand: Brand, today: date | None) -> Image.Image:
 def web_card(brand: Brand, s: Sponsor, period: str = "", today: date | None = None) -> Story:
     """Väyläisännän kortti nettisivulle (sama ilme kuin Instagram-postauksissa). Ladataan sivulle käsin."""
     img = _card_background(brand, today)
-    blocks = [_title(brand, "VÄYLÄ", "ISÄNTÄ", 104)]
+    blocks = [_title(brand, "VÄYLÄ", "ISÄNNÄT" if s.many else "ISÄNTÄ", 104)]
     if period:
         blocks.append(_period(brand, period, 62))
     footer = _footer_logos(brand)
@@ -884,7 +915,7 @@ def web_card(brand: Brand, s: Sponsor, period: str = "", today: date | None = No
     if footer is not None:
         img.alpha_composite(footer, ((CARD_W - footer.width) // 2, CARD_H - 60 - footer.height))
     data = _png(img.convert("RGB"))
-    caption = f"Väyläisäntä: {s.name} (väylä {s.hole}). Lataa kortti Ratakumppanit-sivulle: {WEB_PAGE}"
+    caption = f"{'Väyläisännät' if s.many else 'Väyläisäntä'}: {s.name} (väylä {s.hole}). Lataa kortti Ratakumppanit-sivulle: {WEB_PAGE}"
     return Story(data, f"vayla_{s.hole}_{_slug(s.name)}_nettisivu.png", caption, still=data)
 
 
@@ -952,7 +983,7 @@ def reel_frames(brand: Brand, s: Sponsor, today: date | None = None, seconds: fl
     base = _photo(photo) if photo else _background(brand)
     board = _wood_board(WIDTH, HEIGHT - REEL_BOARD_Y)
     line1 = _words([("VÄYLÄ ", brand.accent), (str(s.hole), TEXT)], 128)
-    line2 = _words([("VÄYLÄISÄNTÄNÄ", TEXT)], 112)
+    line2 = _words([("VÄYLÄISÄNTINÄ" if s.many else "VÄYLÄISÄNTÄNÄ", TEXT)], 112)
     logo = _load_logo(s.logo)
     logo_img = None
     if logo is not None:
@@ -987,7 +1018,7 @@ def reel_frames(brand: Brand, s: Sponsor, today: date | None = None, seconds: fl
 def reel_video(brand: Brand, s: Sponsor, today: date | None = None) -> Story:
     """Väyläisännän Reels-video ilman ääntä (seuran aiempien videoiden malli). Musiikki lisätään Instagramissa."""
     data, ext = encode_video(reel_frames(brand, s, today), crf=VIDEO_CRF)
-    caption = f"Väylä {s.hole} väyläisäntänä {s.name}. Kiitos tuesta!\n\n{brand.hashtag} #frisbeegolf #discgolf #väyläisäntä"
+    caption = f"Väylä {s.hole} {'väyläisäntinä' if s.many else 'väyläisäntänä'} {s.name}. Kiitos tuesta!\n\n{brand.hashtag} #frisbeegolf #discgolf #väyläisäntä"
     return Story(data, f"vaylaisanta_reel_{s.hole}_{_slug(s.name)}.{ext}", caption)
 
 
@@ -1007,7 +1038,7 @@ def preview_items(brand: Brand, title: str, when: str, registered: int | None, m
             text = f"Paikkoja vapaana {free}" if free else "Kisa on täynnä – jonoon mahtuu"
             blocks.append((_words([(text, brand.accent)], 50), -14, "rise", False))
     if s is not None:
-        blocks += [(_words([("ISÄNTÄNÄ", TEXT)], 54), 30, "rise", False),
+        blocks += [(_words([("ISÄNTINÄ" if s.many else "ISÄNTÄNÄ", TEXT)], 54), 30, "rise", False),
                    (sponsor_logo(s.logo, 720, 300), 6, "pop", True),
                    (_hole(brand, s.hole, 60), 20, "rise", False)]
     blocks += [(_words([("TERVETULOA!", brand.accent)], 70), 30, "rise", False),
@@ -1036,7 +1067,7 @@ def preview_caption(title: str, when: str, registered: int | None, max_players: 
         if max_players:
             lines.append(f"(Maksimimäärä kisaajille on {max_players}.)")
     if s is not None:
-        lines += ["", f"Viikon kisaisäntänä {s.name} (väylä {s.hole}). Kiitos tuesta!"]
+        lines += ["", f"Viikon {'kisaisäntinä' if s.many else 'kisaisäntänä'} {s.name} (väylä {s.hole}). Kiitos tuesta!"]
     lines += ["", "Tervetuloa!"]
     if url:
         lines.append(f"Ilmoittaudu: {url}")

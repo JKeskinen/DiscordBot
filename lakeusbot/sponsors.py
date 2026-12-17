@@ -59,6 +59,28 @@ class Sponsor:
     def text(self) -> str:
         return f"{self.name} (väylä {self.hole})"
 
+    @property
+    def many(self) -> bool:
+        """Useampi isäntä samalla väylällä (yhdistetty by_hole():lla, logot rivinvaihdolla erotettuina)."""
+        return LOGO_SEP in self.logo
+
+
+LOGO_SEP = "\n"
+
+
+def _join_names(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " ja " + names[-1]
+
+
+def by_hole(sponsors: list[Sponsor]) -> list[Sponsor]:
+    """Saman väylän isännät yhdeksi: nimet "A ja B", logot yhdessä (piirretään vierekkäin)."""
+    groups: dict[int, list[Sponsor]] = {}
+    for s in sponsors:
+        groups.setdefault(s.hole, []).append(s)
+    return [g[0] if len(g) == 1 else Sponsor(hole, _join_names([x.name for x in g]),
+                                              LOGO_SEP.join(x.logo for x in g))
+            for hole, g in sorted(groups.items())]
+
 
 @dataclass
 class SponsorFolder:
@@ -68,6 +90,11 @@ class SponsorFolder:
     sponsors: list[Sponsor] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     exists: bool = True
+
+    @property
+    def holes(self) -> list[Sponsor]:
+        """Isännät väylittäin: saman väylän isännät yhdessä (esittely, viikkari, kortit)."""
+        return by_hole(self.sponsors)
 
     def problems(self) -> str:
         """Lyhyt huomautus ohitetuista tiedostoista /julkaisu-vastaukseen. Tyhjä = ei huomautettavaa."""
@@ -208,12 +235,13 @@ def _tags(club_tag: str) -> str:
 
 def feature_caption(s: Sponsor, course: str, club: str, period: str = "", club_tag: str = "") -> str:
     """Yhden isännän esittely."""
-    head = f"Väyläisäntä {period_text(period)}: {s.name}" if period else f"Väyläisäntä: {s.name}"
+    word = "Väyläisännät" if s.many else "Väyläisäntä"
+    head = f"{word} {period_text(period)}: {s.name}" if period else f"{word}: {s.name}"
     return "\n".join([
         head,
         f"{course}, väylä {s.hole}.",
         "",
-        f"Kiitos, että olette mukana tukemassa radan ja {club}in toimintaa!",
+        "Kiitos!",
         "",
         _tags(club_tag),
     ])
@@ -224,8 +252,7 @@ def annual_caption(sponsors: list[Sponsor], course: str, club: str, period: str 
     head = f"Kiitos väyläisännät {period_text(period)}!" if period else "Kiitos väyläisännät!"
     lines = [head, ""]
     lines.append(" • ".join(dict.fromkeys(s.name for s in sponsors)))
-    lines += ["", f"Teidän ansiostanne {course} kehittyy ja pelaajat pääsevät heittämään. "
-                  f"Kiitos, että olette mukana {club}in matkassa!", "", _tags(club_tag)]
+    lines += ["", _tags(club_tag)]
     return "\n".join(lines)
 
 
@@ -240,7 +267,7 @@ def recruit_caption(contact: str = "", info: str = "", club_tag: str = "") -> st
 
 def weekly_caption(s: Sponsor, competition: str = "", club_tag: str = "") -> str:
     """Viikkariraportin yhteyteen: "Tämän viikkokisan isäntänä: …"."""
-    lines = [f"Tämän viikkokisan isäntänä: {s.name} (väylä {s.hole})."]
+    lines = [f"Tämän viikkokisan {'isäntinä' if s.many else 'isäntänä'}: {s.name} (väylä {s.hole})."]
     if competition:
         lines.append(competition)
     lines += ["Kiitos tuesta!", "", _tags(club_tag) + " #viikkokisat"]
