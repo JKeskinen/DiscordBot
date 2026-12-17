@@ -605,22 +605,23 @@ def feature_story(brand: Brand, s: Sponsor, course: str, period: str = "", anima
                   animate, today, style)
 
 
-def recruit_items(brand: Brand, contact: str = "") -> list[Item]:
-    """Kumppanihaku, yleinen huomiomainos: TUO BRÄNDISI RADALLE, näkyvyyttä kymmenille tuhansille, OTA YHTEYTTÄ."""
+def recruit_items(brand: Brand, contact: str = "", info: str = "") -> list[Item]:
+    """Kumppanihaku, yleinen huomiomainos: TUO BRÄNDISI RADALLE, OTA YHTEYTTÄ, yhteystieto ja lisätiedot."""
     blocks = [(_words([("TUO BRÄNDISI", TEXT)], 104), 0, "now", False),
               (_words([("RADALLE", brand.accent)], 132), 0, "now", False),
-              (_words([("Näkyvyyttä kymmenille tuhansille", TEXT)], 52), 80, "rise", False),
-              (_words([("OTA YHTEYTTÄ!", brand.accent)], 96), 90, "pop", True)]
+              (_words([("OTA YHTEYTTÄ!", brand.accent)], 96), 120, "pop", True)]
     if contact:
-        blocks.append((_words([(contact, TEXT)], 44), 16, "rise", False))
+        blocks.append((_words([(contact, TEXT)], 50), 20, "rise", False))
+    if info:
+        blocks.append((_words([("Lisätiedot: ", TEXT), (info, brand.accent)], 40), 40, "rise", False))
     return _stack(blocks, brand)
 
 
-def recruit_story(brand: Brand, contact: str = "", animate: bool = True, today: date | None = None,
+def recruit_story(brand: Brand, contact: str = "", info: str = "", animate: bool = True, today: date | None = None,
                   style: str = "tumma") -> Story:
     """Kumppanihaun mainos (uudet väyläisännät). Ei lukuja eikä kehuja, vain huomio ja yhteydenotto."""
-    caption = recruit_caption(contact, brand.hashtag)
-    return _story(brand, recruit_items(brand, contact), "vaylaisannaksi", caption, animate, today, style)
+    caption = recruit_caption(contact, info, brand.hashtag)
+    return _story(brand, recruit_items(brand, contact, info), "vaylaisannaksi", caption, animate, today, style)
 
 
 def weekly_story(brand: Brand, s: Sponsor, competition: str = "", animate: bool = True,
@@ -862,3 +863,147 @@ def weekly_preview_story(brand: Brand, title: str, when: str, registered: int | 
     caption = preview_caption(title, when, registered, max_players, s, url, brand.hashtag)
     return _story(brand, preview_items(brand, title, when, registered, max_players, s), "viikkari-ennakko", caption,
                   animate, today, style)
+
+
+# ------------------------------------------------------------------ #
+# Vaalea vuosikooste somejulkaisuksi (1080×1350): logot omissa väreissään vaalealla pohjalla
+# ------------------------------------------------------------------ #
+POST_W, POST_H = 1080, 1350
+LIGHT_VARIANTS = ("vaalea", "gradientti", "laatikko")
+INK = (34, 34, 34)                       # tumma teksti vaalealla pohjalla
+GOLD_DARK = (190, 140, 0)                # seuran kulta tummempana, jotta erottuu vaalealta
+
+
+def _cover(path: str | None, w: int, h: int) -> Image.Image:
+    """Kuva rajattuna ja skaalattuna täyttämään w×h (keskeltä). Ilman kuvaa vaalea harmaa."""
+    try:
+        img = ImageOps.exif_transpose(Image.open(path)).convert("RGB") if path else None
+    except (OSError, ValueError):
+        img = None
+    if img is None:
+        return Image.new("RGB", (w, h), (205, 215, 205))
+    return ImageOps.fit(img, (w, h), Image.Resampling.LANCZOS, centering=(0.5, 0.45))
+
+
+def _ink_logo(img: Image.Image) -> Image.Image:
+    """Valkoiset/vaaleat harmaat osat (esim. seuran logon teksti) tummiksi: logo näkyy vaalealla pohjalla."""
+    hsv = img.convert("RGB").convert("HSV")
+    _, sat, val = hsv.split()
+    mask = ImageChops.multiply(sat.point(lambda v: 255 if v < 70 else 0), val.point(lambda v: 255 if v > 150 else 0))
+    mask = ImageChops.multiply(mask, img.getchannel("A"))
+    out = img.copy()
+    out.paste(Image.new("RGBA", img.size, INK + (255,)), (0, 0), mask)
+    return out
+
+
+def _post_footer(brand: Brand, ink: bool, height: int = 96) -> Image.Image | None:
+    logos = []
+    for path in (brand.logo_path, brand.course_logo):
+        logo = _trimmed(path, 600) if path else None
+        if logo is not None:
+            logo = logo.resize((max(1, round(logo.width * height / logo.height)), height), Image.Resampling.LANCZOS)
+            logos.append(_ink_logo(logo) if ink else logo)
+    if not logos:
+        return None
+    gap = 150
+    w = sum(im.width for im in logos) + gap * (len(logos) - 1)
+    out = Image.new("RGBA", (w, height), (0, 0, 0, 0))
+    x = 0
+    for im in logos:
+        out.alpha_composite(im, (x, 0))
+        x += im.width + gap
+    return out
+
+
+def _text_img(parts: list[tuple[str, tuple]], size: int, shadow: bool) -> Image.Image:
+    font = _font(size, True)
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    w = sum(probe.textlength(t, font=font) for t, _ in parts)
+    asc, desc = font.getmetrics()
+    img = Image.new("RGBA", (math.ceil(w) + 4, asc + desc + 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    x = 0.0
+    for t, color in parts:
+        d.text((x, 0), t, font=font, fill=tuple(color) + (255,))
+        x += d.textlength(t, font=font)
+    return _shadowed(img, blur=5, offset=3) if shadow else img
+
+
+def _logo_cells(sponsors: list[Sponsor], box: tuple[int, int, int, int]) -> list[tuple[Image.Image, int, int]]:
+    """Logot ruudukkoon laatikon sisään: sarakemäärä valitaan niin, että logot ovat mahdollisimman suuria."""
+    logos = [lg for lg in (_load_logo(s.logo, dark=False) for s in sponsors) if lg is not None]
+    if not logos:
+        return []
+    x0, y0, x1, y1 = box
+    gap = 28
+    best = None
+    for cols in range(2, 6):
+        rows = math.ceil(len(logos) / cols)
+        cw = (x1 - x0 - gap * (cols - 1)) / cols
+        ch = (y1 - y0 - gap * (rows - 1)) / rows
+        if ch < 40:
+            continue
+        score = min(cw, ch * 2.2)                          # logot ovat yleensä leveitä
+        if best is None or score > best[0]:
+            best = (score, cols, rows, cw, ch)
+    _, cols, rows, cw, ch = best
+    grid_h = rows * ch + gap * (rows - 1)
+    top = y0 + (y1 - y0 - grid_h) / 2
+    out = []
+    for i, logo in enumerate(logos):
+        r, c = divmod(i, cols)
+        in_row = min(cols, len(logos) - r * cols)          # vajaa viimeinen rivi keskelle
+        left = x0 + (x1 - x0 - (in_row * cw + gap * (in_row - 1))) / 2
+        # pinta-alan mukaan tasattu koko: neliömäiset logot eivät jää pieniksi leveiden rinnalla
+        k = min(cw * 0.88 / logo.width, ch * 0.82 / logo.height,
+                math.sqrt(cw * ch * 0.42 / (logo.width * logo.height)))
+        img = logo.resize((max(1, round(logo.width * k)), max(1, round(logo.height * k))), Image.Resampling.LANCZOS)
+        out.append((img, round(left + c * (cw + gap) + (cw - img.width) / 2),
+                    round(top + r * (ch + gap) + (ch - img.height) / 2)))
+    return out
+
+
+def annual_post(brand: Brand, sponsors: list[Sponsor], course: str, period: str = "", variant: str = "vaalea",
+                photo: str | None = None) -> Story:
+    """KIITOS VÄYLÄISÄNNÄT somejulkaisuna (1080×1350): logot omissa väreissään vaalealla pohjalla.
+
+    variant: vaalea = koko kuva vaalennettu, gradientti = taivas näkyy ylhäällä ja vaaleus kasvaa alaspäin,
+    laatikko = sumennettu värikuva ja vaalea laatikko logoille (otsikko ja seuran logot kuvan päällä).
+    """
+    photo = photo or (brand.photos[0] if brand.photos else None)
+    base = _cover(photo, POST_W, POST_H)
+    white = Image.new("RGB", base.size, (255, 255, 255))
+    if variant == "laatikko":
+        img = base.filter(ImageFilter.GaussianBlur(10)).convert("RGBA")
+        band = (0, 560, POST_W, 1130)
+        img.alpha_composite(Image.new("RGBA", (POST_W, band[3] - band[1]), (250, 250, 250, 205)), (0, band[1]))
+        dark_text = False
+    else:
+        if variant == "gradientti":
+            mask = Image.linear_gradient("L").resize(base.size)          # 0 ylhäällä → 255 alhaalla
+            mask = mask.point(lambda v: round(95 + v * 0.55))            # 37 % → 92 %
+        else:
+            mask = Image.new("L", base.size, 168)                        # 66 % vaalea
+        img = Image.composite(white, base.filter(ImageFilter.GaussianBlur(2)), mask).convert("RGBA")
+        band = (60, 470, POST_W - 60, 1150)
+        dark_text = True
+    ink, accent = (INK, GOLD_DARK) if dark_text else (TEXT, brand.accent)
+    head = [_text_img([("KIITOS", ink)], 64, not dark_text),
+            _text_img([("VÄYLÄ", ink), ("ISÄNNÄT", accent)], 104, not dark_text)]
+    if period:
+        a, _, b = period_text(period).partition("–")
+        parts = [(a[:2], ink), (a[2:], accent)] + ([("–", ink), (b[:2], ink), (b[2:], accent)] if b else [])
+        head.append(_text_img(parts, 56, not dark_text))
+    y = 120 if dark_text else 150
+    for i, part in enumerate(head):
+        img.alpha_composite(part, ((POST_W - part.width) // 2, y))
+        y += part.height + (4 if i == 0 else 14)
+    if dark_text:
+        band = (band[0], max(band[1], y + 50), band[2], band[3])
+    for logo, x, yy in _logo_cells(sponsors, (band[0] + 50, band[1] + 40, band[2] - 50, band[3] - 40)):
+        img.alpha_composite(logo, (x, yy))
+    footer = _post_footer(brand, ink=dark_text)
+    if footer is not None:
+        img.alpha_composite(footer, ((POST_W - footer.width) // 2, POST_H - 90 - footer.height))
+    caption = annual_caption(sponsors, course, brand.club_name, period, brand.hashtag)
+    return Story(_png(img.convert("RGB")), f"vaylaisannat-{variant}.png", caption)

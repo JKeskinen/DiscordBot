@@ -113,7 +113,7 @@ def load_sponsors(folder: str | Path | None) -> SponsorFolder:
     if not path.is_dir():
         out.exists = False
         return out
-    by_hole: dict[int, Sponsor] = {}
+    by_hole: dict[tuple[int, str], Sponsor] = {}     # samalla väylällä voi olla useampi isäntä
     unusable: dict[int, str] = {}
     files = sorted((f for f in path.iterdir()), key=lambda p: (_variant(p.name), p.name.lower()))
     for f in files:
@@ -127,13 +127,13 @@ def load_sponsors(folder: str | Path | None) -> SponsorFolder:
         if f.suffix.lower() not in SUFFIXES:
             unusable.setdefault(hole, f"{f.name} (tallenna PNG- tai JPG-kuvana)")
             continue
-        if hole in by_hole:
-            if by_hole[hole].name != name:            # saman logon versiot (_pysty) ohitetaan hiljaa
-                out.skipped.append(f"{f.name} (väylällä {hole} on jo {by_hole[hole].name})")
+        key = (hole, _norm(name))
+        if key in by_hole:                            # saman logon versiot (_pysty) ohitetaan hiljaa
             continue
-        by_hole[hole] = Sponsor(hole, name, str(f))
-    out.skipped += [text for hole, text in sorted(unusable.items()) if hole not in by_hole]
-    out.sponsors = [by_hole[h] for h in sorted(by_hole)]
+        by_hole[key] = Sponsor(hole, name, str(f))
+    holes = {h for h, _ in by_hole}
+    out.skipped += [text for hole, text in sorted(unusable.items()) if hole not in holes]
+    out.sponsors = [by_hole[k] for k in sorted(by_hole)]
     return out
 
 
@@ -157,8 +157,10 @@ def find_sponsor(sponsors: list[Sponsor], name: str, hole: int | None = None) ->
     return None
 
 
-def pick(sponsors: list[Sponsor], choice: str = "", last_hole: int | None = None) -> Sponsor | None:
-    """Esiteltävä isäntä: annettu väylä tai nimi, muuten esittelyvuorossa seuraava (last_hole + 1, kiertäen)."""
+def pick(sponsors: list[Sponsor], choice: str = "", last: int | str | None = None) -> Sponsor | None:
+    """Esiteltävä isäntä: annettu väylä tai nimi, muuten esittelyvuorossa seuraava (kiertäen).
+
+    `last` = viimeksi esitelty: "väylä:nimi" (sama väylä voi olla useammalla isännällä) tai pelkkä väylä."""
     if not sponsors:
         return None
     choice = (choice or "").strip()
@@ -167,9 +169,21 @@ def pick(sponsors: list[Sponsor], choice: str = "", last_hole: int | None = None
         if m:
             return next((s for s in sponsors if s.hole == int(m.group(1))), None)
         return find_sponsor(sponsors, choice)
-    if last_hole is None:
+    if last is None or last == "":
         return sponsors[0]
-    return next((s for s in sponsors if s.hole > last_hole), sponsors[0])
+    hole_text, _, name = str(last).partition(":")
+    if name:
+        for i, s in enumerate(sponsors):
+            if str(s.hole) == hole_text and _norm(s.name) == _norm(name):
+                return sponsors[(i + 1) % len(sponsors)]
+    if not hole_text.isdigit():
+        return sponsors[0]
+    return next((s for s in sponsors if s.hole > int(hole_text)), sponsors[0])
+
+
+def rotation_key(s: Sponsor) -> str:
+    """Esittelyvuoron tallennusmuoto: "12:Palon Katsastus"."""
+    return f"{s.hole}:{s.name}"
 
 
 def period_text(period: str) -> str:
@@ -207,10 +221,12 @@ def annual_caption(sponsors: list[Sponsor], course: str, club: str, period: str 
     return "\n".join(lines)
 
 
-def recruit_caption(contact: str = "", club_tag: str = "") -> str:
-    """Kumppanihaku: lyhyt ja yleinen."""
-    lines = ["Tuo brändisi radalle! Näkyvyyttä kymmenille tuhansille.", "",
-             "Ota yhteyttä" + (f": {contact}" if contact else " viestillä!"), "", f"{_tags(club_tag)} #yhteistyö"]
+def recruit_caption(contact: str = "", info: str = "", club_tag: str = "") -> str:
+    """Kumppanihaku: lyhyt ja yleinen (ei lukuja eikä kehuja)."""
+    lines = ["Tuo brändisi radalle!", "", "Ota yhteyttä" + (f": {contact}" if contact else " viestillä!")]
+    if info:
+        lines.append(f"Lisätiedot: {info}")
+    lines += ["", f"{_tags(club_tag)} #yhteistyö"]
     return "\n".join(lines)
 
 

@@ -107,6 +107,8 @@ from .. import records
 from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
 from ..weather_fx import SKIES
 from .. import sponsors as sponsor_data
+from ..sponsor_stories import LIGHT_VARIANTS
+from ..sponsor_stories import annual_post as sponsor_annual_post
 from ..sponsor_stories import annual_story as sponsor_annual_story
 from ..sponsor_stories import feature_story as sponsor_feature_story
 from ..sponsor_stories import recruit_story as sponsor_recruit_story
@@ -189,7 +191,7 @@ GREETING_WINDOW_HOURS = 3   # tervehdys tehdään klo GREETING_HOUR … +3 h, jo
 GREETING_TRY_KEY = "greeting.try"   # viimeisin yritys (päivä:tunti): enintään yksi yritys tunnissa
 GREETING_STARTED_KEY = "greeting.started"   # epäonnistuneen julkaisuyrityksen alkuhetki (Instagram-tarkistusta varten)
 LAST_CLUB_WEEK_KEY = "club_week.last_date"
-SPONSOR_LAST_KEY = "sponsor.last_hole"      # esittelyvuoro: viimeksi julkaistun isännän väylä
+SPONSOR_LAST_KEY = "sponsor.last_hole"      # esittelyvuoro: viimeksi julkaistu isäntä ("väylä:nimi")
 SPONSOR_DATE_KEY = "sponsor.last_date"      # automaattisen esittelyn päivä (kerran päivässä)
 SPONSOR_KNOWN_KEY = "sponsor.known"         # kansion isännät ("väylä|nimi"), joista on jo muistutettu
 DRIVE_SYNC_MINUTES = 10                     # Drive-kansio kopioidaan enintään näin usein
@@ -638,7 +640,7 @@ class Social(commands.Cog):
         if not folder.sponsors:
             return [], self._no_sponsors(folder)
         last = await self.db.get_setting(SPONSOR_LAST_KEY)
-        s = sponsor_data.pick(folder.sponsors, choice, int(last) if (last or "").isdigit() else None)
+        s = sponsor_data.pick(folder.sponsors, choice, last or None)
         if s is None:
             holes = ", ".join(f"{x.hole} {x.name}" for x in folder.sponsors)
             return [], f"Isäntää '{choice}' ei löytynyt. Kansiossa: {holes}"
@@ -728,6 +730,9 @@ class Social(commands.Cog):
         if not folder.sponsors:
             return [], self._no_sponsors(folder)
         cfg = self.bot.config
+        if cfg.sponsor_annual in LIGHT_VARIANTS:     # vaalea somejulkaisu 1080×1350 (kuva)
+            return [await render.run(sponsor_annual_post, self.brand, folder.sponsors, cfg.home_course,
+                                     cfg.sponsor_period, cfg.sponsor_annual)], ""
         return [await render.run(sponsor_annual_story, self.brand, folder.sponsors, cfg.home_course,
                                  cfg.sponsor_period, True, None, cfg.sponsor_style, cfg.sponsor_annual)], ""
 
@@ -817,7 +822,7 @@ class Social(commands.Cog):
         if done:
             await self.db.set_setting(SPONSOR_DATE_KEY, now.date().isoformat())
             if self._picked_sponsor is not None:
-                await self.db.set_setting(SPONSOR_LAST_KEY, str(self._picked_sponsor.hole))
+                await self.db.set_setting(SPONSOR_LAST_KEY, sponsor_data.rotation_key(self._picked_sponsor))
         return bool(done)
 
     @tasks.loop(minutes=30)
@@ -961,7 +966,7 @@ class Social(commands.Cog):
         await self._deliver(interaction, stories, target, feed=feed, channel=channel, carousel=fmt_ == "kausi")
         if fmt_ == "yhteistyo" and target != "esikatselu" and not isanta and self._picked_sponsor is not None:
             # esittelyvuoro etenee vain julkaisusta (ei esikatselusta eikä itse valitusta isännästä)
-            await self.db.set_setting(SPONSOR_LAST_KEY, str(self._picked_sponsor.hole))
+            await self.db.set_setting(SPONSOR_LAST_KEY, sponsor_data.rotation_key(self._picked_sponsor))
         if fmt_ == "keli" and self.forecast_error:
             await interaction.followup.send(
                 f"Huom: sääennustetta ei saatu, joten videossa ei ole säätä eikä sääefektejä. Syy: {self.forecast_error}",
@@ -987,7 +992,7 @@ class Social(commands.Cog):
             return await self.build_sponsor_web(isanta)
         if fmt_ == "yhteistyo_haku":
             cfg = self.bot.config
-            return [await render.run(sponsor_recruit_story, self.brand, cfg.sponsor_contact, True, None,
+            return [await render.run(sponsor_recruit_story, self.brand, cfg.sponsor_contact, cfg.sponsor_info, True, None,
                                      cfg.sponsor_style)], ""
         if fmt_ == "viikkari_ennakko":
             return await self.build_weekly_preview(kisa.strip() if kisa else None)

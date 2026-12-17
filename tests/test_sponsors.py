@@ -1,6 +1,7 @@
 """Yhteistyökumppanit eli väyläisännät: kansio, nimet, haku, tekstit ja tarinat."""
 from __future__ import annotations
 
+import dataclasses
 import io
 import json
 from types import SimpleNamespace
@@ -39,7 +40,7 @@ def test_missing_folder_is_empty(tmp_path):
 def test_load_sponsors(tmp_path):
     for name in ("vayla_3_POP Pankki Lakeus.png", "vayla_1_ilmajoki.png", "vayla_10_Grillisepät.png"):
         _logo(tmp_path / name)
-    _logo(tmp_path / "vayla_3_toinen.png")                     # sama väylä kahdesti
+    _logo(tmp_path / "vayla_3_toinen.png")                     # samalla väylällä kaksi isäntää
     (tmp_path / "vayla_4_logo.svg").write_text("<svg/>")
     (tmp_path / "vayla_1_ilmajoki.pdf").write_text("pdf")                # PNG on jo: ei huomautusta
     _logo(tmp_path / "vayla_1_ilmajoki_pysty.png")                       # saman logon versio: ei huomautusta
@@ -48,9 +49,9 @@ def test_load_sponsors(tmp_path):
     (tmp_path / "muistiinpano.txt").write_text("x")
     folder = sponsors.load_sponsors(tmp_path)
     assert [(s.hole, s.name) for s in folder.sponsors] == [(1, "Ilmajoki"), (3, "POP Pankki Lakeus"),
-                                                            (10, "Grillisepät")]
+                                                            (3, "Toinen"), (10, "Grillisepät")]
     problems = folder.problems()
-    assert "vayla_4_logo.svg" in problems and "vayla_3_toinen.png" in problems and "muistiinpano.txt" in problems
+    assert "vayla_4_logo.svg" in problems and "toinen" not in problems and "muistiinpano.txt" in problems
     assert "desktop.ini" not in problems and "ilmajoki" not in problems
     assert folder.sponsors[0].logo.endswith("vayla_1_ilmajoki.png")
 
@@ -62,8 +63,11 @@ def test_find_and_pick():
     assert sponsors.find_sponsor(items, "Tuntematon", 1).hole == 1                 # väylän numerolla
     assert sponsors.find_sponsor(items, "Tuntematon") is None
     assert sponsors.pick(items).hole == 1                                           # esittelyvuoro alkaa alusta
-    assert sponsors.pick(items, last_hole=3).hole == 8
-    assert sponsors.pick(items, last_hole=8).hole == 1                              # kierto alkaa alusta
+    assert sponsors.pick(items, last=3).hole == 8                                   # vanha tallennusmuoto
+    assert sponsors.pick(items, last="8").hole == 1                                 # kierto alkaa alusta
+    two = items + [Sponsor(8, "Lännen Autokatsastus", "d")]
+    assert sponsors.pick(two, last=sponsors.rotation_key(two[2])).name == "Lännen Autokatsastus"   # sama väylä
+    assert sponsors.pick(two, last=sponsors.rotation_key(two[3])).hole == 1
     assert sponsors.pick(items, "#3").hole == 3 and sponsors.pick(items, "pop pankki").hole == 3
     assert sponsors.pick(items, "5") is None and sponsors.pick([]) is None
 
@@ -189,8 +193,12 @@ async def test_julkaisu_yhteistyo(db, now, tmp_path, monkeypatch):
     assert calls[-1][1][1].hole == 3                                 # esittelyvuoro etenee
     await cog.build_format("yhteistyo", isanta="1")
     assert calls[-1][1][1].hole == 1
+    cog.bot.config = dataclasses.replace(config, sponsor_annual="nimet")
     await cog.build_format("yhteistyo_vuosi")
     assert calls[-1][0] == "annual_story" and len(calls[-1][1][1]) == 2
+    cog.bot.config = dataclasses.replace(config, sponsor_annual="laatikko")
+    await cog.build_format("yhteistyo_vuosi")
+    assert calls[-1][0] == "annual_post" and calls[-1][1][4] == "laatikko"
 
     row = SimpleNamespace(id="1", name="Ahonkylän viikkarit #11 ISÄNTÄNÄ: POP PANKKI LAKEUS", start_at=now, url="")
     res = SimpleNamespace(name=row.name)
@@ -371,6 +379,18 @@ def test_annual_with_logo_panel(tmp_path):
 
 
 def test_recruit_story():
-    story = sponsor_stories.recruit_story(BRAND, "DM @seura", animate=False)
+    story = sponsor_stories.recruit_story(BRAND, "info@seura.fi", "www.seura.fi", animate=False)
     assert Image.open(io.BytesIO(story.data)).size == (1080, 1920) and story.filename == "vaylaisannaksi.png"
-    assert "kymmenille tuhansille" in story.caption and "DM @seura" in story.caption
+    assert "info@seura.fi" in story.caption and "Lisätiedot: www.seura.fi" in story.caption
+    assert "tuhansille" not in story.caption
+
+
+def test_annual_light_post(tmp_path):
+    items = []
+    for i in (1, 12, 12, 18):
+        _logo(tmp_path / f"l{i}{len(items)}.png")
+        items.append(Sponsor(i, f"Isäntä {len(items)}", str(tmp_path / f"l{i}{len(items)}.png")))
+    for variant in sponsor_stories.LIGHT_VARIANTS:
+        post = sponsor_stories.annual_post(BRAND, items, "Rata", "2025-2027", variant)
+        assert Image.open(io.BytesIO(post.data)).size == (1080, 1350)
+        assert post.filename == f"vaylaisannat-{variant}.png" and "Isäntä 2" in post.caption

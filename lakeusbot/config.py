@@ -250,7 +250,8 @@ class Config:
     sponsor_videos: str = "data/vaylaisanta-videot"   # Reels-videot (ilman ääntä) käsin ladattaviksi
     sponsor_annual: str = "nimet"        # vuosikooste: nimet, lista, paneeli tai logot (sponsor_stories.ANNUAL_LAYOUTS)
     sponsor_style: str = "tumma"         # Instagram-tarinoiden tyyli: tumma (mustavalkoinen kuva) tai eloisa (värikuva)
-    sponsor_contact: str = ""            # kumppanihaun yhteystieto tarinaan, esim. "DM @ahonkyladiscgolf"
+    sponsor_contact: str = ""            # kumppanihaun yhteystieto tarinaan, esim. sähköpostiosoite
+    sponsor_info: str = ""               # kumppanihaun lisätietosivu, esim. www.lakeusdiscgolf.com
     sponsor_period: str = ""             # sopimuskausi tarinaan, esim. 2025-2027; tyhjä = ei näytetä
     sponsor_hour: int = -1               # väyläisännän esittely viikkarikaudella tähän aikaan, -1 = ei automaattista
     sponsor_days: tuple[int, ...] = (2,)  # ... näinä viikonpäivinä (oletus ke)
@@ -358,6 +359,7 @@ class Config:
             sponsor_drive_folder=os.environ.get("SPONSOR_DRIVE_FOLDER", "").strip(),
             sponsor_period=os.environ.get("SPONSOR_PERIOD", "").strip(),
             sponsor_contact=os.environ.get("SPONSOR_CONTACT", "").strip(),
+            sponsor_info=os.environ.get("SPONSOR_INFO", "").strip(),
             sponsor_style=(os.environ.get("SPONSOR_STYLE", "").strip().lower() or "tumma"),
             sponsor_annual=(os.environ.get("SPONSOR_ANNUAL", "").strip().lower() or "nimet"),
             sponsor_videos=os.environ.get("SPONSOR_VIDEOS", "").strip() or "data/vaylaisanta-videot",
