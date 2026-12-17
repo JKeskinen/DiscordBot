@@ -6,7 +6,7 @@ radan logot.
 
     feature_story()   yksi isäntä: "VÄYLÄISÄNTÄ 2025–2027", logo, "#6 VÄYLÄ"
     weekly_story()    viikkariraportin yhteyteen: "TÄMÄN VIIKKOKISAN ISÄNTÄNÄ", logo, nimi, väylä
-    annual_story()    vuosikooste: "KIITOS VÄYLÄISÄNNÄT", isäntien nimet (• välissä) tai logot vaalealla paneelilla
+    annual_story()    vuosikooste: "KIITOS VÄYLÄISÄNNÄT", isännät väylän mukaan: nimet tiiviisti, listana, paneelilla tai logot
 
 Video (15 s): kuva radalta näkyy ensin kirkkaana ja tummuu, otsikko nousee esiin, logo
 ponnahtaa esiin ja sen yli kulkee valon välähdys, väylä ja alareunan logot tulevat perään.
@@ -22,7 +22,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
-from .sponsors import Sponsor, annual_caption, feature_caption, period_text, weekly_caption
+from .sponsors import Sponsor, annual_caption, feature_caption, period_text, recruit_caption, weekly_caption
 from .stories import (
     DARKEN_SECONDS,
     HEIGHT,
@@ -373,9 +373,25 @@ def _logo_panel(sponsors: list[Sponsor], top: int, bottom: int, start: float) ->
     return items
 
 
-def annual_items(brand: Brand, sponsors: list[Sponsor], period: str = "", logos: bool = False) -> list[Item]:
-    """KIITOS VÄYLÄISÄNNÄT, kausi ja isäntien nimet tekstinä (• välissä), väylän mukaisessa järjestyksessä.
-    `logos` = nimien sijaan logot vaalealla paneelilla alkuperäisissä väreissä (ilman väylänumeroita)."""
+ANNUAL_LAYOUTS = ("nimet", "lista", "paneeli", "logot")
+
+
+def _fit_rows(make_rows, sizes, room: int, gap: int):
+    """Suurin fonttikoko, jolla rivit mahtuvat tilaan. Palauttaa (rivit, korkeus)."""
+    for size in sizes:
+        rows = make_rows(size)
+        height = sum(r.height for r in rows) + gap * (len(rows) - 1)
+        if height <= room:
+            break
+    return rows, height
+
+
+def annual_items(brand: Brand, sponsors: list[Sponsor], period: str = "", layout: str = "nimet") -> list[Item]:
+    """KIITOS VÄYLÄISÄNNÄT, kausi ja isännät väylän mukaisessa järjestyksessä, ilman väylänumeroita.
+
+    `layout`: nimet = tiiviisti rivitettynä • välissä (nimi ei katkea), lista = yksi nimi riviä kohden,
+    paneeli = lista tummalla läpikuultavalla paneelilla, logot = logot vaalealla paneelilla omissa väreissään.
+    """
     head = [(_words([("KIITOS", TEXT)], 80), 0, "now", False), (_title(brand, "VÄYLÄ", "ISÄNNÄT", 112), 0, "now", False)]
     if period:
         head.append((_period(brand, period, 62), 4, "now", False))
@@ -384,32 +400,48 @@ def annual_items(brand: Brand, sponsors: list[Sponsor], period: str = "", logos:
     shift = items[0].y - (SAFE_TOP + 20)                 # otsikko ylös, nimille / logoille tilaa
     for it in items:
         it.y -= shift
-    top = items[-1].y + items[-1].img.height + 70
-    bottom = (footer.y if footer else SAFE_BOTTOM) - 60
+    top = items[-1].y + items[-1].img.height + 60
+    bottom = (footer.y if footer else SAFE_BOTTOM) - 50
     start = items[-1].start + STEP
-    if logos:
-        grid = _logo_panel(sponsors, top, bottom, start)
-        items += grid
-        if footer is not None:
-            footer.start = start + len(grid) * GRID_STAGGER + 0.2
-            items.append(footer)
-        return items
-    names = list(dict.fromkeys(s.name for s in sponsors))      # sama isäntä kahdella väylällä kerran
-    gap = 28
-    for size in (72, 64, 58, 52, 46, 40, 36, 32):
-        lines = name_lines(names, size)
-        rows = [_name_row(line, size, brand.accent) for line in lines]
-        height = sum(r.height for r in rows) + gap * (len(rows) - 1)
-        if height <= bottom - top:
-            break
-    y = top + max(0, (bottom - top - height) // 2)
-    for i, row in enumerate(rows):
-        items.append(Item(row, (WIDTH - row.width) // 2, y, start + i * GRID_STAGGER, "rise"))
-        y += row.height + gap
+    if layout == "logot":
+        body = _logo_panel(sponsors, top, bottom, start)
+    else:
+        names = list(dict.fromkeys(s.name for s in sponsors))      # sama isäntä kahdella väylällä kerran
+        body = _name_items(brand, names, top, bottom, start, layout)
+    items += body
     if footer is not None:
-        footer.start = start + len(rows) * GRID_STAGGER + 0.2
+        footer.start = start + len(body) * GRID_STAGGER + 0.2
         items.append(footer)
     return items
+
+
+def _name_items(brand: Brand, names: list[str], top: int, bottom: int, start: float, layout: str) -> list[Item]:
+    room = bottom - top
+    if layout == "nimet":
+        rows, height = _fit_rows(lambda size: [_name_row(line, size, brand.accent) for line in name_lines(names, size)],
+                                 (60, 54, 48, 44, 40, 36, 32), room, -12)
+        gap = -12
+    else:
+        panel = layout == "paneeli"
+        width = WIDTH - 2 * MARGIN - (80 if panel else 0)
+        rows, height = _fit_rows(lambda size: [_words([(n, TEXT)], size, width) for n in names],
+                                 (60, 54, 50, 46, 42, 38, 34, 30), room - (80 if panel else 0), -14)
+        gap = -14
+    y = top + max(0, (room - height) // 2)
+    out: list[Item] = []
+    if layout == "paneeli":
+        pw, ph = WIDTH - 2 * 70, height + 70
+        y = top + max(0, (room - ph) // 2) + 35
+        bg = _rounded(Image.new("RGBA", (pw, ph), (12, 12, 12, 150)), 32)
+        ImageDraw.Draw(bg).rounded_rectangle([0, 0, pw - 1, ph - 1], radius=32, outline=tuple(brand.accent) + (200,),
+                                             width=3)
+        out.append(Item(bg, 70, y - 35, start, "rise"))
+        start += 0.2
+    for i, row in enumerate(rows):
+        out.append(Item(row, (WIDTH - row.width) // 2, y, start + i * GRID_STAGGER * (0.5 if layout != "nimet" else 1),
+                        "rise"))
+        y += row.height + gap
+    return out
 
 
 # ------------------------------------------------------------------ #
@@ -573,6 +605,24 @@ def feature_story(brand: Brand, s: Sponsor, course: str, period: str = "", anima
                   animate, today, style)
 
 
+def recruit_items(brand: Brand, contact: str = "") -> list[Item]:
+    """Kumppanihaku, yleinen huomiomainos: TUO BRÄNDISI RADALLE, näkyvyyttä kymmenille tuhansille, OTA YHTEYTTÄ."""
+    blocks = [(_words([("TUO BRÄNDISI", TEXT)], 104), 0, "now", False),
+              (_words([("RADALLE", brand.accent)], 132), 0, "now", False),
+              (_words([("Näkyvyyttä kymmenille tuhansille", TEXT)], 52), 80, "rise", False),
+              (_words([("OTA YHTEYTTÄ!", brand.accent)], 96), 90, "pop", True)]
+    if contact:
+        blocks.append((_words([(contact, TEXT)], 44), 16, "rise", False))
+    return _stack(blocks, brand)
+
+
+def recruit_story(brand: Brand, contact: str = "", animate: bool = True, today: date | None = None,
+                  style: str = "tumma") -> Story:
+    """Kumppanihaun mainos (uudet väyläisännät). Ei lukuja eikä kehuja, vain huomio ja yhteydenotto."""
+    caption = recruit_caption(contact, brand.hashtag)
+    return _story(brand, recruit_items(brand, contact), "vaylaisannaksi", caption, animate, today, style)
+
+
 def weekly_story(brand: Brand, s: Sponsor, competition: str = "", animate: bool = True,
                  today: date | None = None, style: str = "tumma") -> Story:
     """"Tämän viikkokisan isäntänä: …" viikkariraportin yhteyteen."""
@@ -581,10 +631,10 @@ def weekly_story(brand: Brand, s: Sponsor, competition: str = "", animate: bool 
 
 
 def annual_story(brand: Brand, sponsors: list[Sponsor], course: str, period: str = "", animate: bool = True,
-                 today: date | None = None, style: str = "tumma", logos: bool = False) -> Story:
+                 today: date | None = None, style: str = "tumma", layout: str = "nimet") -> Story:
     """Vuosikooste: kaikki isännät yhdessä tarinassa."""
     caption = annual_caption(sponsors, course, brand.club_name, period, brand.hashtag)
-    return _story(brand, annual_items(brand, sponsors, period, logos), "vaylaisannat", caption, animate, today, style)
+    return _story(brand, annual_items(brand, sponsors, period, layout), "vaylaisannat", caption, animate, today, style)
 
 
 

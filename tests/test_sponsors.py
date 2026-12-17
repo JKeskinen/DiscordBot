@@ -362,7 +362,15 @@ def test_annual_with_logo_panel(tmp_path):
         _logo(tmp_path / f"l{i}.png")
         items.append(Sponsor(i, f"Isäntä {i}", str(tmp_path / f"l{i}.png")))
     items.append(Sponsor(4, "Ei logoa", str(tmp_path / "puuttuu.png")))
-    parts = sponsor_stories.annual_items(BRAND, items, "2025-2027", logos=True)
+    parts = sponsor_stories.annual_items(BRAND, items, "2025-2027", layout="logot")
     assert len([p for p in parts if p.effect == "pop"]) == 3            # puuttuva logo jää pois
-    story = sponsor_stories.annual_story(BRAND, items, "Rata", animate=False, logos=True)
+    story = sponsor_stories.annual_story(BRAND, items, "Rata", animate=False, layout="logot")
+    for layout in ("nimet", "lista", "paneeli"):
+        assert sponsor_stories.annual_story(BRAND, items, "Rata", animate=False, layout=layout).data[:4] == b"\x89PNG"
     assert Image.open(io.BytesIO(story.data)).size == (1080, 1920)
+
+
+def test_recruit_story():
+    story = sponsor_stories.recruit_story(BRAND, "DM @seura", animate=False)
+    assert Image.open(io.BytesIO(story.data)).size == (1080, 1920) and story.filename == "vaylaisannaksi.png"
+    assert "kymmenille tuhansille" in story.caption and "DM @seura" in story.caption

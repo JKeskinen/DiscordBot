@@ -207,6 +207,13 @@ def annual_caption(sponsors: list[Sponsor], course: str, club: str, period: str 
     return "\n".join(lines)
 
 
+def recruit_caption(contact: str = "", club_tag: str = "") -> str:
+    """Kumppanihaku: lyhyt ja yleinen."""
+    lines = ["Tuo brändisi radalle! Näkyvyyttä kymmenille tuhansille.", "",
+             "Ota yhteyttä" + (f": {contact}" if contact else " viestillä!"), "", f"{_tags(club_tag)} #yhteistyö"]
+    return "\n".join(lines)
+
+
 def weekly_caption(s: Sponsor, competition: str = "", club_tag: str = "") -> str:
     """Viikkariraportin yhteyteen: "Tämän viikkokisan isäntänä: …"."""
     lines = [f"Tämän viikkokisan isäntänä: {s.name} (väylä {s.hole})."]

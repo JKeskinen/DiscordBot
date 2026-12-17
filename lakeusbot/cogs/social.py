@@ -15,6 +15,8 @@
         yhteistyo     väyläisännän esittely: [isanta] = väylän numero tai nimi, oletus esittelyvuorossa seuraava
         yhteistyo_vuosi     kaikki väyläisännät yhdessä tarinassa (offseason-kooste)
         yhteistyo_viikkari  "Tämän viikkokisan isäntänä: …" ja logo, [kisa] kuten viikkarissa
+        yhteistyo_haku      kumppanihaku: "Tuo brändisi radalle", ota yhteyttä
+                            (SPONSOR_CONTACT)
         viikkari_ennakko    tuleva viikkari: aika, ilmoittautuneet / maksimi, vapaat paikat, isäntä + logo, linkki
                             saatetekstissä; [kisa] = kisan numero/linkki tai päivä, oletus seuraava 14 pv sisällä
         yhteistyo_video     Reels-videot (värikuva, lautapinta, lopussa radan ja seuran logot mustalla), ilman ääntä,
@@ -107,6 +109,7 @@ from ..weather_fx import SKIES
 from .. import sponsors as sponsor_data
 from ..sponsor_stories import annual_story as sponsor_annual_story
 from ..sponsor_stories import feature_story as sponsor_feature_story
+from ..sponsor_stories import recruit_story as sponsor_recruit_story
 from ..sponsor_stories import weekly_preview_story as sponsor_preview_story
 from ..sponsor_stories import weekly_story as sponsor_weekly_story
 from ..sponsor_stories import WEB_PAGE as SPONSOR_WEB_PAGE
@@ -207,6 +210,8 @@ FORMAT_CHOICES = [
     app_commands.Choice(name="Yhteistyö: väyläisännän esittely (esittelyvuoro tai valittu isäntä)", value="yhteistyo"),
     app_commands.Choice(name="Yhteistyö vuosikooste: kaikki väyläisännät yhdessä tarinassa", value="yhteistyo_vuosi"),
     app_commands.Choice(name="Yhteistyö viikkari: tämän viikkokisan isäntä ja logo", value="yhteistyo_viikkari"),
+    app_commands.Choice(name="Yhteistyö haku: tuo brändisi radalle, ota yhteyttä (uudet väyläisännät)",
+                        value="yhteistyo_haku"),
     app_commands.Choice(name="Viikkarin ennakko: aika, ilmoittautuneet / vapaat paikat, isäntä ja linkki",
                         value="viikkari_ennakko"),
     app_commands.Choice(name="Yhteistyö video: väyläisäntien Reels-videot kansioon (ilman ääntä)", value="yhteistyo_video"),
@@ -724,7 +729,7 @@ class Social(commands.Cog):
             return [], self._no_sponsors(folder)
         cfg = self.bot.config
         return [await render.run(sponsor_annual_story, self.brand, folder.sponsors, cfg.home_course,
-                                 cfg.sponsor_period, True, None, cfg.sponsor_style, cfg.sponsor_annual_logos)], ""
+                                 cfg.sponsor_period, True, None, cfg.sponsor_style, cfg.sponsor_annual)], ""
 
     async def weekly_host_story(self, row: "CompRow", results: "CompetitionResults",
                                 hosts=None) -> tuple[Story | None, str]:
@@ -950,7 +955,7 @@ class Social(commands.Cog):
             return
         # tervehdykset ja kävijäraportit kelikanavalle, muut tuloskanavalle
         channel = "social" if fmt_ in ("keli", "juhla", "kavijat_viikko", "kavijat_kk", "kavijat_kausi") else "results"   # kausi: tuloskanava
-        feed = fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi", "yhteistyo", "yhteistyo_vuosi")   # ennakko: vain tarina
+        feed = fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi", "yhteistyo", "yhteistyo_vuosi", "yhteistyo_haku")   # ennakko: vain tarina
         if fmt_ in ("yhteistyo_video", "yhteistyo_netti"):
             target = "esikatselu"     # ladataan käsin (Instagram omalla musiikilla, nettisivu Google Sitesiin)
         await self._deliver(interaction, stories, target, feed=feed, channel=channel, carousel=fmt_ == "kausi")
@@ -980,6 +985,10 @@ class Social(commands.Cog):
             return await self.build_sponsor_reels(isanta)
         if fmt_ == "yhteistyo_netti":
             return await self.build_sponsor_web(isanta)
+        if fmt_ == "yhteistyo_haku":
+            cfg = self.bot.config
+            return [await render.run(sponsor_recruit_story, self.brand, cfg.sponsor_contact, True, None,
+                                     cfg.sponsor_style)], ""
         if fmt_ == "viikkari_ennakko":
             return await self.build_weekly_preview(kisa.strip() if kisa else None)
         if fmt_ == "yhteistyo_viikkari":
