@@ -15,6 +15,8 @@
         yhteistyo     väyläisännän esittely: [isanta] = väylän numero tai nimi, oletus esittelyvuorossa seuraava
         yhteistyo_vuosi     kaikki väyläisännät yhdessä tarinassa (offseason-kooste)
         yhteistyo_viikkari  "Tämän viikkokisan isäntänä: …" ja logo, [kisa] kuten viikkarissa
+        yhteistyo_video     Reels-videot (värikuva, lautapinta, lopussa radan ja seuran logot mustalla), ilman ääntä,
+                      tallennetaan kansioon SPONSOR_VIDEOS käsin ladattaviksi, [isanta], oletus kaikki
         yhteistyo_netti     nettisivun kortit (1080×1350 PNG) Ratakumppanit-sivulle, [isanta], oletus kaikki
                       (logot: sponsors.py, kuvat: sponsor_stories.py, ohje docs/YHTEISTYO.md)
         testi         Instagram- ja Facebook-yhteyden tarkistus (ei julkaise mitään)
@@ -104,6 +106,7 @@ from ..sponsor_stories import annual_story as sponsor_annual_story
 from ..sponsor_stories import feature_story as sponsor_feature_story
 from ..sponsor_stories import weekly_story as sponsor_weekly_story
 from ..sponsor_stories import WEB_PAGE as SPONSOR_WEB_PAGE
+from ..sponsor_stories import reel_video as sponsor_reel_video
 from ..sponsor_stories import web_card as sponsor_web_card
 from ..sponsor_stories import web_cards as sponsor_web_cards
 from ..services.gdrive import DriveError, DriveFolder
@@ -200,6 +203,7 @@ FORMAT_CHOICES = [
     app_commands.Choice(name="Yhteistyö: väyläisännän esittely (esittelyvuoro tai valittu isäntä)", value="yhteistyo"),
     app_commands.Choice(name="Yhteistyö vuosikooste: kaikki väyläisännät yhdessä tarinassa", value="yhteistyo_vuosi"),
     app_commands.Choice(name="Yhteistyö viikkari: tämän viikkokisan isäntä ja logo", value="yhteistyo_viikkari"),
+    app_commands.Choice(name="Yhteistyö video: väyläisäntien Reels-videot kansioon (ilman ääntä)", value="yhteistyo_video"),
     app_commands.Choice(name="Yhteistyö nettisivu: väyläisäntien kortit Ratakumppanit-sivulle (PNG)", value="yhteistyo_netti"),
     app_commands.Choice(name="Yhteystesti: tarkista Instagram- ja Facebook-yhteys (ei julkaise mitään)", value="testi"),
 ]
@@ -616,7 +620,8 @@ class Social(commands.Cog):
             return [], f"Isäntää '{choice}' ei löytynyt. Kansiossa: {holes}"
         self._picked_sponsor = s
         cfg = self.bot.config
-        story = await render.run(sponsor_feature_story, self.brand, s, cfg.home_course, cfg.sponsor_period)
+        story = await render.run(sponsor_feature_story, self.brand, s, cfg.home_course, cfg.sponsor_period,
+                                   True, None, cfg.sponsor_style)
         return [story], ""
 
     async def build_sponsor_web(self, choice: str = "") -> tuple[list[Story], str]:
@@ -631,6 +636,33 @@ class Social(commands.Cog):
                 return [], f"Isäntää '{choice}' ei löytynyt."
             chosen = [s]
         return await render.run(sponsor_web_cards, self.brand, chosen, self.bot.config.sponsor_period), ""
+
+    async def build_sponsor_reels(self, choice: str = "") -> tuple[list[Story], str]:
+        """Reels-videot (seuran aiempien väyläisäntävideoiden malli) kansioon SPONSOR_VIDEOS.
+
+        Ääntä ei ole: video ladataan Instagramiin käsin, ja musiikki valitaan siellä.
+        Palauttaa ensimmäisen videon esikatseluun ja tiedon tallennetuista tiedostoista.
+        """
+        folder = await self.sponsor_folder()
+        if not folder.sponsors:
+            return [], self._no_sponsors(folder)
+        chosen = folder.sponsors
+        if choice.strip():
+            s = sponsor_data.pick(folder.sponsors, choice)
+            if s is None:
+                return [], f"Isäntää '{choice}' ei löytynyt."
+            chosen = [s]
+        out_dir = Path(self.bot.config.sponsor_videos)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        made = []
+        for s in chosen:
+            story = await render.run(sponsor_reel_video, self.brand, s)
+            await asyncio.to_thread((out_dir / story.filename).write_bytes, story.data)
+            made.append(story)
+        names = ", ".join(st.filename for st in made)
+        first = made[0]
+        first.caption = f"Tallennettu kansioon {out_dir}: {names}\n\n{first.caption}"
+        return [first], ""
 
     async def check_new_sponsors(self) -> list[str]:
         """Uudet logot kansiossa: muistutus ylläpidolle ladata kortti nettisivulle. Palauttaa uudet isännät.
@@ -673,7 +705,7 @@ class Social(commands.Cog):
             return [], self._no_sponsors(folder)
         cfg = self.bot.config
         return [await render.run(sponsor_annual_story, self.brand, folder.sponsors, cfg.home_course,
-                                 cfg.sponsor_period)], ""
+                                 cfg.sponsor_period, True, None, cfg.sponsor_style)], ""
 
     async def weekly_host_story(self, row: "CompRow", results: "CompetitionResults",
                                 hosts=None) -> tuple[Story | None, str]:
@@ -688,7 +720,8 @@ class Social(commands.Cog):
             if s is not None:
                 title = clean_title(results.name or row.name)
                 when = f" {fmt_short(row.start_at)}" if row.start_at else ""
-                story = await render.run(sponsor_weekly_story, self.brand, s, f"{title}{when}")
+                story = await render.run(sponsor_weekly_story, self.brand, s, f"{title}{when}", True, None,
+                                           self.bot.config.sponsor_style)
                 return story, ""
         names = ", ".join(h.text for h in hosts)
         return None, (f"Viikkarin isännän ({names}) logoa ei löytynyt kansiosta {folder.path}. "
@@ -870,6 +903,8 @@ class Social(commands.Cog):
         # tervehdykset ja kävijäraportit kelikanavalle, muut tuloskanavalle
         channel = "social" if fmt_ in ("keli", "juhla", "kavijat_viikko", "kavijat_kk", "kavijat_kausi") else "results"   # kausi: tuloskanava
         feed = fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi", "yhteistyo", "yhteistyo_vuosi")
+        if fmt_ in ("yhteistyo_video", "yhteistyo_netti"):
+            target = "esikatselu"     # ladataan käsin (Instagram omalla musiikilla, nettisivu Google Sitesiin)
         await self._deliver(interaction, stories, target, feed=feed, channel=channel, carousel=fmt_ == "kausi")
         if fmt_ == "yhteistyo" and target != "esikatselu" and not isanta and self._picked_sponsor is not None:
             # esittelyvuoro etenee vain julkaisusta (ei esikatselusta eikä itse valitusta isännästä)
@@ -893,6 +928,8 @@ class Social(commands.Cog):
             return await self.build_sponsor_feature(isanta)
         if fmt_ == "yhteistyo_vuosi":
             return await self.build_sponsor_annual()
+        if fmt_ == "yhteistyo_video":
+            return await self.build_sponsor_reels(isanta)
         if fmt_ == "yhteistyo_netti":
             return await self.build_sponsor_web(isanta)
         if fmt_ == "yhteistyo_viikkari":

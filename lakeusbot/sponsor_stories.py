@@ -167,7 +167,7 @@ def _rounded(img: Image.Image, radius: int) -> Image.Image:
 
 
 @lru_cache(maxsize=32)
-def _load_logo(path: str) -> Image.Image | None:
+def _load_logo(path: str, dark: bool = True) -> Image.Image | None:
     """Isännän logo RGBA-kuvana (läpinäkyvät reunat rajattu pois). Rikkinäinen tiedosto = None."""
     try:
         img = ImageOps.exif_transpose(Image.open(path)).convert("RGBA")
@@ -178,7 +178,7 @@ def _load_logo(path: str) -> Image.Image | None:
     img = remove_white_background(_trim_plain_border(img))
     box = img.getchannel("A").getbbox()
     img = img.crop(box) if box else img
-    return dark_ready(img)
+    return dark_ready(img) if dark else img
 
 
 def _trim_plain_border(img: Image.Image, tolerance: int = 24) -> Image.Image:
@@ -452,25 +452,42 @@ def _bw_dark(img: Image.Image) -> Image.Image:
     return Image.blend(img, Image.new("RGB", img.size, (0, 0, 0)), BW_DARK)
 
 
+STYLES = ("tumma", "eloisa")    # tumma = mustavalkoinen tummennettu kuva, eloisa = värikuva
+END_CARD = 1.8                  # s loppukuvaa kohden: radan logo ja seuran logo mustalla
+VIVID_DARK = 0.72               # eloisan tyylin tummennus (värit näkyvät, teksti erottuu)
+
+
+def _end_cards(brand: Brand) -> list[Image.Image]:
+    return [im for im in (_black_logo(brand.course_logo, 760), _black_logo(brand.logo_path, 760)) if im is not None]
+
+
 def _frames(brand: Brand, items: list[Item], photo: str | None, seconds: float = VIDEO_SECONDS,
-            fps: int = VIDEO_FPS):
-    clear = _bw_photo(photo) if photo else _background(brand)
+            fps: int = VIDEO_FPS, style: str = "tumma", ending: bool = True):
+    vivid = style == "eloisa"
+    clear = (_photo(photo) if vivid else _bw_photo(photo)) if photo else _background(brand)
     intro = INTRO_SECONDS if photo else 0.0
     start = intro + (TEXT_START if photo else 0.2)
+    ends = _end_cards(brand) if ending else []
+    end_at = [seconds - END_CARD * (len(ends) - j) for j in range(len(ends))]
     for i in range(int(seconds * fps)):
         t = i / fps
         if photo:
-            img = _zoom_bg(clear, 1 + ZOOM * t / seconds)
+            img = _zoom_bg(clear, 1 + (ZOOM * 1.6 if vivid else ZOOM) * t / seconds)
             k = _smooth((t - intro) / DARKEN_SECONDS)
-            img = _darken(img, k)
-            if k > 0:
+            img = _darken(img, k * (VIVID_DARK if vivid else 1.0))
+            if k > 0 and not vivid:
                 img = Image.blend(img, Image.new("RGB", img.size, (0, 0, 0)), BW_DARK * k)
         else:
             img = clear
         frame = img.convert("RGBA")
         for item in items:
             _place(frame, item, t - start - item.start)
-        yield frame.convert("RGB")
+        out = frame.convert("RGB")
+        for card, at in zip(ends, end_at):                # lopuksi radan ja seuran logo mustalla
+            k = _smooth((t - at) / REEL_FADE)
+            if k > 0:
+                out = Image.blend(out, card, k)
+        yield out
 
 
 def _zoom_bg(img: Image.Image, factor: float) -> Image.Image:
@@ -479,20 +496,24 @@ def _zoom_bg(img: Image.Image, factor: float) -> Image.Image:
     return img.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR, box=(left, top, left + w, top + h))
 
 
-def _still(brand: Brand, items: list[Item], photo: str | None) -> bytes:
-    base = _bw_dark(_darken(_bw_photo(photo))) if photo else _background(brand)
+def _still(brand: Brand, items: list[Item], photo: str | None, style: str = "tumma") -> bytes:
+    if photo and style == "eloisa":
+        base = _darken(_photo(photo), VIVID_DARK)
+    else:
+        base = _bw_dark(_darken(_bw_photo(photo))) if photo else _background(brand)
     frame = base.convert("RGBA")
     for item in items:
         frame.alpha_composite(item.img, (item.x, item.y))
     return _png(frame.convert("RGB"))
 
 
-def _story(brand: Brand, items: list[Item], name: str, caption: str, animate: bool, today: date | None) -> Story:
-    photo = _photo_path(brand, today)
-    still = _still(brand, items, photo)
+def _story(brand: Brand, items: list[Item], name: str, caption: str, animate: bool, today: date | None,
+           style: str = "tumma") -> Story:
+    photo = _summer_photo(brand, today) if style == "eloisa" else _photo_path(brand, today)
+    still = _still(brand, items, photo, style)
     if not animate:
         return Story(still, f"{name}.png", caption, still=still)
-    data, ext = encode_video(_frames(brand, items, photo), crf=VIDEO_CRF)
+    data, ext = encode_video(_frames(brand, items, photo, style=style), crf=VIDEO_CRF)
     return Story(data, f"{name}.{ext}", caption, still=still)
 
 
@@ -503,25 +524,25 @@ def _slug(text: str) -> str:
 
 
 def feature_story(brand: Brand, s: Sponsor, course: str, period: str = "", animate: bool = True,
-                  today: date | None = None) -> Story:
-    """Yhden väyläisännän esittely (viikkarikaudella vuorotellen)."""
+                  today: date | None = None, style: str = "tumma") -> Story:
+    """Yhden väyläisännän esittely (viikkarikaudella vuorotellen). style: "tumma" tai "eloisa"."""
     caption = feature_caption(s, course, brand.club_name, period, brand.hashtag)
     return _story(brand, feature_items(brand, s, period), f"vaylaisanta-{s.hole}-{_slug(s.name)}", caption,
-                  animate, today)
+                  animate, today, style)
 
 
 def weekly_story(brand: Brand, s: Sponsor, competition: str = "", animate: bool = True,
-                 today: date | None = None) -> Story:
+                 today: date | None = None, style: str = "tumma") -> Story:
     """"Tämän viikkokisan isäntänä: …" viikkariraportin yhteyteen."""
     return _story(brand, weekly_items(brand, s, competition), f"viikkarin-isanta-{_slug(s.name)}",
-                  weekly_caption(s, competition, brand.hashtag), animate, today)
+                  weekly_caption(s, competition, brand.hashtag), animate, today, style)
 
 
 def annual_story(brand: Brand, sponsors: list[Sponsor], course: str, period: str = "", animate: bool = True,
-                 today: date | None = None) -> Story:
+                 today: date | None = None, style: str = "tumma") -> Story:
     """Vuosikooste: kaikki isännät yhdessä tarinassa."""
     caption = annual_caption(sponsors, course, brand.club_name, period, brand.hashtag)
-    return _story(brand, annual_items(brand, sponsors, period), "vaylaisannat", caption, animate, today)
+    return _story(brand, annual_items(brand, sponsors, period), "vaylaisannat", caption, animate, today, style)
 
 
 
@@ -582,3 +603,108 @@ def web_card(brand: Brand, s: Sponsor, period: str = "", today: date | None = No
 
 def web_cards(brand: Brand, sponsors: list[Sponsor], period: str = "") -> list[Story]:
     return [web_card(brand, s, period) for s in sponsors]
+
+
+# ------------------------------------------------------------------ #
+# Reels-video (seuran aiempien väyläisäntävideoiden malli, ladataan käsin omalla musiikilla)
+# ------------------------------------------------------------------ #
+# Värikuva radalta, keskellä "VÄYLÄ 3" ja "VÄYLÄISÄNTÄNÄ", alareunassa vaalea lautapinta, jolla isännän
+# logo omissa väreissään. Sitten radan logo mustalla ja lopuksi seuran logo mustalla. Ei ääntä.
+REEL_SECONDS = 9.0
+REEL_TEXT_Y = 1180               # "VÄYLÄ 3" -rivin yläreuna
+REEL_BOARD_Y = 1500              # lautapinnan yläreuna
+REEL_SCENES = (5.0, 7.0)         # radan logo alkaa, seuran logo alkaa
+REEL_FADE = 0.5
+BOARD_PLANK = 54                 # lankun korkeus
+
+
+def _wood_board(width: int, height: int, seed: int = 7) -> Image.Image:
+    """Vaalea lautapinta (vaakalankut, syykuvio ja raot), piirretty ilman kuvatiedostoa."""
+    import random
+
+    rnd = random.Random(seed)
+    board = Image.new("RGB", (width, height))
+    d = ImageDraw.Draw(board)
+    y = 0
+    while y < height:
+        base = (214 + rnd.randint(-10, 8), 168 + rnd.randint(-12, 8), 124 + rnd.randint(-12, 8))
+        d.rectangle([0, y, width, y + BOARD_PLANK], fill=base)
+        for _ in range(26):                                   # syyt: ohuet, hieman tummemmat aaltoviivat
+            gy = y + rnd.randint(3, BOARD_PLANK - 3)
+            amp, freq, phase = rnd.uniform(0.5, 2.2), rnd.uniform(0.004, 0.012), rnd.uniform(0, 6.3)
+            shade = tuple(max(0, c - rnd.randint(10, 26)) for c in base)
+            pts = [(x, gy + amp * math.sin(x * freq + phase)) for x in range(0, width + 20, 20)]
+            d.line(pts, fill=shade, width=rnd.choice((1, 1, 2)))
+        d.rectangle([0, y + BOARD_PLANK - 3, width, y + BOARD_PLANK], fill=(120, 86, 58))   # rako
+        y += BOARD_PLANK
+    board = board.filter(ImageFilter.GaussianBlur(0.7))
+    shade = Image.linear_gradient("L").resize((width, height)).point(lambda v: int(v * 0.25))
+    return Image.composite(Image.new("RGB", (width, height), (70, 50, 35)), board, shade)   # alaosa tummempi
+
+
+def _summer_photo(brand: Brand, today: date | None) -> str | None:
+    """Reels-videon kuva: kesäkuva (värikäs metsä), muuten mikä tahansa kuva."""
+    import random
+
+    if brand.photos:
+        return random.choice(brand.photos)
+    return _photo_path(brand, today)
+
+
+def _black_logo(path: str, width: int) -> Image.Image | None:
+    logo = _trimmed(path, width) if path else None
+    if logo is None:
+        return None
+    frame = Image.new("RGB", (WIDTH, HEIGHT), (0, 0, 0))
+    frame.paste(logo, ((WIDTH - logo.width) // 2, (HEIGHT - logo.height) // 2), logo)
+    return frame
+
+
+def reel_frames(brand: Brand, s: Sponsor, today: date | None = None, seconds: float = REEL_SECONDS,
+                fps: int = VIDEO_FPS):
+    photo = _summer_photo(brand, today)
+    base = _photo(photo) if photo else _background(brand)
+    board = _wood_board(WIDTH, HEIGHT - REEL_BOARD_Y)
+    line1 = _words([("VÄYLÄ ", brand.accent), (str(s.hole), TEXT)], 128)
+    line2 = _words([("VÄYLÄISÄNTÄNÄ", TEXT)], 112)
+    logo = _load_logo(s.logo, dark=False)
+    logo_img = None
+    if logo is not None:
+        room = (WIDTH - 2 * MARGIN, min(300, SAFE_BOTTOM - REEL_BOARD_Y - 40 + 120))
+        k = min(room[0] / logo.width, room[1] / logo.height)
+        logo_img = logo.resize((max(1, round(logo.width * k)), max(1, round(logo.height * k))), Image.Resampling.LANCZOS)
+    scene1 = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    course = _black_logo(brand.course_logo, 760)
+    club = _black_logo(brand.logo_path, 760)
+    ends = [im for im in (course, club) if im is not None]
+    for i in range(int(seconds * fps)):
+        t = i / fps
+        frame = _zoom_bg(base, 1 + 0.06 * t / seconds).convert("RGBA")
+        frame.paste(board, (0, REEL_BOARD_Y))
+        for img, y, start in ((line1, REEL_TEXT_Y, 0.3), (line2, REEL_TEXT_Y + line1.height - 30, 0.55)):
+            k = _smooth((t - start) / RISE)
+            if k > 0:
+                im = img if k >= 1 else img.copy()
+                if k < 1:
+                    im.putalpha(im.getchannel("A").point(lambda a, k=k: int(a * k)))
+                frame.alpha_composite(im, ((WIDTH - img.width) // 2, y + round(30 * (1 - k))))
+        if logo_img is not None:
+            k = _smooth((t - 1.2) / 0.8)
+            if k > 0:
+                im = logo_img.copy()
+                im.putalpha(im.getchannel("A").point(lambda a, k=k: int(a * k)))
+                frame.alpha_composite(im, ((WIDTH - im.width) // 2,
+                                           REEL_BOARD_Y + (min(HEIGHT, SAFE_BOTTOM + 120) - REEL_BOARD_Y - im.height) // 2))
+        out = frame.convert("RGB")
+        for j, start in enumerate(REEL_SCENES[:len(ends)]):           # loppukuvat mustalla: rata, sitten seura
+            k = _smooth((t - start) / REEL_FADE)
+            if k > 0:
+                out = Image.blend(out, ends[j], k)
+        yield out
+
+
+def reel_video(brand: Brand, s: Sponsor, today: date | None = None) -> Story:
+    """Väyläisännän Reels-video ilman ääntä (seuran aiempien videoiden malli). Musiikki lisätään Instagramissa."""
+    data, ext = encode_video(reel_frames(brand, s, today), crf=VIDEO_CRF)
+    caption = f"Väylä {s.hole} väyläisäntänä {s.name}. Kiitos tuesta!\n\n{brand.hashtag} #frisbeegolf #discgolf #väyläisäntä"
+    return Story(data, f"vaylaisanta_reel_{s.hole}_{_slug(s.name)}.{ext}", caption)

@@ -239,3 +239,40 @@ async def test_new_sponsor_reminder(db, now, tmp_path, monkeypatch):
     assert await cog.check_new_sponsors() == ["Juha Ylinen"]
     assert sent[0][0] == "admin" and "Ratakumppanit" in sent[0][1]
     assert await cog.check_new_sponsors() == [] and len(sent) == 1     # vain kerran
+
+
+def test_reel_frames(tmp_path):
+    """Reels-video: alussa kuva ja lautapinta, lopussa radan ja seuran logot mustalla."""
+    _logo(tmp_path / "l.png")
+    _logo(tmp_path / "seura.png", color=(255, 205, 0, 255))
+    brand = stories.Brand("Lakeus Disc Golf", logo_path=str(tmp_path / "seura.png"), course_logo=str(tmp_path / "seura.png"))
+    frames = list(sponsor_stories.reel_frames(brand, Sponsor(3, "A", str(tmp_path / "l.png")), fps=1))
+    assert len(frames) == 9 and frames[0].size == (1080, 1920)
+    assert frames[-1].getpixel((5, 5)) == (0, 0, 0)                  # loppukuva mustalla
+    assert frames[2].getpixel((5, 1900)) != (0, 0, 0)                 # lautapinta alussa
+
+
+async def test_reels_saved_to_folder(db, now, tmp_path, monkeypatch):
+    from lakeusbot import render
+    from lakeusbot.cogs import social
+    from lakeusbot.config import Config
+
+    monkeypatch.setenv("DB_PATH", ":memory:")
+    monkeypatch.setenv("SPONSOR_LOGOS", str(tmp_path / "logot"))
+    monkeypatch.setenv("SPONSOR_VIDEOS", str(tmp_path / "videot"))
+    config = Config.load(env_file="/nonexistent", require_token=False)
+
+    async def fake_run(fn, brand, s):
+        return stories.Story(b"mp4", f"reel_{s.hole}.mp4", "teksti")
+
+    monkeypatch.setattr(render, "run", fake_run)
+    monkeypatch.setattr(social.Social, "brand", property(lambda self: BRAND))
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(config=config, now=lambda: now, _session=None)
+    cog.db, cog._drive_synced = db, None
+    (tmp_path / "logot").mkdir()
+    for name in ("vayla_1_A.png", "vayla_3_B.png"):
+        _logo(tmp_path / "logot" / name)
+    got, _ = await cog.build_format("yhteistyo_video")
+    assert sorted(p.name for p in (tmp_path / "videot").iterdir()) == ["reel_1.mp4", "reel_3.mp4"]
+    assert len(got) == 1 and "reel_3.mp4" in got[0].caption
