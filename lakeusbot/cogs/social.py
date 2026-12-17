@@ -565,7 +565,7 @@ class Social(commands.Cog):
         except Exception as exc:     # kansio ei auennut: tulostarina tehdään ilman logoa
             log.warning("Väyläisäntäkansio ei auennut: %s", exc)
             return ""
-        s = sponsor_data.find_sponsor(folder.sponsors, hosts[0].name, hosts[0].hole)
+        s = sponsor_data.find_sponsor(folder.holes, hosts[0].name, hosts[0].hole)
         return str(s.logo) if s is not None else ""
 
     async def build_weekly(self, row: "CompRow", results: "CompetitionResults") -> Story:
@@ -640,9 +640,9 @@ class Social(commands.Cog):
         if not folder.sponsors:
             return [], self._no_sponsors(folder)
         last = await self.db.get_setting(SPONSOR_LAST_KEY)
-        s = sponsor_data.pick(folder.sponsors, choice, last or None)
+        s = sponsor_data.pick(folder.holes, choice, last or None)
         if s is None:
-            holes = ", ".join(f"{x.hole} {x.name}" for x in folder.sponsors)
+            holes = ", ".join(f"{x.hole} {x.name}" for x in folder.holes)
             return [], f"Isäntää '{choice}' ei löytynyt. Kansiossa: {holes}"
         self._picked_sponsor = s
         cfg = self.bot.config
@@ -655,9 +655,9 @@ class Social(commands.Cog):
         folder = await self.sponsor_folder()
         if not folder.sponsors:
             return [], self._no_sponsors(folder)
-        chosen = folder.sponsors
+        chosen = folder.holes
         if choice.strip():
-            s = sponsor_data.pick(folder.sponsors, choice)
+            s = sponsor_data.pick(folder.holes, choice)
             if s is None:
                 return [], f"Isäntää '{choice}' ei löytynyt."
             chosen = [s]
@@ -672,9 +672,9 @@ class Social(commands.Cog):
         folder = await self.sponsor_folder()
         if not folder.sponsors:
             return [], self._no_sponsors(folder)
-        chosen = folder.sponsors
+        chosen = folder.holes
         if choice.strip():
-            s = sponsor_data.pick(folder.sponsors, choice)
+            s = sponsor_data.pick(folder.holes, choice)
             if s is None:
                 return [], f"Isäntää '{choice}' ei löytynyt."
             chosen = [s]
@@ -745,7 +745,7 @@ class Social(commands.Cog):
             return None, "Viikkarin tiedoissa ei ole väyläisäntää (ISÄNTÄ: VÄYLÄ n - nimi)."
         folder = await self.sponsor_folder()
         for host in hosts:
-            s = sponsor_data.find_sponsor(folder.sponsors, host.name, host.hole)
+            s = sponsor_data.find_sponsor(folder.holes, host.name, host.hole)
             if s is not None:
                 title = clean_title(results.name or row.name)
                 when = f" {fmt_short(row.start_at)}" if row.start_at else ""
@@ -792,7 +792,7 @@ class Social(commands.Cog):
         s = None
         if hosts:
             folder = await self.sponsor_folder()
-            s = next((x for h in hosts if (x := sponsor_data.find_sponsor(folder.sponsors, h.name, h.hole))), None)
+            s = next((x for h in hosts if (x := sponsor_data.find_sponsor(folder.holes, h.name, h.hole))), None)
         when = fmt_short(row.start_at) if row.start_at else row.date_raw
         story = await render.run(sponsor_preview_story, self.brand, clean_title(row.name), when, row.registered,
                                  row.max_players, s, row.url, True, None, self.bot.config.sponsor_style)
