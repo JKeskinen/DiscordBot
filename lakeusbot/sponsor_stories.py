@@ -538,29 +538,67 @@ def _end_cards(brand: Brand) -> list[Image.Image]:
 POSTER_SECONDS = 3.0            # s kumppanuusjulisteen (esim. nettisivun VÄYLÄISÄNNYYS-kuva) näkyminen lopussa
 
 
-def _poster_card(path: str) -> Image.Image | None:
-    """Valmis julistekuva mustalle pohjalle koko leveydelle (puuttuva tai rikkinäinen = None)."""
+def _poster_img(path: str) -> Image.Image | None:
+    """Valmis julistekuva (esim. nettisivun VÄYLÄISÄNNYYS) koko leveydelle. Puuttuva tai rikkinäinen = None."""
     try:
-        img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+        img = ImageOps.exif_transpose(Image.open(path)).convert("RGBA")
     except (OSError, ValueError):
         return None
-    img = ImageOps.contain(img, (WIDTH, HEIGHT - 2 * 120), Image.Resampling.LANCZOS)
-    frame = Image.new("RGB", (WIDTH, HEIGHT), (0, 0, 0))
-    frame.paste(img, ((WIDTH - img.width) // 2, (HEIGHT - img.height) // 2))
-    return frame
+    return _shadowed(ImageOps.contain(img, (WIDTH - 60, HEIGHT - 2 * 200), Image.Resampling.LANCZOS), blur=16, offset=8)
+
+
+BLACK_FADE = 0.45               # s häivytys mustaan tai mustasta (edellinen pois ennen kuin seuraava tulee)
+
+
+def _fade_k(t: float, start: float, length: float = BLACK_FADE) -> float:
+    return _smooth((t - start) / length)
+
+
+def _black_tail(out: Image.Image, t: float, start: float, cards: list[Image.Image], hold: float) -> Image.Image:
+    """Lopetus ilman ristikuvia: kuva häipyy mustaan, sitten jokainen logo mustalta esiin ja takaisin mustaan
+    ennen seuraavaa (viimeinen jää näkyviin)."""
+    if t < start:
+        return out
+    black = Image.new("RGB", (WIDTH, HEIGHT), (0, 0, 0))
+    if t < start + BLACK_FADE:
+        return Image.blend(out, black, _fade_k(t, start))
+    at = start + BLACK_FADE
+    for i, card in enumerate(cards):
+        last = i == len(cards) - 1
+        if t < at + BLACK_FADE:
+            return Image.blend(black, card, _fade_k(t, at))
+        if last or t < at + BLACK_FADE + hold:
+            return card
+        out_at = at + BLACK_FADE + hold
+        if t < out_at + BLACK_FADE:
+            return Image.blend(card, black, _fade_k(t, out_at))
+        at = out_at + BLACK_FADE
+    return black
+
+
+def _tail_length(cards: int, hold: float) -> float:
+    return BLACK_FADE + cards * BLACK_FADE + max(0, cards - 1) * (hold + BLACK_FADE) + (hold if cards else 0)
 
 
 def _frames(brand: Brand, items: list[Item], photo: str | None, seconds: float = VIDEO_SECONDS,
             fps: int = VIDEO_FPS, style: str = "tumma", ending: bool = True, posters: tuple[str, ...] = ()):
+    """Video: kuva ja tekstit. Julisteiden kanssa tekstit häipyvät, juliste tulee kuvan päälle ja häipyy.
+    Lopuksi kuva häipyy mustaan ja radan ja seuran logot tulevat mustalta yksi kerrallaan."""
     vivid = style == "eloisa"
     clear = (_photo(photo) if vivid else _bw_photo(photo)) if photo else _background(brand)
     intro = SPONSOR_INTRO if photo else 0.0
     start = intro + (TEXT_START if photo else 0.2)
     logos = _end_cards(brand) if ending else []
-    extra = [c for c in (_poster_card(p) for p in posters) if c is not None]
-    ends = extra + logos
-    durations = [POSTER_SECONDS] * len(extra) + [END_CARD] * len(logos)
-    end_at = [seconds - sum(durations[j:]) for j in range(len(ends))]
+    hold = END_CARD - BLACK_FADE
+    tail_at = seconds - _tail_length(len(logos), hold) if logos else seconds
+    shown = [p for p in (_poster_img(x) for x in posters) if p is not None]
+    plan = []                                     # (tekstit pois, juliste sisään, juliste pois) aikoina
+    at = tail_at - len(shown) * (BLACK_FADE + POSTER_SECONDS + BLACK_FADE) - (BLACK_FADE if shown else 0)
+    text_out = at if shown else None
+    at += BLACK_FADE
+    for poster in shown:
+        plan.append((poster, at, at + BLACK_FADE + POSTER_SECONDS))
+        at += BLACK_FADE + POSTER_SECONDS + BLACK_FADE
     for i in range(int(seconds * fps)):
         t = i / fps
         if photo:
@@ -572,14 +610,20 @@ def _frames(brand: Brand, items: list[Item], photo: str | None, seconds: float =
         else:
             img = clear
         frame = img.convert("RGBA")
-        for item in items:
-            _place(frame, item, t - start - item.start)
-        out = frame.convert("RGB")
-        for card, at in zip(ends, end_at):                # lopuksi radan ja seuran logo mustalla
-            k = _smooth((t - at) / REEL_FADE)
-            if k > 0:
-                out = Image.blend(out, card, k)
-        yield out
+        gone = text_out is not None and t >= text_out + BLACK_FADE
+        if not gone:
+            for item in items:
+                _place(frame, item, t - start - item.start)
+            if text_out is not None and t >= text_out:              # tekstit häipyvät ennen julistetta
+                frame = Image.blend(frame, img.convert("RGBA"), _fade_k(t, text_out))
+        for poster, p_in, p_out in plan:                            # juliste kuvan päällä
+            if p_in <= t < p_out + BLACK_FADE:
+                k = _fade_k(t, p_in) * (1 - _fade_k(t, p_out))
+                if k > 0:
+                    im = poster.copy()
+                    im.putalpha(im.getchannel("A").point(lambda a, k=k: int(a * k)))
+                    frame.alpha_composite(im, ((WIDTH - im.width) // 2, (HEIGHT - im.height) // 2))
+        yield _black_tail(frame.convert("RGB"), t, tail_at, logos, hold) if logos else frame.convert("RGB")
 
 
 def _zoom_bg(img: Image.Image, factor: float) -> Image.Image:
@@ -623,7 +667,18 @@ def feature_story(brand: Brand, s: Sponsor, course: str, period: str = "", anima
                   animate, today, style)
 
 
-def recruit_items(brand: Brand, contact: str = "", info: str = "") -> list[Item]:
+def _element(path: str, width: int) -> Image.Image | None:
+    """Ahonkylän graafinen elementti (esim. kultaiset aallot), läpinäkyvät reunat rajattu. Puuttuva = None."""
+    try:
+        img = Image.open(path).convert("RGBA")
+    except (OSError, ValueError):
+        return None
+    box = img.getchannel("A").getbbox()
+    img = img.crop(box) if box else img
+    return img.resize((width, max(1, round(img.height * width / img.width))), Image.Resampling.LANCZOS)
+
+
+def recruit_items(brand: Brand, contact: str = "", info: str = "", waves: str = "") -> list[Item]:
     """Kumppanihaku, yleinen huomiomainos: TUO BRÄNDISI RADALLE, OTA YHTEYTTÄ ja yhteystiedot (iskulause julisteessa)."""
     blocks = [(_words([("TUO BRÄNDISI", TEXT)], 104), 0, "now", False),
               (_words([("RADALLE", brand.accent)], 132), 0, "now", False),
@@ -632,15 +687,25 @@ def recruit_items(brand: Brand, contact: str = "", info: str = "") -> list[Item]
         blocks.append((_words([(contact, TEXT)], 50), 20, "rise", False))
     if info:
         blocks.append((_words([("Lisätiedot: ", TEXT), (info, brand.accent)], 40), 40, "rise", False))
-    return _stack(blocks, brand)
+    items = _stack(blocks, brand)
+    deco = _element(waves, 560) if waves else None
+    if deco is not None:                       # kultaiset aallot oikeaan alakulmaan tekstien alle (seuran ilme)
+        footer = items[-1] if _footer_logos(brand) is not None else None
+        text_bottom = max(it.y + it.img.height for it in (items[:-1] if footer else items))
+        room = (footer.y if footer else SAFE_BOTTOM) - 30 - (text_bottom + 20)
+        if deco.height > room > 80:            # mahtuu tekstien ja logojen väliin
+            deco = deco.resize((round(deco.width * room / deco.height), room), Image.Resampling.LANCZOS)
+        if room > 80:
+            items.insert(0, Item(deco, WIDTH - deco.width + 40, text_bottom + 20, 0.4, "rise"))
+    return items
 
 
 def recruit_story(brand: Brand, contact: str = "", info: str = "", animate: bool = True, today: date | None = None,
-                  style: str = "tumma", poster: str = "") -> Story:
+                  style: str = "tumma", poster: str = "", waves: str = "") -> Story:
     """Kumppanihaun mainos (uudet väyläisännät). Ei lukuja eikä kehuja, vain huomio ja yhteydenotto.
     `poster` = valmis julistekuva (nettisivun VÄYLÄISÄNNYYS), joka näytetään videon lopussa ennen logoja."""
     caption = recruit_caption(contact, info, brand.hashtag)
-    return _story(brand, recruit_items(brand, contact, info), "vaylaisannaksi", caption, animate, today, style,
+    return _story(brand, recruit_items(brand, contact, info, waves), "vaylaisannaksi", caption, animate, today, style,
                   (poster,) if poster else ())
 
 
@@ -727,7 +792,6 @@ REEL_SECONDS = 9.0
 REEL_TEXT_Y = 1180               # "VÄYLÄ 3" -rivin yläreuna
 REEL_BOARD_Y = 1500              # lautapinnan yläreuna
 REEL_SCENES = (5.0, 7.0)         # radan logo alkaa, seuran logo alkaa
-REEL_FADE = 0.5
 BOARD_PLANK = 54                 # lankun korkeus
 
 
@@ -807,12 +871,8 @@ def reel_frames(brand: Brand, s: Sponsor, today: date | None = None, seconds: fl
                 im.putalpha(im.getchannel("A").point(lambda a, k=k: int(a * k)))
                 frame.alpha_composite(im, ((WIDTH - im.width) // 2,
                                            REEL_BOARD_Y + (min(HEIGHT, SAFE_BOTTOM + 120) - REEL_BOARD_Y - im.height) // 2))
-        out = frame.convert("RGB")
-        for j, start in enumerate(REEL_SCENES[:len(ends)]):           # loppukuvat mustalla: rata, sitten seura
-            k = _smooth((t - start) / REEL_FADE)
-            if k > 0:
-                out = Image.blend(out, ends[j], k)
-        yield out
+        out = frame.convert("RGB")                                   # loppukuvat mustalla: rata, sitten seura
+        yield _black_tail(out, t, REEL_SCENES[0], ends, REEL_SCENES[1] - REEL_SCENES[0] - 3 * BLACK_FADE)
 
 
 def reel_video(brand: Brand, s: Sponsor, today: date | None = None) -> Story:

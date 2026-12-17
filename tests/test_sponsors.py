@@ -398,8 +398,24 @@ def test_annual_light_post(tmp_path):
 
 def test_recruit_video_poster(tmp_path):
     Image.new("RGB", (400, 500), (10, 10, 10)).save(tmp_path / "juliste.png")
-    card = sponsor_stories._poster_card(str(tmp_path / "juliste.png"))
-    assert card.size == (1080, 1920) and sponsor_stories._poster_card(str(tmp_path / "puuttuu.png")) is None
+    poster = sponsor_stories._poster_img(str(tmp_path / "juliste.png"))
+    assert poster.width <= 1200 and sponsor_stories._poster_img(str(tmp_path / "puuttuu.png")) is None
     items = sponsor_stories.recruit_items(BRAND, "info@seura.fi")
     frames = list(sponsor_stories._frames(BRAND, items, None, seconds=6, fps=2, posters=(str(tmp_path / "juliste.png"),)))
     assert len(frames) == 12
+
+
+def test_black_tail_no_crossfade():
+    """Loppu: edellinen häipyy mustaan ennen kuin seuraava tulee esiin (ei päällekkäisiä siirtymiä)."""
+    white = Image.new("RGB", (1080, 1920), (255, 255, 255))
+    red = Image.new("RGB", (1080, 1920), (255, 0, 0))
+    blue = Image.new("RGB", (1080, 1920), (0, 0, 255))
+    f = sponsor_stories._black_tail
+    hold = 1.0
+    assert f(white, 0.0, 1.0, [red, blue], hold) is white
+    for step in range(0, 80):
+        t = 1.0 + step * 0.05
+        px = f(white, t, 1.0, [red, blue], hold).getpixel((0, 0))
+        assert not (px[0] > 0 and px[2] > 0 and px[1] == 0)            # punainen ja sininen eivät sekoitu
+        assert not (px[1] > 0 and (px[0] < 255 or px[2] < 255) and px[0] != px[1])   # valkoinen ei sekoitu logoihin
+    assert f(white, 1.0 + sponsor_stories._tail_length(2, hold), 1.0, [red, blue], hold).getpixel((0, 0)) == (0, 0, 255)
