@@ -41,7 +41,7 @@ def test_load_sponsors(tmp_path):
     for name in ("vayla_3_POP Pankki Lakeus.png", "vayla_1_ilmajoki.png", "vayla_10_Grillisepät.png"):
         _logo(tmp_path / name)
     _logo(tmp_path / "vayla_3_toinen.png")                     # samalla väylällä kaksi isäntää
-    (tmp_path / "vayla_4_logo.svg").write_text("<svg/>")
+    (tmp_path / "vayla_4_logo.ai").write_text("ai")
     (tmp_path / "vayla_1_ilmajoki.pdf").write_text("pdf")                # PNG on jo: ei huomautusta
     _logo(tmp_path / "vayla_1_ilmajoki_pysty.png")                       # saman logon versio: ei huomautusta
     (tmp_path / "desktop.ini").write_text("x")
@@ -51,7 +51,7 @@ def test_load_sponsors(tmp_path):
     assert [(s.hole, s.name) for s in folder.sponsors] == [(1, "Ilmajoki"), (3, "POP Pankki Lakeus"),
                                                             (3, "Toinen"), (10, "Grillisepät")]
     problems = folder.problems()
-    assert "vayla_4_logo.svg" in problems and "toinen" not in problems and "muistiinpano.txt" in problems
+    assert "vayla_4_logo.ai" in problems and "toinen" not in problems and "muistiinpano.txt" in problems
     assert "desktop.ini" not in problems and "ilmajoki" not in problems
     assert folder.sponsors[0].logo.endswith("vayla_1_ilmajoki.png")
 
@@ -82,18 +82,37 @@ def test_captions():
     assert weekly.startswith("Tämän viikkokisan isäntänä: POP Pankki Lakeus (väylä 3).")
 
 
-def test_logo_without_background(tmp_path):
-    """Valkoinen tausta pois, tumma teksti valkoiseksi, kokonaan tumma logo valkoiseksi, värit ennallaan."""
+def test_logo_as_is(tmp_path):
+    """Logo sellaisenaan: valkoinen tausta ja tummat värit säilyvät, vain läpinäkyvät reunat rajataan."""
     _logo(tmp_path / "valkoinen-tausta.png", color=(255, 200, 0, 255), alpha=False)
     _logo(tmp_path / "tumma.png", color=(60, 20, 110, 255))
-    _logo(tmp_path / "vari.png", color=(0, 190, 255, 255))
     load = sponsor_stories._load_logo
     white_bg = load(str(tmp_path / "valkoinen-tausta.png"))
-    assert white_bg.getpixel((0, 0))[3] == 0 and white_bg.getpixel((white_bg.width // 2, white_bg.height // 2)) == (255, 200, 0, 255)
+    assert white_bg.getpixel((0, 0)) == (255, 255, 255, 255)
     dark = load(str(tmp_path / "tumma.png"))
-    assert dark.getpixel((dark.width // 2, dark.height // 2))[:3] == (255, 255, 255)
-    color = load(str(tmp_path / "vari.png"))
-    assert color.getpixel((color.width // 2, color.height // 2)) == (0, 190, 255, 255)
+    assert dark.getpixel((dark.width // 2, dark.height // 2)) == (60, 20, 110, 255)
+
+
+def test_logo_svg_and_pdf(tmp_path):
+    svg = tmp_path / "vayla_4_Hautala.svg"
+    svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100">'
+                   '<rect x="50" y="25" width="100" height="50" fill="#ffffff"/>'
+                   '<rect x="80" y="40" width="40" height="20" fill="#cc0000"/></svg>')
+    img = sponsor_stories._load_logo(str(svg))
+    assert img is not None and img.width > 700                          # piirretty terävänä, reunat rajattu
+    assert img.getpixel((5, 5)) == (255, 255, 255, 255)                 # valkoinen laatikko säilyy
+    assert img.getpixel((img.width // 2, img.height // 2))[:3] == (204, 0, 0)
+    import pymupdf
+    doc = pymupdf.open()
+    page = doc.new_page(width=300, height=300)
+    page.draw_rect(pymupdf.Rect(100, 100, 200, 150), color=None, fill=(0, 0, 1))
+    doc.save(tmp_path / "vayla_5_Ideapark.pdf")
+    pdf = sponsor_stories._load_logo(str(tmp_path / "vayla_5_Ideapark.pdf"))
+    assert pdf.getpixel((pdf.width // 2, pdf.height // 2))[:3] == (0, 0, 255)
+    assert abs(pdf.width / pdf.height - 2) < 0.05                       # tyhjä sivu rajattu pois
+    _logo(tmp_path / "vayla_4_Hautala.png")
+    found = sponsors.load_sponsors(tmp_path).sponsors
+    assert [(s.hole, s.logo.endswith(".png")) for s in found] == [(4, True), (5, False)]
 
 
 def test_stories_render(tmp_path):

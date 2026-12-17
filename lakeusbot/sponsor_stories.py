@@ -15,10 +15,12 @@ Tiedot (isännät ja logot): sponsors.py.
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
+from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
@@ -47,6 +49,8 @@ from .stories import (
     _trimmed,
     encode_video,
 )
+
+log = logging.getLogger(__name__)
 
 SHADOW_ALPHA = 170
 LOGO_MAX = (820, 430)          # isännän logo yhden isännän tarinassa (leveys, korkeus)
@@ -109,53 +113,6 @@ def _words(parts: list[tuple[str, tuple]], size: int, max_width: int = WIDTH - 2
     return _shadowed(img, blur=5, offset=3)
 
 
-def remove_white_background(img: Image.Image, threshold: int = 232) -> Image.Image:
-    """Valkoinen (tai lähes valkoinen) tausta läpinäkyväksi: vain reunoihin yhteydessä oleva valkoinen,
-    joten logon sisällä olevat valkoiset osat säilyvät. Reunat pehmennetään hieman."""
-    if img.getchannel("A").getextrema()[0] < 250:
-        return img                                       # jo läpinäkyvä tausta
-    light = img.convert("L").point(lambda v: 255 if v >= threshold else 0)
-    w, h = light.size
-    corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
-    if sum(light.getpixel(c) == 255 for c in corners) < 3:
-        return img                                       # tausta ei ole valkoinen (esim. harmaa laatikko)
-    for x, y in corners:
-        if light.getpixel((x, y)) == 255:
-            ImageDraw.floodfill(light, (x, y), 128)
-    bg = light.point(lambda v: 255 if v == 128 else 0).filter(ImageFilter.MaxFilter(3)).filter(
-        ImageFilter.GaussianBlur(0.8))
-    out = img.copy()
-    out.putalpha(ImageChops.subtract(img.getchannel("A"), bg))
-    return out
-
-
-def dark_ready(img: Image.Image) -> Image.Image:
-    """Logo tummalle kuvalle ilman taustaa: tumma harmaa/musta (esim. teksti) valkoiseksi, värit ennallaan.
-
-    Jos logo on kokonaan tumma (esim. tumma violetti teksti), koko logo tehdään valkoiseksi."""
-    rgb = img.convert("RGB")
-    lum = rgb.convert("L")
-    alpha = img.getchannel("A")
-    opaque = alpha.point(lambda v: 255 if v > 128 else 0)
-    n = opaque.histogram()[255]
-    if n == 0:
-        return img
-    dark = ImageChops.multiply(opaque, lum.point(lambda v: 255 if v < 95 else 0))
-    light = ImageChops.multiply(opaque, lum.point(lambda v: 255 if v >= 140 else 0))
-    if light.histogram()[255] / n < 0.12:                # lähes kaikki tummaa: valkoinen logo
-        out = Image.new("RGBA", img.size, (255, 255, 255, 0))
-        out.putalpha(alpha)
-        return out
-    if dark.histogram()[255] / n < 0.02:
-        return img
-    sat = rgb.convert("HSV").getchannel("S").point(lambda v: 255 if v < 70 else 0)   # harmaa/musta, ei värit
-    mask = ImageChops.multiply(dark, sat).filter(ImageFilter.GaussianBlur(0.6))
-    white = Image.new("RGBA", img.size, (250, 250, 246, 255))
-    out = Image.composite(white, img, mask)
-    out.putalpha(alpha)
-    return out
-
-
 def _rounded(img: Image.Image, radius: int) -> Image.Image:
     mask = Image.new("L", img.size, 0)
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, img.width - 1, img.height - 1], radius=radius, fill=255)
@@ -164,44 +121,48 @@ def _rounded(img: Image.Image, radius: int) -> Image.Image:
     return out
 
 
-@lru_cache(maxsize=32)
-def _load_logo(path: str, dark: bool = True) -> Image.Image | None:
-    """Isännän logo RGBA-kuvana (läpinäkyvät reunat rajattu pois). Rikkinäinen tiedosto = None."""
+VECTOR_SUFFIXES = {".svg", ".pdf"}
+VECTOR_WIDTH = 1600              # vektorilogo piirretään tämän levyiseksi
+
+
+def _open_vector(path: str) -> Image.Image | None:
+    """SVG tai PDF (ensimmäinen sivu) kuvaksi sellaisenaan. Tyhjä sivupohja jää läpinäkyväksi,
+    mutta logon oma tausta (esim. valkoinen laatikko) säilyy. PyMuPDF puuttuu = None."""
     try:
-        img = ImageOps.exif_transpose(Image.open(path)).convert("RGBA")
-    except (OSError, ValueError):
+        import pymupdf
+    except ImportError:
+        log.warning("PyMuPDF puuttuu, SVG/PDF-logoa ei voi lukea: pip install -r requirements.txt")
         return None
+    try:
+        with pymupdf.open(path) as doc:
+            page = doc[0]
+            zoom = VECTOR_WIDTH / max(1.0, page.rect.width)
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=True)
+            return Image.frombytes("RGBA", (pix.width, pix.height), pix.samples)
+    except Exception:  # noqa: BLE001 - MuPDF heittää omia virheitään rikkinäisestä tiedostosta
+        log.warning("Logoa ei voitu lukea: %s", path, exc_info=True)
+        return None
+
+
+@lru_cache(maxsize=32)
+def _load_logo(path: str) -> Image.Image | None:
+    """Isännän logo RGBA-kuvana sellaisenaan: värejä tai taustaa ei muuteta, vain läpinäkyvät
+    reunat rajataan pois. PNG, JPG, WEBP, SVG tai PDF. Rikkinäinen tiedosto = None."""
+    if Path(path).suffix.lower() in VECTOR_SUFFIXES:
+        img = _open_vector(path)
+        if img is None:
+            return None
+    else:
+        try:
+            img = ImageOps.exif_transpose(Image.open(path)).convert("RGBA")
+        except (OSError, ValueError):
+            return None
     box = img.getchannel("A").getbbox()
-    img = img.crop(box) if box else img
-    img = remove_white_background(_trim_plain_border(img))
-    box = img.getchannel("A").getbbox()
-    img = img.crop(box) if box else img
-    return dark_ready(img) if dark else img
-
-
-def _trim_plain_border(img: Image.Image, tolerance: int = 24) -> Image.Image:
-    """Rajaa pois tasavärisen reunuksen (esim. valkoinen tausta logon ympärillä), jotta logo näkyy isona.
-
-    Reunuksen väri luetaan kulmista; jos kulmat ovat eri värisiä, kuvaa ei rajata."""
-    rgb = img.convert("RGB")
-    w, h = rgb.size
-    corners = [rgb.getpixel(p) for p in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1))]
-    if img.getchannel("A").getextrema()[0] < 250 or max(
-            abs(a - b) for c in corners for a, b in zip(c, corners[0])) > tolerance:
-        return img
-    diff = ImageChops.difference(rgb, Image.new("RGB", rgb.size, corners[0])).convert("L")
-    box = diff.point(lambda v: 255 if v > tolerance else 0).getbbox()
-    if not box:
-        return img
-    margin = round(0.04 * max(box[2] - box[0], box[3] - box[1]))
-    box = (max(0, box[0] - margin), max(0, box[1] - margin), min(w, box[2] + margin), min(h, box[3] + margin))
-    if (box[2] - box[0]) * (box[3] - box[1]) > 0.9 * w * h:
-        return img
-    return img.crop(box)
+    return img.crop(box) if box else img
 
 
 def sponsor_logo(path: str, max_w: int, max_h: int) -> Image.Image:
-    """Logo valmiina tarinaan: ilman taustaa (dark_ready), pienennetty laatikkoon, pehmeä varjo. Puuttuva = tyhjä."""
+    """Logo valmiina tarinaan sellaisenaan, pienennetty laatikkoon, pehmeä varjo. Puuttuva = tyhjä."""
     logo = _load_logo(path)
     if logo is None:
         return Image.new("RGBA", (1, 1), (0, 0, 0, 0))
@@ -211,8 +172,8 @@ def sponsor_logo(path: str, max_w: int, max_h: int) -> Image.Image:
     scale = min(max_w / logo.width, max_h / logo.height)
     logo = logo.resize((max(1, round(logo.width * scale)), max(1, round(logo.height * scale))),
                        Image.Resampling.LANCZOS)
-    if logo.getchannel("A").getextrema()[0] >= 250:      # oma värillinen tausta (esim. harmaa laatikko)
-        return _shadowed(_rounded(logo, 18), blur=10, offset=6)
+    if logo.getchannel("A").getextrema()[0] >= 250:      # oma tausta (esim. valkoinen laatikko): säilyy
+        return _shadowed(logo, blur=10, offset=6)
     return _shadowed(logo, blur=6, offset=3)
 
 
@@ -347,7 +308,7 @@ PANEL_ALPHA = 225                # vuosikoosteen logopaneelin vaaleus (0–255):
 
 def _logo_panel(sponsors: list[Sponsor], top: int, bottom: int, start: float) -> list[Item]:
     """Vaalea, hieman läpikuultava paneeli ja sen päällä logot alkuperäisissä väreissä (ilman väylänumeroita)."""
-    logos = [lg for lg in (_load_logo(sp.logo, dark=False) for sp in sponsors) if lg is not None]
+    logos = [lg for lg in (_load_logo(sp.logo) for sp in sponsors) if lg is not None]
     if not logos:
         return []
     margin, pad, gap = 60, 40, 30
@@ -972,7 +933,7 @@ def reel_frames(brand: Brand, s: Sponsor, today: date | None = None, seconds: fl
     board = _wood_board(WIDTH, HEIGHT - REEL_BOARD_Y)
     line1 = _words([("VÄYLÄ ", brand.accent), (str(s.hole), TEXT)], 128)
     line2 = _words([("VÄYLÄISÄNTÄNÄ", TEXT)], 112)
-    logo = _load_logo(s.logo, dark=False)
+    logo = _load_logo(s.logo)
     logo_img = None
     if logo is not None:
         room = (WIDTH - 2 * MARGIN, min(300, SAFE_BOTTOM - REEL_BOARD_Y - 40 + 120))
@@ -1139,7 +1100,7 @@ def _text_img(parts: list[tuple[str, tuple]], size: int, shadow: bool) -> Image.
 
 def _logo_cells(sponsors: list[Sponsor], box: tuple[int, int, int, int]) -> list[tuple[Image.Image, int, int]]:
     """Logot ruudukkoon laatikon sisään: sarakemäärä valitaan niin, että logot ovat mahdollisimman suuria."""
-    logos = [lg for lg in (_load_logo(s.logo, dark=False) for s in sponsors) if lg is not None]
+    logos = [lg for lg in (_load_logo(s.logo) for s in sponsors) if lg is not None]
     if not logos:
         return []
     x0, y0, x1, y1 = box
