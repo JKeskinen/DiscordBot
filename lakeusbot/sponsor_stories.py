@@ -923,44 +923,8 @@ def web_cards(brand: Brand, sponsors: list[Sponsor], period: str = "") -> list[S
     return [web_card(brand, s, period) for s in sponsors]
 
 
-# ------------------------------------------------------------------ #
-# Reels-video (seuran aiempien väyläisäntävideoiden malli, ladataan käsin omalla musiikilla)
-# ------------------------------------------------------------------ #
-# Värikuva radalta, keskellä "VÄYLÄ 3" ja "VÄYLÄISÄNTÄNÄ", alareunassa vaalea lautapinta, jolla isännän
-# logo omissa väreissään. Sitten radan logo mustalla ja lopuksi seuran logo mustalla. Ei ääntä.
-REEL_SECONDS = 9.0
-REEL_TEXT_Y = 1180               # "VÄYLÄ 3" -rivin yläreuna
-REEL_BOARD_Y = 1500              # lautapinnan yläreuna
-REEL_SCENES = (5.0, 7.0)         # radan logo alkaa, seuran logo alkaa
-BOARD_PLANK = 54                 # lankun korkeus
-
-
-def _wood_board(width: int, height: int, seed: int = 7) -> Image.Image:
-    """Vaalea lautapinta (vaakalankut, syykuvio ja raot), piirretty ilman kuvatiedostoa."""
-    import random
-
-    rnd = random.Random(seed)
-    board = Image.new("RGB", (width, height))
-    d = ImageDraw.Draw(board)
-    y = 0
-    while y < height:
-        base = (214 + rnd.randint(-10, 8), 168 + rnd.randint(-12, 8), 124 + rnd.randint(-12, 8))
-        d.rectangle([0, y, width, y + BOARD_PLANK], fill=base)
-        for _ in range(26):                                   # syyt: ohuet, hieman tummemmat aaltoviivat
-            gy = y + rnd.randint(3, BOARD_PLANK - 3)
-            amp, freq, phase = rnd.uniform(0.5, 2.2), rnd.uniform(0.004, 0.012), rnd.uniform(0, 6.3)
-            shade = tuple(max(0, c - rnd.randint(10, 26)) for c in base)
-            pts = [(x, gy + amp * math.sin(x * freq + phase)) for x in range(0, width + 20, 20)]
-            d.line(pts, fill=shade, width=rnd.choice((1, 1, 2)))
-        d.rectangle([0, y + BOARD_PLANK - 3, width, y + BOARD_PLANK], fill=(120, 86, 58))   # rako
-        y += BOARD_PLANK
-    board = board.filter(ImageFilter.GaussianBlur(0.7))
-    shade = Image.linear_gradient("L").resize((width, height)).point(lambda v: int(v * 0.25))
-    return Image.composite(Image.new("RGB", (width, height), (70, 50, 35)), board, shade)   # alaosa tummempi
-
-
 def _summer_photo(brand: Brand, today: date | None) -> str | None:
-    """Reels-videon kuva: kesäkuva (värikäs metsä), muuten mikä tahansa kuva."""
+    """Videon kuva: kesäkuva (värikäs metsä), muuten mikä tahansa kuva."""
     import random
 
     if brand.photos:
@@ -977,49 +941,17 @@ def _black_logo(path: str, width: int) -> Image.Image | None:
     return frame
 
 
-def reel_frames(brand: Brand, s: Sponsor, today: date | None = None, seconds: float = REEL_SECONDS,
-                fps: int = VIDEO_FPS):
-    photo = _summer_photo(brand, today)
-    base = _photo(photo) if photo else _background(brand)
-    board = _wood_board(WIDTH, HEIGHT - REEL_BOARD_Y)
-    line1 = _words([("VÄYLÄ ", brand.accent), (str(s.hole), TEXT)], 128)
-    line2 = _words([("VÄYLÄISÄNTINÄ" if s.many else "VÄYLÄISÄNTÄNÄ", TEXT)], 112)
-    logo = _load_logo(s.logo)
-    logo_img = None
-    if logo is not None:
-        room = (WIDTH - 2 * MARGIN, min(300, SAFE_BOTTOM - REEL_BOARD_Y - 40 + 120))
-        k = min(room[0] / logo.width, room[1] / logo.height)
-        logo_img = logo.resize((max(1, round(logo.width * k)), max(1, round(logo.height * k))), Image.Resampling.LANCZOS)
-    course = _black_logo(brand.course_logo, 760)
-    club = _black_logo(brand.logo_path, 760)
-    ends = [im for im in (course, club) if im is not None]
-    for i in range(int(seconds * fps)):
-        t = i / fps
-        frame = _zoom_bg(base, 1 + 0.06 * t / seconds).convert("RGBA")
-        frame.paste(board, (0, REEL_BOARD_Y))
-        for img, y, start in ((line1, REEL_TEXT_Y, -1.0), (line2, REEL_TEXT_Y + line1.height - 30, -1.0)):   # heti
-            k = _smooth((t - start) / RISE)
-            if k > 0:
-                im = img if k >= 1 else img.copy()
-                if k < 1:
-                    im.putalpha(im.getchannel("A").point(lambda a, k=k: int(a * k)))
-                frame.alpha_composite(im, ((WIDTH - img.width) // 2, y + round(30 * (1 - k))))
-        if logo_img is not None:
-            k = _smooth((t - 1.2) / 0.8)
-            if k > 0:
-                im = logo_img.copy()
-                im.putalpha(im.getchannel("A").point(lambda a, k=k: int(a * k)))
-                frame.alpha_composite(im, ((WIDTH - im.width) // 2,
-                                           REEL_BOARD_Y + (min(HEIGHT, SAFE_BOTTOM + 120) - REEL_BOARD_Y - im.height) // 2))
-        out = frame.convert("RGB")                                   # loppukuvat mustalla: rata, sitten seura
-        yield _black_tail(out, t, REEL_SCENES[0], ends, REEL_SCENES[1] - REEL_SCENES[0] - 3 * BLACK_FADE)
-
-
-def reel_video(brand: Brand, s: Sponsor, today: date | None = None) -> Story:
-    """Väyläisännän Reels-video ilman ääntä (seuran aiempien videoiden malli). Musiikki lisätään Instagramissa."""
-    data, ext = encode_video(reel_frames(brand, s, today), crf=VIDEO_CRF)
+# ------------------------------------------------------------------ #
+# Reels-video: sama hyväksytty väyläisäntävideo kuin esittelyssä (ladataan käsin omalla musiikilla)
+# ------------------------------------------------------------------ #
+def reel_video(brand: Brand, s: Sponsor, course: str = "", period: str = "", style: str = "eloisa",
+               today: date | None = None) -> Story:
+    """Väyläisännän video Reelsiin ilman ääntä: sama ulkoasu kuin esittelytarinassa (feature_story).
+    Musiikki lisätään Instagramissa."""
+    story = feature_story(brand, s, course, period, True, today, style)
+    ext = story.filename.rsplit(".", 1)[-1]
     caption = f"Väylä {s.hole} {'väyläisäntinä' if s.many else 'väyläisäntänä'} {s.name}. Kiitos tuesta!\n\n{brand.hashtag} #frisbeegolf #discgolf #väyläisäntä"
-    return Story(data, f"vaylaisanta_reel_{s.hole}_{_slug(s.name)}.{ext}", caption)
+    return Story(story.data, f"vaylaisanta_reel_{s.hole}_{_slug(s.name)}.{ext}", caption)
 
 
 # ------------------------------------------------------------------ #
