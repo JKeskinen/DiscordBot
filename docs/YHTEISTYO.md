@@ -11,9 +11,12 @@ väyläisäntäkuvien tyyliin: mustavalkoinen, tummennettu kuva radalta, otsikko
 | `/julkaisu formaatti:Yhteistyö video` | Reels-videot (värikuva, VÄYLÄ 3 / VÄYLÄISÄNTÄNÄ, logo lautapinnalla, lopuksi radan ja seuran logot mustalla), ilman ääntä. Tallennetaan kansioon `data/vaylaisanta-videot` käsin ladattaviksi omalla musiikilla; `isanta:` = yksi, oletus kaikki | Instagram-julkaisut, ajastus Instagramissa |
 | `/julkaisu formaatti:Yhteistyö nettisivu` | Kortit (1080×1350 PNG) nettisivun Ratakumppanit-sivulle; `isanta:` = yksi isäntä, oletus kaikki | Kun sivua päivitetään (sivu on Google Sites, joten kortit ladataan käsin) |
 | `/julkaisu formaatti:Yhteistyö viikkari` | "TÄMÄN VIIKKOKISAN ISÄNTÄNÄ", logo ja väylä. `kisa:` kuten viikkarissa (oletus viimeisin) | Tekee saman, minkä botti tekee automaattisesti viikkariraportin perään |
+| `/julkaisu formaatti:Viikkarin ennakko` | Tuleva viikkari: nimi ja aika, ilmoittautuneet / maksimi (esim. 41 / 72), vapaat paikat, ISÄNTÄNÄ + logo + väylä, TERVETULOA. Ilmoittautumislinkki on saatetekstissä (Instagramin rajapinta ei lisää linkkitarraa, sen voi lisätä tarinaan käsin). `kisa:` = kisan numero, linkki tai päivä; oletus seuraava kotiradan viikkari 14 päivän sisällä | Kisapäivän aamuna tai edellisenä iltana |
 
 Kohde valitaan kuten muissakin julkaisuissa (oletus esikatselu vain sinulle). Esittelyvuoro
 etenee vain, kun esittely oikeasti julkaistaan (ei esikatselusta, eikä kun isäntä valitaan itse).
+
+Viikkarin tulostarinassa (`formaatti:Viikkari` ja automaattinen raportti) on lopussa "Kiitos väyläisännälle!", isännän logo kansiosta ja väylä, sekä "Menossa mukana:" ja kauden muut isännät. Kaikissa videoissa otsikko (esim. VÄYLÄISÄNTÄ) näkyy heti alusta, joten tarinan voi ohittaa heti.
 
 ## Tyylit
 

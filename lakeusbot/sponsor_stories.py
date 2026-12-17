@@ -26,7 +26,6 @@ from .sponsors import Sponsor, annual_caption, feature_caption, period_text, wee
 from .stories import (
     DARKEN_SECONDS,
     HEIGHT,
-    INTRO_SECONDS,
     MARGIN,
     SAFE_BOTTOM,
     SAFE_TOP,
@@ -269,7 +268,8 @@ def _stack(blocks: list[tuple[Image.Image, int, str, bool]], brand: Brand, top: 
         y += gap
         items.append(Item(img, (WIDTH - img.width) // 2, y, t, effect, shine))
         y += img.height
-        t += STEP if effect == "rise" else STEP + 0.3
+        if effect != "now":
+            t += STEP if effect == "rise" else STEP + 0.3
     if footer is not None:
         items.append(Item(footer, (WIDTH - footer.width) // 2, SAFE_BOTTOM - footer.height, t + 0.2))
     return items
@@ -300,16 +300,17 @@ def _period(brand: Brand, period: str, size: int = 70) -> Image.Image:
 # Tarinat
 # ------------------------------------------------------------------ #
 def feature_items(brand: Brand, s: Sponsor, period: str = "") -> list[Item]:
-    blocks = [(_title(brand, "VÄYLÄ", "ISÄNTÄ"), 0, "rise", False)]
+    # Otsikko näkyy heti, jotta katsoja tietää ensimmäisestä hetkestä, että kyse on mainoksesta.
+    blocks = [(_title(brand, "VÄYLÄ", "ISÄNTÄ"), 0, "now", False)]
     if period:
-        blocks.append((_period(brand, period), 6, "rise", False))
+        blocks.append((_period(brand, period), 6, "now", False))
     blocks += [(sponsor_logo(s.logo, *LOGO_MAX), 70, "pop", True), (_hole(brand, s.hole), 60, "rise", False)]
     return _stack(blocks, brand)
 
 
 def weekly_items(brand: Brand, s: Sponsor, competition: str = "") -> list[Item]:
-    blocks = [(_words([("TÄMÄN VIIKKOKISAN", TEXT)], 74), 0, "rise", False),
-              (_words([("ISÄNTÄNÄ", brand.accent)], 112), 0, "rise", False),
+    blocks = [(_words([("TÄMÄN VIIKKOKISAN", TEXT)], 74), 0, "now", False),
+              (_words([("ISÄNTÄNÄ", brand.accent)], 112), 0, "now", False),
               (sponsor_logo(s.logo, *LOGO_MAX), 60, "pop", True)]
     blocks.append((_hole(brand, s.hole, 76), 50, "rise", False))
     if competition:
@@ -344,9 +345,9 @@ _ACCENT = [(255, 205, 0)]
 
 
 def annual_items(brand: Brand, sponsors: list[Sponsor], period: str = "") -> list[Item]:
-    head = [(_words([("KIITOS", TEXT)], 80), 0, "rise", False), (_title(brand, "VÄYLÄ", "ISÄNNÄT", 112), 0, "rise", False)]
+    head = [(_words([("KIITOS", TEXT)], 80), 0, "now", False), (_title(brand, "VÄYLÄ", "ISÄNNÄT", 112), 0, "now", False)]
     if period:
-        head.append((_period(brand, period, 62), 4, "rise", False))
+        head.append((_period(brand, period, 62), 4, "now", False))
     items = _stack(head, brand)
     footer = items.pop() if _footer_logos(brand) is not None else None
     top = items[-1].y + items[-1].img.height + 40
@@ -410,7 +411,10 @@ def _shine(img: Image.Image, k: float) -> Image.Image:
 
 
 def _place(frame: Image.Image, item: Item, t: float) -> None:
-    """Piirtää osan ruutuun hetkellä t (sekuntia osan alusta)."""
+    """Piirtää osan ruutuun hetkellä t (sekuntia osan alusta). "now" = näkyy heti ensimmäisestä ruudusta."""
+    if item.effect == "now":
+        frame.alpha_composite(item.img, (item.x, item.y))
+        return
     if t <= 0:
         return
     img = item.img
@@ -454,6 +458,7 @@ def _bw_dark(img: Image.Image) -> Image.Image:
 
 STYLES = ("tumma", "eloisa")    # tumma = mustavalkoinen tummennettu kuva, eloisa = värikuva
 END_CARD = 1.8                  # s loppukuvaa kohden: radan logo ja seuran logo mustalla
+SPONSOR_INTRO = 0.5            # s kuvaa kirkkaana ennen tummennusta (otsikko näkyy jo)
 VIVID_DARK = 0.72               # eloisan tyylin tummennus (värit näkyvät, teksti erottuu)
 
 
@@ -465,7 +470,7 @@ def _frames(brand: Brand, items: list[Item], photo: str | None, seconds: float =
             fps: int = VIDEO_FPS, style: str = "tumma", ending: bool = True):
     vivid = style == "eloisa"
     clear = (_photo(photo) if vivid else _bw_photo(photo)) if photo else _background(brand)
-    intro = INTRO_SECONDS if photo else 0.0
+    intro = SPONSOR_INTRO if photo else 0.0
     start = intro + (TEXT_START if photo else 0.2)
     ends = _end_cards(brand) if ending else []
     end_at = [seconds - END_CARD * (len(ends) - j) for j in range(len(ends))]
@@ -673,7 +678,6 @@ def reel_frames(brand: Brand, s: Sponsor, today: date | None = None, seconds: fl
         room = (WIDTH - 2 * MARGIN, min(300, SAFE_BOTTOM - REEL_BOARD_Y - 40 + 120))
         k = min(room[0] / logo.width, room[1] / logo.height)
         logo_img = logo.resize((max(1, round(logo.width * k)), max(1, round(logo.height * k))), Image.Resampling.LANCZOS)
-    scene1 = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     course = _black_logo(brand.course_logo, 760)
     club = _black_logo(brand.logo_path, 760)
     ends = [im for im in (course, club) if im is not None]
@@ -681,7 +685,7 @@ def reel_frames(brand: Brand, s: Sponsor, today: date | None = None, seconds: fl
         t = i / fps
         frame = _zoom_bg(base, 1 + 0.06 * t / seconds).convert("RGBA")
         frame.paste(board, (0, REEL_BOARD_Y))
-        for img, y, start in ((line1, REEL_TEXT_Y, 0.3), (line2, REEL_TEXT_Y + line1.height - 30, 0.55)):
+        for img, y, start in ((line1, REEL_TEXT_Y, -1.0), (line2, REEL_TEXT_Y + line1.height - 30, -1.0)):   # heti
             k = _smooth((t - start) / RISE)
             if k > 0:
                 im = img if k >= 1 else img.copy()
@@ -708,3 +712,66 @@ def reel_video(brand: Brand, s: Sponsor, today: date | None = None) -> Story:
     data, ext = encode_video(reel_frames(brand, s, today), crf=VIDEO_CRF)
     caption = f"Väylä {s.hole} väyläisäntänä {s.name}. Kiitos tuesta!\n\n{brand.hashtag} #frisbeegolf #discgolf #väyläisäntä"
     return Story(data, f"vaylaisanta_reel_{s.hole}_{_slug(s.name)}.{ext}", caption)
+
+
+# ------------------------------------------------------------------ #
+# Viikkarin ennakko: aika, ilmoittautuneet, vapaat paikat, isäntä ja logo
+# ------------------------------------------------------------------ #
+def preview_items(brand: Brand, title: str, when: str, registered: int | None, max_players: int | None,
+                  s: Sponsor | None) -> list[Item]:
+    blocks = [(img, 0, "now", False) for img in _wrapped(title.upper(), 74, TEXT)]
+    if when:
+        blocks.append((_words([(when.upper(), brand.accent)], 62), 4, "now", False))
+    if registered is not None:
+        reg = f"Ilmoittautuneita {registered}" + (f" / {max_players}" if max_players else "")
+        blocks.append((_words([(reg, TEXT)], 50), 40, "rise", False))
+        if max_players:
+            free = max(0, max_players - registered)
+            text = f"Paikkoja vapaana {free}" if free else "Kisa on täynnä – jonoon mahtuu"
+            blocks.append((_words([(text, brand.accent)], 50), -14, "rise", False))
+    if s is not None:
+        blocks += [(_words([("ISÄNTÄNÄ", TEXT)], 54), 30, "rise", False),
+                   (sponsor_logo(s.logo, 720, 300), 6, "pop", True),
+                   (_hole(brand, s.hole, 60), 20, "rise", False)]
+    blocks += [(_words([("TERVETULOA!", brand.accent)], 70), 30, "rise", False),
+               (_words([("Ilmoittautuminen: discgolfmetrix.com", TEXT)], 34), 0, "rise", False)]
+    return _stack(blocks, brand, top=SAFE_TOP)
+
+
+def _wrapped(text: str, size: int, color) -> list[Image.Image]:
+    """Pitkä otsikko kahdelle riville sanojen kohdalta (lyhyt yhdelle)."""
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    font = _font(size, True)
+    if probe.textlength(text, font=font) <= WIDTH - 2 * MARGIN:
+        return [_words([(text, color)], size)]
+    words = text.split()
+    best = min(range(1, len(words)), key=lambda i: abs(probe.textlength(" ".join(words[:i]), font=font)
+                                                     - probe.textlength(" ".join(words[i:]), font=font)))
+    return [_words([(" ".join(words[:best]), color)], size), _words([(" ".join(words[best:]), color)], size)]
+
+
+def preview_caption(title: str, when: str, registered: int | None, max_players: int | None,
+                    s: Sponsor | None, url: str = "", club_tag: str = "") -> str:
+    lines = [f"{title} {when}".strip()]
+    if registered is not None:
+        lines.append(f"Kisaajia ilmoittautuneena: {registered}" +
+                     (f", paikkoja vapaana: {max(0, max_players - registered)}." if max_players else "."))
+        if max_players:
+            lines.append(f"(Maksimimäärä kisaajille on {max_players}.)")
+    if s is not None:
+        lines += ["", f"Viikon kisaisäntänä {s.name} (väylä {s.hole}). Kiitos tuesta!"]
+    lines += ["", "Tervetuloa!"]
+    if url:
+        lines.append(f"Ilmoittaudu: {url}")
+    lines += ["", f"#frisbeegolf #discgolf #viikkokisat {club_tag}".strip()]
+    return "\n".join(lines)
+
+
+def weekly_preview_story(brand: Brand, title: str, when: str, registered: int | None, max_players: int | None,
+                         s: Sponsor | None = None, url: str = "", animate: bool = True, today: date | None = None,
+                         style: str = "tumma") -> Story:
+    """Viikkarin ennakkotarina (kisapäivänä tai edellisenä päivänä). Linkki on saatetekstissä: Instagramin
+    rajapinta ei osaa lisätä tarinaan linkkitarraa, joten sen voi lisätä käsin."""
+    caption = preview_caption(title, when, registered, max_players, s, url, brand.hashtag)
+    return _story(brand, preview_items(brand, title, when, registered, max_players, s), "viikkari-ennakko", caption,
+                  animate, today, style)

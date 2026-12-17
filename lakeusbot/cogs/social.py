@@ -15,6 +15,8 @@
         yhteistyo     väyläisännän esittely: [isanta] = väylän numero tai nimi, oletus esittelyvuorossa seuraava
         yhteistyo_vuosi     kaikki väyläisännät yhdessä tarinassa (offseason-kooste)
         yhteistyo_viikkari  "Tämän viikkokisan isäntänä: …" ja logo, [kisa] kuten viikkarissa
+        viikkari_ennakko    tuleva viikkari: aika, ilmoittautuneet / maksimi, vapaat paikat, isäntä + logo, linkki
+                            saatetekstissä; [kisa] = kisan numero/linkki tai päivä, oletus seuraava 14 pv sisällä
         yhteistyo_video     Reels-videot (värikuva, lautapinta, lopussa radan ja seuran logot mustalla), ilman ääntä,
                       tallennetaan kansioon SPONSOR_VIDEOS käsin ladattaviksi, [isanta], oletus kaikki
         yhteistyo_netti     nettisivun kortit (1080×1350 PNG) Ratakumppanit-sivulle, [isanta], oletus kaikki
@@ -73,6 +75,7 @@ import dataclasses
 import io
 import logging
 import re
+from types import SimpleNamespace
 from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -104,6 +107,7 @@ from ..weather_fx import SKIES
 from .. import sponsors as sponsor_data
 from ..sponsor_stories import annual_story as sponsor_annual_story
 from ..sponsor_stories import feature_story as sponsor_feature_story
+from ..sponsor_stories import weekly_preview_story as sponsor_preview_story
 from ..sponsor_stories import weekly_story as sponsor_weekly_story
 from ..sponsor_stories import WEB_PAGE as SPONSOR_WEB_PAGE
 from ..sponsor_stories import reel_video as sponsor_reel_video
@@ -203,6 +207,8 @@ FORMAT_CHOICES = [
     app_commands.Choice(name="Yhteistyö: väyläisännän esittely (esittelyvuoro tai valittu isäntä)", value="yhteistyo"),
     app_commands.Choice(name="Yhteistyö vuosikooste: kaikki väyläisännät yhdessä tarinassa", value="yhteistyo_vuosi"),
     app_commands.Choice(name="Yhteistyö viikkari: tämän viikkokisan isäntä ja logo", value="yhteistyo_viikkari"),
+    app_commands.Choice(name="Viikkarin ennakko: aika, ilmoittautuneet / vapaat paikat, isäntä ja linkki",
+                        value="viikkari_ennakko"),
     app_commands.Choice(name="Yhteistyö video: väyläisäntien Reels-videot kansioon (ilman ääntä)", value="yhteistyo_video"),
     app_commands.Choice(name="Yhteistyö nettisivu: väyläisäntien kortit Ratakumppanit-sivulle (PNG)", value="yhteistyo_netti"),
     app_commands.Choice(name="Yhteystesti: tarkista Instagram- ja Facebook-yhteys (ei julkaise mitään)", value="testi"),
@@ -533,20 +539,33 @@ class Social(commands.Cog):
         return None
 
     def weekly_story(self, row: "CompRow", results: "CompetitionResults", report: str = "", hosts=None,
-                     season: list[str] | None = None) -> Story:
+                     season: list[str] | None = None, logo: str = "") -> Story:
         """Tulosvideo (tarina) ja sen pysäytyskuva Facebook-sivun julkaisuun. Saatetekstinä raportti,
-        kuvassa lopuksi kiitos viikon isännälle isolla ja kauden muut isännät pienemmällä."""
+        kuvassa lopuksi kiitos viikon isännälle isolla (ja logo) ja kauden muut isännät pienemmällä."""
         story = weekly_results_story(self.brand, results, row.start_at, row.url, report=report, hosts=hosts,
-                                     season=season)
+                                     season=season, logo=logo)
         still = weekly_results_story(self.brand, results, row.start_at, row.url, animate=False, report=report,
-                                     hosts=hosts, season=season)
+                                     hosts=hosts, season=season, logo=logo)
         story.still = still.data
         return story
+
+    async def host_logo(self, hosts) -> str:
+        """Viikon isännän logon polku väyläisäntäkansiosta (vain yksi isäntä), muuten ""."""
+        if not hosts or len(hosts) != 1:
+            return ""
+        try:
+            folder = await self.sponsor_folder()
+        except Exception as exc:     # kansio ei auennut: tulostarina tehdään ilman logoa
+            log.warning("Väyläisäntäkansio ei auennut: %s", exc)
+            return ""
+        s = sponsor_data.find_sponsor(folder.sponsors, hosts[0].name, hosts[0].hole)
+        return str(s.logo) if s is not None else ""
 
     async def build_weekly(self, row: "CompRow", results: "CompetitionResults") -> Story:
         hosts, season = await self.weekly_hosts(row, results)
         report = await self.weekly_report(row, results, hosts, season)
-        return await asyncio.to_thread(self.weekly_story, row, results, report, hosts, season)
+        logo = await self.host_logo(hosts)
+        return await asyncio.to_thread(self.weekly_story, row, results, report, hosts, season, logo)
 
     async def publish_weekly_results(self, row: "CompRow", results: "CompetitionResults") -> bool:
         """Kotiradan viikkarin raportti Discordiin, Instagramiin ja Facebook-sivulle.
@@ -740,6 +759,35 @@ class Social(commands.Cog):
             done = done or ok
         return bool(done)
 
+    async def next_weekly_row(self, comp: str | None = None) -> "CompRow | None":
+        """Tuleva kotiradan viikkari: annettu kisa (numero, linkki tai päivä) tai seuraava 14 päivän sisällä."""
+        rows = [r for r in await self.home_competitions(14) if self.is_home_weekly(r)]
+        if not comp:
+            return rows[0] if rows else None
+        day = parse_day(comp, self.bot.now())
+        m = re.search(r"(\d{5,})", comp)
+        for r in rows:
+            if (day is not None and r.start_at and r.start_at.date() == day.date()) or (m and r.id == m.group(1)):
+                return r
+        return await self.db.get_competition(m.group(1)) if m else None
+
+    async def build_weekly_preview(self, comp: str | None = None) -> tuple[list[Story], str]:
+        """Viikkarin ennakkotarina: aika, ilmoittautuneet / maksimi, vapaat paikat, isäntä ja logo, tervetuloa.
+        Ilmoittautumislinkki on saatetekstissä (Instagramin rajapinta ei lisää linkkitarraa)."""
+        row = await self.next_weekly_row(comp)
+        if row is None:
+            return [], ("Tulevaa kotiradan viikkaria ei löytynyt (14 päivän sisällä). Anna kisan numero tai linkki "
+                        "Metrixistä tai pelipäivä (esim. 14.6.2026).")
+        hosts, _ = await self.weekly_hosts(row, SimpleNamespace(name=row.name))
+        s = None
+        if hosts:
+            folder = await self.sponsor_folder()
+            s = next((x for h in hosts if (x := sponsor_data.find_sponsor(folder.sponsors, h.name, h.hole))), None)
+        when = fmt_short(row.start_at) if row.start_at else row.date_raw
+        story = await render.run(sponsor_preview_story, self.brand, clean_title(row.name), when, row.registered,
+                                 row.max_players, s, row.url, True, None, self.bot.config.sponsor_style)
+        return [story], ""
+
     async def home_weekly_soon(self, days: int = 7) -> bool:
         """Onko kotiradalla viikkari seuraavan `days` päivän aikana (= viikkarikausi)."""
         return any(self.is_home_weekly(c) for c in await self.home_competitions(days))
@@ -902,7 +950,7 @@ class Social(commands.Cog):
             return
         # tervehdykset ja kävijäraportit kelikanavalle, muut tuloskanavalle
         channel = "social" if fmt_ in ("keli", "juhla", "kavijat_viikko", "kavijat_kk", "kavijat_kausi") else "results"   # kausi: tuloskanava
-        feed = fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi", "yhteistyo", "yhteistyo_vuosi")
+        feed = fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi", "yhteistyo", "yhteistyo_vuosi")   # ennakko: vain tarina
         if fmt_ in ("yhteistyo_video", "yhteistyo_netti"):
             target = "esikatselu"     # ladataan käsin (Instagram omalla musiikilla, nettisivu Google Sitesiin)
         await self._deliver(interaction, stories, target, feed=feed, channel=channel, carousel=fmt_ == "kausi")
@@ -932,6 +980,8 @@ class Social(commands.Cog):
             return await self.build_sponsor_reels(isanta)
         if fmt_ == "yhteistyo_netti":
             return await self.build_sponsor_web(isanta)
+        if fmt_ == "viikkari_ennakko":
+            return await self.build_weekly_preview(kisa.strip() if kisa else None)
         if fmt_ == "yhteistyo_viikkari":
             found = await self.latest_home_weekly(kisa.strip() if kisa else None)
             if found is None:

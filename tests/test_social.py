@@ -388,7 +388,7 @@ def test_julkaisu_command_tree():
 
     assert {c.value for c in FORMAT_CHOICES} == {"aktiivisuus", "tulokset", "viikko", "viikkari", "kisat", "keli", "juhla", "tapahtuma",
                                                      "kausi", "kavijat_viikko", "kavijat_kk", "kavijat_kausi", "yhteistyo",
-                                                     "yhteistyo_vuosi", "yhteistyo_viikkari", "yhteistyo_netti", "yhteistyo_video", "testi"}
+                                                     "yhteistyo_vuosi", "yhteistyo_viikkari", "yhteistyo_netti", "yhteistyo_video", "viikkari_ennakko", "testi"}
     assert [c.value for c in TARGET_CHOICES] == ["esikatselu", "discord", "instagram", "facebook", "molemmat"]
     names = {c.name for c in Social.__cog_app_commands__} | {c.name for c in CompetitionDay.__cog_app_commands__}
     assert "julkaisu" in names and not names & {"tarina", "testitulokset", "testiaktiivisuusjulkaisu"}

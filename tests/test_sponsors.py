@@ -276,3 +276,74 @@ async def test_reels_saved_to_folder(db, now, tmp_path, monkeypatch):
     got, _ = await cog.build_format("yhteistyo_video")
     assert sorted(p.name for p in (tmp_path / "videot").iterdir()) == ["reel_1.mp4", "reel_3.mp4"]
     assert len(got) == 1 and "reel_3.mp4" in got[0].caption
+
+
+def test_weekly_preview_story(tmp_path):
+    """Viikkarin ennakko: ilmoittautuneet / maksimi, vapaat paikat, isäntä, tervetuloa ja linkki saatteessa."""
+    _logo(tmp_path / "l.png")
+    s = Sponsor(3, "Pop Pankki Lakeus", str(tmp_path / "l.png"))
+    story = sponsor_stories.weekly_preview_story(BRAND, "Ahonkylän viikkarit", "su 14.6. klo 18.00", 41, 72, s,
+                                                 "https://discgolfmetrix.com/123", animate=False)
+    assert Image.open(io.BytesIO(story.data)).size == (1080, 1920)
+    assert "ilmoittautuneena: 41, paikkoja vapaana: 31" in story.caption
+    assert "(Maksimimäärä kisaajille on 72.)" in story.caption and "discgolfmetrix.com/123" in story.caption
+    assert "Pop Pankki Lakeus" in story.caption and "Tervetuloa" in story.caption
+    # ilman tietoja (isäntä ja ilmoittautuneet puuttuvat) tarina tehdään silti
+    assert sponsor_stories.weekly_preview_story(BRAND, "Viikkari", "", None, None, animate=False).data[:4] == b"\x89PNG"
+
+
+def test_results_story_with_host_logo(tmp_path):
+    """Viikkarin tulostarinassa isännän logo kiitosrivin alla, nimen sijaan vain väylä."""
+    from lakeusbot.weekly_report import Host
+
+    _logo(tmp_path / "l.png")
+    lines = stories._podium_lines([], ["Kiitos väyläisännälle!", "Väylä 3"], ["Ilmajoen kunta"], str(tmp_path / "l.png"))
+    assert ("logo", str(tmp_path / "l.png"), "") in lines and ("host", "Väylä 3", "") in lines
+    layer, bands = stories._rows_layer(BRAND, "Tulokset", "", 0, lambda n: lines)
+    assert layer.size == (1080, 1920) and len(bands) >= 5
+    assert Host("POP Pankki Lakeus", 3).text == "POP Pankki Lakeus (väylä 3)"
+
+
+async def test_julkaisu_viikkari_ennakko(db, now, tmp_path, monkeypatch):
+    from lakeusbot import render
+    from lakeusbot.cogs import social
+    from lakeusbot.config import Config
+    from lakeusbot.weekly_report import Host
+
+    monkeypatch.setenv("DB_PATH", ":memory:")
+    monkeypatch.setenv("SPONSOR_LOGOS", str(tmp_path))
+    config = Config.load(env_file="/nonexistent", require_token=False)
+    _logo(tmp_path / "vayla_3_PopPankkiLakeus.png")
+    calls = []
+
+    async def fake_run(fn, *args):
+        calls.append((fn.__name__, args))
+        return stories.Story(b"x", "x.png", "teksti")
+
+    row = SimpleNamespace(id="555555", name="Ahonkylän viikkarit #5 ISÄNTÄNÄ: POP PANKKI LAKEUS", start_at=now,
+                          url="https://discgolfmetrix.com/555555", registered=41, max_players=72, date_raw="")
+    monkeypatch.setattr(render, "run", fake_run)
+    monkeypatch.setattr(social.Social, "brand", property(lambda self: BRAND))
+    cog = social.Social.__new__(social.Social)
+    cog.bot = SimpleNamespace(config=config, now=lambda: now, _session=None)
+    cog.db = db
+    cog._drive_synced, cog._picked_sponsor = None, None
+
+    async def no_rows(days):
+        return []
+    monkeypatch.setattr(cog, "home_competitions", no_rows)
+    got, error = await cog.build_format("viikkari_ennakko")
+    assert got == [] and "Tulevaa kotiradan viikkaria" in error
+
+    async def rows(days):
+        return [row]
+
+    async def hosts(r, res):
+        return [Host("POP Pankki Lakeus", 3)], []
+    monkeypatch.setattr(cog, "home_competitions", rows)
+    monkeypatch.setattr(cog, "is_home_weekly", lambda r: True)
+    monkeypatch.setattr(cog, "weekly_hosts", hosts)
+    got, _ = await cog.build_format("viikkari_ennakko")
+    name, args = calls[-1]
+    assert name == "weekly_preview_story" and args[3:5] == (41, 72) and args[5].hole == 3 and args[6] == row.url
+    assert await cog.host_logo([Host("POP Pankki Lakeus", 3)]) == str(tmp_path / "vayla_3_PopPankkiLakeus.png")
