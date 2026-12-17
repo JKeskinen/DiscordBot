@@ -7,7 +7,7 @@ väyläisäntäkuvien tyyliin: mustavalkoinen, tummennettu kuva radalta, otsikko
 | Komento | Mitä tekee | Milloin |
 |---|---|---|
 | `/julkaisu formaatti:Yhteistyö` | Yhden isännän esittely. `isanta:` = väylän numero tai nimi; ilman sitä esittelyvuorossa seuraava (väylä kerrallaan, kiertäen) | Viikkarikaudella, esim. kerran viikossa |
-| `/julkaisu formaatti:Yhteistyö vuosikooste` | Kaikki isännät yhdessä tarinassa: KIITOS VÄYLÄISÄNNÄT ja logot väylän mukaan | Offseason, esim. joulun alla tai ennen kauden alkua |
+| `/julkaisu formaatti:Yhteistyö vuosikooste` | Kaikki isännät yhdessä tarinassa: KIITOS VÄYLÄISÄNNÄT ja logot vaalealla paneelilla (`SPONSOR_ANNUAL=logot`) tai nimet tekstinä • välissä (`nimet`), ilman väylänumeroita | Offseason, esim. joulun alla tai ennen kauden alkua |
 | `/julkaisu formaatti:Yhteistyö video` | Reels-videot (värikuva, VÄYLÄ 3 / VÄYLÄISÄNTÄNÄ, logo lautapinnalla, lopuksi radan ja seuran logot mustalla), ilman ääntä. Tallennetaan kansioon `data/vaylaisanta-videot` käsin ladattaviksi omalla musiikilla; `isanta:` = yksi, oletus kaikki | Instagram-julkaisut, ajastus Instagramissa |
 | `/julkaisu formaatti:Yhteistyö nettisivu` | Kortit (1080×1350 PNG) nettisivun Ratakumppanit-sivulle; `isanta:` = yksi isäntä, oletus kaikki | Kun sivua päivitetään (sivu on Google Sites, joten kortit ladataan käsin) |
 | `/julkaisu formaatti:Yhteistyö viikkari` | "TÄMÄN VIIKKOKISAN ISÄNTÄNÄ", logo ja väylä. `kisa:` kuten viikkarissa (oletus viimeisin) | Tekee saman, minkä botti tekee automaattisesti viikkariraportin perään |
@@ -105,6 +105,7 @@ Ilman Drivea kansion voi täyttää käsin.
 | `SPONSOR_LOGOS` | `data/vaylaisannat` | Logokansio |
 | `SPONSOR_DRIVE_FOLDER` | tyhjä | Drive-kansion tunnus, josta logot kopioidaan |
 | `SPONSOR_STYLE` | `tumma` | Tarinoiden tyyli: tumma tai eloisa |
+| `SPONSOR_ANNUAL` | `nimet` | Vuosikooste: `logot` (vaalea paneeli) tai `nimet` (tekstinä) |
 | `SPONSOR_VIDEOS` | `data/vaylaisanta-videot` | Reels-videoiden kansio |
 | `SPONSOR_PERIOD` | tyhjä | Sopimuskausi tarinaan, esim. `2025-2027` |
 | `SPONSOR_HOUR` | `-1` | Esittelyn kellonaika viikkarikaudella, -1 = ei automaattista |

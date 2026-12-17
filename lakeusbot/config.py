@@ -248,6 +248,7 @@ class Config:
     sponsor_logos: str = "data/vaylaisannat"   # logot: vayla_<numero>_<nimi>.png; puuttuva kansio = ei isäntiä
     sponsor_drive_folder: str = ""       # Google Drive -kansion tunnus, josta logot kopioidaan; tyhjä = ei kopiointia
     sponsor_videos: str = "data/vaylaisanta-videot"   # Reels-videot (ilman ääntä) käsin ladattaviksi
+    sponsor_annual_logos: bool = False   # vuosikooste: logot valkoisilla korteilla (true) tai nimet tekstinä
     sponsor_style: str = "tumma"         # Instagram-tarinoiden tyyli: tumma (mustavalkoinen kuva) tai eloisa (värikuva)
     sponsor_period: str = ""             # sopimuskausi tarinaan, esim. 2025-2027; tyhjä = ei näytetä
     sponsor_hour: int = -1               # väyläisännän esittely viikkarikaudella tähän aikaan, -1 = ei automaattista
@@ -356,6 +357,7 @@ class Config:
             sponsor_drive_folder=os.environ.get("SPONSOR_DRIVE_FOLDER", "").strip(),
             sponsor_period=os.environ.get("SPONSOR_PERIOD", "").strip(),
             sponsor_style=(os.environ.get("SPONSOR_STYLE", "").strip().lower() or "tumma"),
+            sponsor_annual_logos=os.environ.get("SPONSOR_ANNUAL", "").strip().lower() == "logot",
             sponsor_videos=os.environ.get("SPONSOR_VIDEOS", "").strip() or "data/vaylaisanta-videot",
             sponsor_hour=_int("SPONSOR_HOUR", -1),
             sponsor_days=_weekdays("SPONSOR_DAYS", (2,)),

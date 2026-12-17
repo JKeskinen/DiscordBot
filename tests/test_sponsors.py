@@ -73,7 +73,7 @@ def test_captions():
     text = sponsors.feature_caption(s, "Ahonkylä Disc Golf", "Lakeus Disc Golf", "2025-2027", "#lakeusdiscgolf")
     assert text.startswith("Väyläisäntä 2025–2027: POP Pankki Lakeus") and "väylä 3" in text
     annual = sponsors.annual_caption([Sponsor(1, "Ilmajoki", ""), s], "Ahonkylä Disc Golf", "Lakeus Disc Golf")
-    assert "Väylä 1: Ilmajoki\nVäylä 3: POP Pankki Lakeus" in annual
+    assert "Ilmajoki • POP Pankki Lakeus" in annual and "Väylä 1" not in annual
     weekly = sponsors.weekly_caption(s, "Ahonkylän viikkarit #11 su 20.9.")
     assert weekly.startswith("Tämän viikkokisan isäntänä: POP Pankki Lakeus (väylä 3).")
 
@@ -103,7 +103,7 @@ def test_stories_render(tmp_path):
     week = sponsor_stories.weekly_story(BRAND, items[0], "Ahonkylän viikkarit #11", animate=False)
     assert week.filename.startswith("viikkarin-isanta") and "Tämän viikkokisan isäntänä" in week.caption
     annual = sponsor_stories.annual_story(BRAND, items, "Ahonkylä Disc Golf", animate=False)
-    assert annual.filename == "vaylaisannat.png" and "Väylä 9: Isäntä 9" in annual.caption
+    assert annual.filename == "vaylaisannat.png" and "Isäntä 8 • Isäntä 9" in annual.caption
     # rikkinäinen logo ei kaada tarinaa
     (tmp_path / "rikki.png").write_bytes(b"ei kuva")
     assert sponsor_stories.feature_story(BRAND, Sponsor(5, "Rikki", str(tmp_path / "rikki.png")), "Rata",
@@ -347,3 +347,22 @@ async def test_julkaisu_viikkari_ennakko(db, now, tmp_path, monkeypatch):
     name, args = calls[-1]
     assert name == "weekly_preview_story" and args[3:5] == (41, 72) and args[5].hole == 3 and args[6] == row.url
     assert await cog.host_logo([Host("POP Pankki Lakeus", 3)]) == str(tmp_path / "vayla_3_PopPankkiLakeus.png")
+
+
+def test_name_lines_keep_names_whole():
+    names = ["Ilmajoen kunta", "Grillisepat", "POP Pankki Lakeus", "Hautala Service", "Ideapark Seinäjoki",
+             "Stark Seinäjoki", "Kaivinkoneurakointi Juha Ylinen", "Palon Katsastus Oy"]
+    lines = sponsor_stories.name_lines(names, 64)
+    assert [n for line in lines for n in line] == names and len(lines) > 1
+
+
+def test_annual_with_logo_panel(tmp_path):
+    items = []
+    for i in (1, 2, 3):
+        _logo(tmp_path / f"l{i}.png")
+        items.append(Sponsor(i, f"Isäntä {i}", str(tmp_path / f"l{i}.png")))
+    items.append(Sponsor(4, "Ei logoa", str(tmp_path / "puuttuu.png")))
+    parts = sponsor_stories.annual_items(BRAND, items, "2025-2027", logos=True)
+    assert len([p for p in parts if p.effect == "pop"]) == 3            # puuttuva logo jää pois
+    story = sponsor_stories.annual_story(BRAND, items, "Rata", animate=False, logos=True)
+    assert Image.open(io.BytesIO(story.data)).size == (1080, 1920)

@@ -6,7 +6,7 @@ radan logot.
 
     feature_story()   yksi isäntä: "VÄYLÄISÄNTÄ 2025–2027", logo, "#6 VÄYLÄ"
     weekly_story()    viikkariraportin yhteyteen: "TÄMÄN VIIKKOKISAN ISÄNTÄNÄ", logo, nimi, väylä
-    annual_story()    vuosikooste: "KIITOS VÄYLÄISÄNNÄT", kaikkien isäntien logot ruudukossa
+    annual_story()    vuosikooste: "KIITOS VÄYLÄISÄNNÄT", isäntien nimet (• välissä) tai logot vaalealla paneelilla
 
 Video (15 s): kuva radalta näkyy ensin kirkkaana ja tummuu, otsikko nousee esiin, logo
 ponnahtaa esiin ja sen yli kulkee valon välähdys, väylä ja alareunan logot tulevat perään.
@@ -51,14 +51,13 @@ from .stories import (
 SHADOW_ALPHA = 170
 LOGO_MAX = (820, 430)          # isännän logo yhden isännän tarinassa (leveys, korkeus)
 FOOTER_LOGO_H = 112            # seuran ja radan logo alareunassa
-GRID_GAP = 22
 TEXT_START = 0.35              # s tummennuksen alusta, kun otsikko alkaa tulla esiin
 STEP = 0.45                    # s elementtien välillä
 RISE = 0.6                     # s yhden elementin esiin tulo
 POP = 0.75                     # s logon ponnahdus
 SHINE_AFTER = 0.9              # s logon esiin tulosta valon välähdykseen
 SHINE_FOR = 1.1                # s välähdyksen kesto
-GRID_STAGGER = 0.2             # s vuosikoosteen logojen välillä
+GRID_STAGGER = 0.2             # s vuosikoosteen nimirivien välillä
 
 
 # ------------------------------------------------------------------ #
@@ -318,59 +317,97 @@ def weekly_items(brand: Brand, s: Sponsor, competition: str = "") -> list[Item]:
     return _stack(blocks, brand)
 
 
-def _grid_cell(s: Sponsor, w: int, h: int) -> Image.Image:
-    """Vuosikoosteen ruutu: logo ilman taustaa ja alla "VÄYLÄ n"."""
-    label_h = max(34, h // 5)
-    cell = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    logo = _load_logo(s.logo)
-    if logo is not None:
-        pad = 10
-        box = (w - 2 * pad, h - label_h - 2 * pad)
-        logo = logo.copy()
-        k = min(box[0] / logo.width, box[1] / logo.height)
-        logo = logo.resize((max(1, round(logo.width * k)), max(1, round(logo.height * k))), Image.Resampling.LANCZOS)
-        if logo.getchannel("A").getextrema()[0] >= 250:
-            logo = _rounded(logo, 12)
-        cell.alpha_composite(logo, ((w - logo.width) // 2, pad + (box[1] - logo.height) // 2))
-    d = ImageDraw.Draw(cell)
-    font = _font(max(20, label_h - 12), True)
-    hole, word = f"#{s.hole} ", "VÄYLÄ"
-    x = (w - d.textlength(hole + word, font=font)) / 2
-    d.text((x, h - label_h), hole, font=font, fill=_ACCENT[0])
-    d.text((x + d.textlength(hole, font=font), h - label_h), word, font=font, fill=TEXT)
-    return _shadowed(cell, blur=6, offset=3)
+NAME_SEP = " • "
 
 
-_ACCENT = [(255, 205, 0)]
+def name_lines(names: list[str], size: int, max_width: int = WIDTH - 2 * MARGIN) -> list[list[str]]:
+    """Nimet riveiksi niin, että rivi katkeaa vain nimien välistä (nimi ei koskaan katkea)."""
+    font = _font(size, True)
+    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    lines: list[list[str]] = []
+    for name in names:
+        if lines and probe.textlength(NAME_SEP.join(lines[-1] + [name]), font=font) <= max_width:
+            lines[-1].append(name)
+        else:
+            lines.append([name])
+    return lines
 
 
-def annual_items(brand: Brand, sponsors: list[Sponsor], period: str = "") -> list[Item]:
+def _name_row(names: list[str], size: int, accent) -> Image.Image:
+    parts: list[tuple[str, tuple]] = []
+    for i, name in enumerate(names):
+        if i:
+            parts.append((NAME_SEP, accent))
+        parts.append((name, TEXT))
+    return _words(parts, size)
+
+
+PANEL_ALPHA = 225                # vuosikoosteen logopaneelin vaaleus (0–255): kuva näkyy läpi hieman
+
+
+def _logo_panel(sponsors: list[Sponsor], top: int, bottom: int, start: float) -> list[Item]:
+    """Vaalea, hieman läpikuultava paneeli ja sen päällä logot alkuperäisissä väreissä (ilman väylänumeroita)."""
+    logos = [lg for lg in (_load_logo(sp.logo, dark=False) for sp in sponsors) if lg is not None]
+    if not logos:
+        return []
+    margin, pad, gap = 60, 40, 30
+    n = len(logos)
+    cols = 1 if n <= 1 else 2 if n <= 6 else 3
+    rows = math.ceil(n / cols)
+    panel_w = WIDTH - 2 * margin
+    cell_w = (panel_w - 2 * pad - gap * (cols - 1)) // cols
+    cell_h = min(round(cell_w * 0.55), (bottom - top - 2 * pad - gap * (rows - 1)) // rows)
+    panel_h = 2 * pad + rows * cell_h + gap * (rows - 1)
+    y_panel = top + max(0, (bottom - top - panel_h) // 2)
+    panel = Image.new("RGBA", (panel_w, panel_h), (255, 255, 255, PANEL_ALPHA))
+    items = [Item(_shadowed(_rounded(panel, 36), blur=14, offset=6), margin - 14, y_panel - 14, start, "rise")]
+    for i, logo in enumerate(logos):
+        r, c = divmod(i, cols)
+        in_row = min(cols, n - r * cols)                # vajaa viimeinen rivi keskelle
+        x0 = (WIDTH - (in_row * cell_w + gap * (in_row - 1))) // 2
+        k = min(cell_w * 0.9 / logo.width, cell_h * 0.85 / logo.height)
+        img = logo.resize((max(1, round(logo.width * k)), max(1, round(logo.height * k))), Image.Resampling.LANCZOS)
+        x = x0 + c * (cell_w + gap) + (cell_w - img.width) // 2
+        y = y_panel + pad + r * (cell_h + gap) + (cell_h - img.height) // 2
+        items.append(Item(img, x, y, start + 0.3 + i * GRID_STAGGER, "pop"))
+    return items
+
+
+def annual_items(brand: Brand, sponsors: list[Sponsor], period: str = "", logos: bool = False) -> list[Item]:
+    """KIITOS VÄYLÄISÄNNÄT, kausi ja isäntien nimet tekstinä (• välissä), väylän mukaisessa järjestyksessä.
+    `logos` = nimien sijaan logot vaalealla paneelilla alkuperäisissä väreissä (ilman väylänumeroita)."""
     head = [(_words([("KIITOS", TEXT)], 80), 0, "now", False), (_title(brand, "VÄYLÄ", "ISÄNNÄT", 112), 0, "now", False)]
     if period:
         head.append((_period(brand, period, 62), 4, "now", False))
     items = _stack(head, brand)
     footer = items.pop() if _footer_logos(brand) is not None else None
-    top = items[-1].y + items[-1].img.height + 40
-    bottom = (footer.y if footer else SAFE_BOTTOM) - 40
-    _ACCENT[0] = brand.accent
-    n = len(sponsors)
-    cols = 1 if n <= 1 else 2 if n <= 4 else 3 if n <= 12 else 4
-    rows = max(1, math.ceil(n / cols))
-    cell_w = (WIDTH - 2 * 70 - GRID_GAP * (cols - 1)) // cols
-    cell_h = min(round(cell_w * 0.72), (bottom - top - GRID_GAP * (rows - 1)) // rows)
-    grid_h = rows * cell_h + GRID_GAP * (rows - 1)
-    y0 = top + max(0, (bottom - top - grid_h) // 2)
+    shift = items[0].y - (SAFE_TOP + 20)                 # otsikko ylös, nimille / logoille tilaa
+    for it in items:
+        it.y -= shift
+    top = items[-1].y + items[-1].img.height + 70
+    bottom = (footer.y if footer else SAFE_BOTTOM) - 60
     start = items[-1].start + STEP
-    for i, s in enumerate(sponsors):
-        r, c = divmod(i, cols)
-        in_row = min(cols, n - r * cols)                # vajaa viimeinen rivi keskelle
-        x0 = (WIDTH - (in_row * cell_w + GRID_GAP * (in_row - 1))) // 2
-        cell = _grid_cell(s, cell_w, cell_h)
-        pad = (cell.width - cell_w) // 2
-        items.append(Item(cell, x0 + c * (cell_w + GRID_GAP) - pad, y0 + r * (cell_h + GRID_GAP) - pad,
-                          start + i * GRID_STAGGER, "pop"))
+    if logos:
+        grid = _logo_panel(sponsors, top, bottom, start)
+        items += grid
+        if footer is not None:
+            footer.start = start + len(grid) * GRID_STAGGER + 0.2
+            items.append(footer)
+        return items
+    names = list(dict.fromkeys(s.name for s in sponsors))      # sama isäntä kahdella väylällä kerran
+    gap = 28
+    for size in (72, 64, 58, 52, 46, 40, 36, 32):
+        lines = name_lines(names, size)
+        rows = [_name_row(line, size, brand.accent) for line in lines]
+        height = sum(r.height for r in rows) + gap * (len(rows) - 1)
+        if height <= bottom - top:
+            break
+    y = top + max(0, (bottom - top - height) // 2)
+    for i, row in enumerate(rows):
+        items.append(Item(row, (WIDTH - row.width) // 2, y, start + i * GRID_STAGGER, "rise"))
+        y += row.height + gap
     if footer is not None:
-        footer.start = start + n * GRID_STAGGER + 0.2
+        footer.start = start + len(rows) * GRID_STAGGER + 0.2
         items.append(footer)
     return items
 
@@ -544,10 +581,10 @@ def weekly_story(brand: Brand, s: Sponsor, competition: str = "", animate: bool 
 
 
 def annual_story(brand: Brand, sponsors: list[Sponsor], course: str, period: str = "", animate: bool = True,
-                 today: date | None = None, style: str = "tumma") -> Story:
+                 today: date | None = None, style: str = "tumma", logos: bool = False) -> Story:
     """Vuosikooste: kaikki isännät yhdessä tarinassa."""
     caption = annual_caption(sponsors, course, brand.club_name, period, brand.hashtag)
-    return _story(brand, annual_items(brand, sponsors, period), "vaylaisannat", caption, animate, today, style)
+    return _story(brand, annual_items(brand, sponsors, period, logos), "vaylaisannat", caption, animate, today, style)
 
 
 

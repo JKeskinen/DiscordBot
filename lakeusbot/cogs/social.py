@@ -724,7 +724,7 @@ class Social(commands.Cog):
             return [], self._no_sponsors(folder)
         cfg = self.bot.config
         return [await render.run(sponsor_annual_story, self.brand, folder.sponsors, cfg.home_course,
-                                 cfg.sponsor_period, True, None, cfg.sponsor_style)], ""
+                                 cfg.sponsor_period, True, None, cfg.sponsor_style, cfg.sponsor_annual_logos)], ""
 
     async def weekly_host_story(self, row: "CompRow", results: "CompetitionResults",
                                 hosts=None) -> tuple[Story | None, str]:

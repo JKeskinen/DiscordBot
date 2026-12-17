@@ -198,10 +198,10 @@ def feature_caption(s: Sponsor, course: str, club: str, period: str = "", club_t
 
 
 def annual_caption(sponsors: list[Sponsor], course: str, club: str, period: str = "", club_tag: str = "") -> str:
-    """Vuosikooste: kaikki isännät väylän mukaan."""
+    """Vuosikooste: kaikki isännät (nimet • välissä, ilman väylänumeroita)."""
     head = f"Kiitos väyläisännät {period_text(period)}!" if period else "Kiitos väyläisännät!"
     lines = [head, ""]
-    lines += [f"Väylä {s.hole}: {s.name}" for s in sponsors]
+    lines.append(" • ".join(dict.fromkeys(s.name for s in sponsors)))
     lines += ["", f"Teidän ansiostanne {course} kehittyy ja pelaajat pääsevät heittämään. "
                   f"Kiitos, että olette mukana {club}in matkassa!", "", _tags(club_tag)]
     return "\n".join(lines)
