@@ -24,7 +24,7 @@ for n in range(1,19):
     else:
         aihe=f'V%C3%A4yl%C3%A4is%C3%A4nnyys%2C%20v%C3%A4yl%C3%A4%20{n}'
         isanta=f'<div class="isanta">Väyläisäntä haussa<b><a href="mailto:{POSTI}?subject={aihe}" target="_blank" rel="noopener">Ota yhteyttä</a></b></div>'
-    kortit.append(f'''<li class="v" id="v{n}"><div class="otsa"><span class="nro">VÄYLÄ {n}</span><span class="tiedot">PAR {v['par']} · {v['m']} M</span></div>
+    kortit.append(f'''<li class="v" id="v{n}"><div class="otsa"><span class="nro">VÄYLÄ <b>{n}</b></span><span class="tiedot">PAR {v['par']} · {v['m']} M</span></div>
 <div class="taulu"><img src="{kuva(n)}" alt="Väylän {n} opastaulu: par {v['par']}, {v['m']} m" width="360" height="513"></div>
 <button class="video" data-yt="{yt}" aria-label="Toista väylän {n} esittelyvideo"><img src="https://i.ytimg.com/vi/{yt}/hqdefault.jpg" alt="" loading="lazy"><span class="play"><span></span></span></button>
 {isanta}</li>''')
@@ -32,14 +32,14 @@ CSS="""*{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:#111;color:#f9f9f9;font:3.8vw/1.4 Comfortaa,system-ui,sans-serif;overflow:hidden}
 a{color:#f5c500}
 .sarake{padding:3vw 3vw 4vw}
-h2{font:800 6vw/7vw 'League Spartan',sans-serif;margin:0 0 1vw;letter-spacing:.02em;height:7vw}
 .ali{color:#b9bcb8;margin:0 0 3vw;font-size:3.2vw;line-height:4.5vw;height:4.5vw}
 .pikat{display:grid;grid-template-columns:repeat(9,1fr);gap:1.6vw;margin:0 0 6vw}
 .pikat a{display:flex;align-items:center;justify-content:center;height:8.4vw;border-radius:50%;background:#1d1f1c;border:.25vw solid #2c2f2a;color:#fff;font:700 3.4vw/1 'League Spartan',sans-serif;text-decoration:none;transition:background .2s,color .2s}
 .pikat a:hover,.pikat a:focus-visible{background:#fff;color:#111;outline:none}
 .lista{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:7vw 3vw}
 .otsa{display:flex;align-items:baseline;gap:1.6vw;height:6vw;margin-bottom:1.5vw;white-space:nowrap;overflow:hidden}
-.nro{font:800 5vw/6vw 'League Spartan',sans-serif;color:#f5c500}
+.nro{font:800 5vw/6vw 'League Spartan',sans-serif;color:#fff}
+.nro b{color:#f5c500;font-weight:inherit}
 .tiedot{font:700 2.6vw/1 'League Spartan',sans-serif;color:#b9bcb8;letter-spacing:.04em}
 .taulu{height:64.85vw;border-radius:2vw;overflow:hidden;background:#181a18;box-shadow:0 1.5vw 3.5vw rgb(0 0 0/.5);margin-bottom:2vw}
 .taulu img{width:100%;height:100%;object-fit:cover;display:block}
@@ -70,7 +70,7 @@ out=f"""<!DOCTYPE html>
 <html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&family=League+Spartan:wght@700;800&display=swap" rel="stylesheet">
 <style>{CSS}</style></head><body><div class="sarake">
-<h2>VÄYLÄT 1–18</h2><p class="ali">Napauta videota, niin väylän esittely käynnistyy.</p>
+<p class="ali">Napauta videota, niin väylän esittely käynnistyy.</p>
 <nav class="pikat" aria-label="Siirry väylälle">{pikat}</nav>
 <ul class="lista" aria-label="Ahonkylän väylät 1–18">
 {chr(10).join(kortit)}
