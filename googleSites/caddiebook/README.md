@@ -19,6 +19,6 @@ Google Sites -sivun [Caddiebook](https://www.lakeusdiscgolf.com/caddiebook) väy
 
 Lisää → Upota → Upota koodi → liitä koodi. Vanhat väylälohkot (kuvat, isäntätekstit ja YouTube-videot) poistetaan; otsikko, teksti ja ratakartta jäävät Sitesin omiin lohkoihin.
 
-Kaksi väylää on vierekkäin, ja kaikki mitat skaalautuvat laatikon leveyden mukaan. Korkeus on aina noin 10,9 × leveys (esim. 600 px leveä → noin 6550 px korkea). Venytä laatikkoa alaspäin, kunnes väylän 18 isäntäteksti näkyy kokonaan. Google Sites säilyttää upotuksen kuvasuhteen mobiilissa, joten sama sopii puhelimelle.
+Kaksi väylää on vierekkäin, ja kaikki mitat skaalautuvat laatikon leveyden mukaan. Korkeus on aina noin 10,7 × leveys (esim. 600 px leveä → noin 6400 px korkea). Venytä laatikkoa alaspäin, kunnes väylän 18 isäntäteksti näkyy kokonaan. Google Sites säilyttää upotuksen kuvasuhteen mobiilissa, joten sama sopii puhelimelle.
 
 Video latautuu vasta, kun sitä napautetaan, joten sivulle ei ladata 18 YouTube-soitinta kerralla.

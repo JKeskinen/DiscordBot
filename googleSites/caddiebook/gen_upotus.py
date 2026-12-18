@@ -15,7 +15,6 @@ def kuva(n):
     im=Image.open(os.path.join(D,'opasteet',f'vayla_{n}.jpg')).convert('RGB').resize((360,513),Image.LANCZOS)
     b=io.BytesIO(); im.save(b,'WEBP',quality=74,method=6)
     return 'data:image/webp;base64,'+base64.b64encode(b.getvalue()).decode()
-pikat=''.join(f'<a href="#v{n}" data-n="{n}" aria-label="Väylä {n}">{n}</a>' for n in range(1,19))
 kortit=[]
 for n in range(1,19):
     v=vaylat[n]; yt=html.escape(v['youtube'])
@@ -33,9 +32,6 @@ html,body{margin:0;background:#111;color:#f9f9f9;font:3.8vw/1.4 Comfortaa,system
 a{color:#f5c500}
 .sarake{padding:3vw 3vw 4vw}
 .ali{color:#b9bcb8;margin:0 0 3vw;font-size:min(3.2vw,15px);line-height:4.5vw;height:4.5vw}
-.pikat{display:grid;grid-template-columns:repeat(9,1fr);grid-auto-rows:8.4vw;gap:1.6vw;margin:0 0 6vw;justify-items:center;align-items:center}
-.pikat a{display:flex;align-items:center;justify-content:center;width:min(8.4vw,48px);height:min(8.4vw,48px);border-radius:50%;background:#1d1f1c;border:.25vw solid #2c2f2a;color:#fff;font:700 min(3.4vw,17px)/1 'League Spartan',sans-serif;text-decoration:none;transition:background .2s,color .2s}
-.pikat a:hover,.pikat a:focus-visible{background:#fff;color:#111;outline:none}
 .lista{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:7vw 3vw}
 .otsa{display:flex;align-items:baseline;gap:1.6vw;height:6vw;margin-bottom:1.5vw;white-space:nowrap;overflow:hidden}
 .nro{font:800 min(5vw,26px)/6vw 'League Spartan',sans-serif;color:#fff}
@@ -63,15 +59,12 @@ v.forEach(x=>io.observe(x));setTimeout(()=>{if(!kuuli)v.forEach(x=>x.classList.a
 document.querySelectorAll('.video').forEach(b=>b.addEventListener('click',()=>{const f=document.createElement('iframe');
 f.src='https://www.youtube-nocookie.com/embed/'+encodeURIComponent(b.dataset.yt)+'?autoplay=1&rel=0&playsinline=1';
 f.allow='autoplay; encrypted-media; picture-in-picture; fullscreen';f.allowFullscreen=true;f.title=b.getAttribute('aria-label');
-b.replaceChildren(f);b.style.cursor='default'},{once:true}));
-document.querySelector('.pikat').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;e.preventDefault();
-const el=document.getElementById('v'+a.dataset.n);el.classList.add('esiin');el.scrollIntoView({behavior:'smooth',block:'start'})})}"""
+b.replaceChildren(f);b.style.cursor='default'},{once:true}));}"""
 out=f"""<!DOCTYPE html>
 <html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@400;700&family=League+Spartan:wght@700;800&display=swap" rel="stylesheet">
 <style>{CSS}</style></head><body><div class="sarake">
 <p class="ali">Napauta videota, niin väylän esittely käynnistyy.</p>
-<nav class="pikat" aria-label="Siirry väylälle">{pikat}</nav>
 <ul class="lista" aria-label="Ahonkylän väylät 1–18">
 {chr(10).join(kortit)}
 </ul>
