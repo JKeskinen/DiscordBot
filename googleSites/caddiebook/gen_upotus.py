@@ -48,7 +48,7 @@ h2{font:800 6vw/7vw 'League Spartan',sans-serif;margin:0 0 1vw;letter-spacing:.0
 .video:hover img,.video:focus-visible img{opacity:1;transform:scale(1.03)}
 .video:focus-visible{outline:.6vw solid #f5c500;outline-offset:.4vw}
 .play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center}
-.play span{width:9vw;height:9vw;border-radius:50%;background:#f5c500;display:flex;align-items:center;justify-content:center;box-shadow:0 1vw 3vw rgb(0 0 0/.5)}
+.play span{width:9vw;height:9vw;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 1vw 3vw rgb(0 0 0/.5)}
 .play span::after{content:"";border-left:2.8vw solid #111;border-top:1.8vw solid transparent;border-bottom:1.8vw solid transparent;margin-left:.7vw}
 .video iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
 .isanta{font-size:2.9vw;line-height:4vw;color:#b9bcb8;height:9vw;overflow:hidden}
