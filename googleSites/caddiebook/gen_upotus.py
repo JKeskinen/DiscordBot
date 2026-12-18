@@ -35,8 +35,8 @@ a{color:#f5c500}
 h2{font:800 6vw/7vw 'League Spartan',sans-serif;margin:0 0 1vw;letter-spacing:.02em;height:7vw}
 .ali{color:#b9bcb8;margin:0 0 3vw;font-size:3.2vw;line-height:4.5vw;height:4.5vw}
 .pikat{display:grid;grid-template-columns:repeat(9,1fr);gap:1.6vw;margin:0 0 6vw}
-.pikat a{display:flex;align-items:center;justify-content:center;height:8.4vw;border-radius:50%;background:#1d1f1c;border:.25vw solid #2c2f2a;color:#f5c500;font:700 3.4vw/1 'League Spartan',sans-serif;text-decoration:none;transition:background .2s,color .2s}
-.pikat a:hover,.pikat a:focus-visible{background:#f5c500;color:#111;outline:none}
+.pikat a{display:flex;align-items:center;justify-content:center;height:8.4vw;border-radius:50%;background:#1d1f1c;border:.25vw solid #2c2f2a;color:#fff;font:700 3.4vw/1 'League Spartan',sans-serif;text-decoration:none;transition:background .2s,color .2s}
+.pikat a:hover,.pikat a:focus-visible{background:#fff;color:#111;outline:none}
 .lista{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:7vw 3vw}
 .otsa{display:flex;align-items:baseline;gap:1.6vw;height:6vw;margin-bottom:1.5vw;white-space:nowrap;overflow:hidden}
 .nro{font:800 5vw/6vw 'League Spartan',sans-serif;color:#f5c500}
