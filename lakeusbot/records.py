@@ -55,7 +55,13 @@ def record_eligible(kind: Kind, name: str, course_id: str, layouts: tuple[str, .
     return any(p.lower() in low for p in name_patterns if p)
 
 
-_ROUND_RE = re.compile(r"^(kierros|round)\s*(\d+)\b", re.I)
+_ROUND_RE = re.compile(r"^(?:(?:kierros|round)\s*(\d+)|(\d+)\.?\s*(?:kierros|round))\b", re.I)   # "Kierros 1", "2. Kierros"
+
+
+def is_round(name: str) -> bool:
+    """Onko kisa monikierroksisen kisan kierros ("X → Kierros 1", "X → 2. Kierros")."""
+    parts = [p.strip() for p in (name or "").replace("&rarr;", "→").split("→") if p.strip()]
+    return len(parts) >= 2 and _ROUND_RE.match(parts[-1]) is not None
 
 
 def competition_title(name: str) -> str:
@@ -65,7 +71,7 @@ def competition_title(name: str) -> str:
         return ""
     parts = [p.strip() for p in name.replace("&rarr;", "→").split("→") if p.strip()]
     if len(parts) >= 2 and (m := _ROUND_RE.match(parts[-1])):
-        return f"{clean_title(parts[-2])}, kierros {m.group(2)}"
+        return f"{clean_title(parts[-2])}, kierros {m.group(1) or m.group(2)}"
     return clean_title(name)
 
 

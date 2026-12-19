@@ -168,3 +168,10 @@ def test_layout_names_from_settings(monkeypatch):
     monkeypatch.setenv("RECORD_LAYOUTS", "46755=Ahonkylä NEW 2026, 18711")
     assert cfg._layouts("RECORD_LAYOUTS", cfg.DEFAULT_LAYOUTS) == (("46755", "Ahonkylä NEW 2026"), ("18711", ""))
     assert "layout" not in record_embed([], "", None, "46755").title
+
+
+def test_round_names_both_orders():
+    assert records.competition_title("KINKKUKISA 2026 → 2. Kierros") == "KINKKUKISA 2026, kierros 2"
+    assert records.competition_title("KINKKUKISA 2026 &rarr; Kierros 1") == "KINKKUKISA 2026, kierros 1"
+    assert records.is_round("KINKKUKISA 2026 → 2. Kierros") and records.is_round("Ahonkylä Open 2026 → Kierros 1")
+    assert not records.is_round("Viikkokisat → Ahonkylän viikkarit #10") and not records.is_round("KINKKUKISA 2026")

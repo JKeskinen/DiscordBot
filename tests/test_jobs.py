@@ -92,3 +92,20 @@ async def test_club_members_update(db, now, monkeypatch):
     monkeypatch.setattr(jobs_module, "fetch_club_members", empty)
     assert await jobs.update_club_members() == 0
     assert await db.get_setting("club.metrix_members") == "1,2"  # epäonnistunut haku ei tyhjennä listaa
+
+
+async def test_round_of_multi_round_event_does_not_swap_bagtags(db, now, monkeypatch):
+    """KINKKUKISA 2026: kierros oli kisalistalla omana kisanaan, ja tagit vaihtuivat 1. kierroksen tuloksella."""
+    from lakeusbot import bagtag
+    jobs, bot = make_jobs(db, now, monkeypatch)
+    await db.upsert_competitions([comp("11", "KINKKUKISA 2026 → Kierros 1", now - timedelta(days=1))], now)
+    await db.set_setting(bagtag.MEMBERS_KEY, "m1,m2")
+
+    async def fetch(_client, comp_id):
+        res = results(comp_id)
+        res.name = "KINKKUKISA 2026 → Kierros 1"
+        return res, []
+
+    prepare(jobs, bot, monkeypatch, fetch)
+    assert await jobs.update_results() == 1
+    assert await db.bagtags(2026) == [] and not await db.bagtag_processed("11")
