@@ -102,7 +102,7 @@ async def process(db, competition_id: str, name: str, played_on: str, entries_fo
     Monikierroksisen kisan kierrokset annetaan pilkuilla: "id1,id2".
     `historical` = tasatulokset ratkaistaan pelipäivän ratingilla (jälkikäteen jaettaessa).
     """
-    if await db.bagtag_processed(competition_id.split(",")[0]):
+    if any([await db.bagtag_processed(c) for c in competition_id.split(",")]):   # mikä tahansa kierros käsitelty
         return ""
     season = int(played_on[:4])
     current = await db.bagtags(season)

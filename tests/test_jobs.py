@@ -98,31 +98,53 @@ async def test_round_of_multi_round_event_does_not_swap_bagtags(db, now, monkeyp
     """KINKKUKISA 2026: kierros oli kisalistalla omana kisanaan, ja tagit vaihtuivat 1. kierroksen tuloksella."""
     from lakeusbot import bagtag
     jobs, bot = make_jobs(db, now, monkeypatch)
-    await db.upsert_competitions([comp("11", "KINKKUKISA 2026 → Kierros 1", now - timedelta(days=1))], now)
+    names = {"11": "KINKKUKISA 2026 → Kierros 1", "12": "KINKKUKISA 2026 → 2. Kierros"}
+    await db.upsert_competitions([comp(i, n, now - timedelta(days=1, hours=int(i) - 11)) for i, n in names.items()], now)
     await db.set_setting(bagtag.MEMBERS_KEY, "m1,m2")
 
     async def fetch(_client, comp_id):
         res = results(comp_id)
-        res.name = "KINKKUKISA 2026 → Kierros 1"
+        res.name = names[comp_id]
+        return res, []
+
+    prepare(jobs, bot, monkeypatch, fetch)
+    assert await jobs.update_results() == 2
+    assert await db.bagtags(2026) == [] and not await db.bagtag_processed("11")
+
+
+async def test_weekly_series_named_kierros_is_a_normal_competition(db, now, monkeypatch):
+    """Viikkosarjan osakisa "Sarja → 5. Kierros" ei ole monikierroksisen kisan kierros: kaikki kuten ennenkin."""
+    from lakeusbot import bagtag
+    jobs, bot = make_jobs(db, now, monkeypatch)
+    await db.upsert_competitions([comp("21", "Marttilan ledikisat 2026-2027 → 5. Kierros", now - timedelta(days=1))], now)
+    await db.add_club_member("m1", "Aa Aa", now)
+    await db.set_setting(bagtag.MEMBERS_KEY, "m1,m2")
+
+    async def fetch(_client, comp_id):
+        res = results(comp_id)
+        res.name = "Marttilan ledikisat 2026-2027 → 5. Kierros"
         return res, []
 
     prepare(jobs, bot, monkeypatch, fetch)
     assert await jobs.update_results() == 1
-    assert await db.bagtags(2026) == [] and not await db.bagtag_processed("11")
+    assert await db.count_club_results() == 1 and await db.get_results("21") is not None
+    assert "results" in [k for k, _ in bot.sent]          # onnittelu palkintosijasta
+    assert [t for t, *_ in await db.bagtags(2026)] == [1, 2] and await db.bagtag_processed("21")
 
 
 async def test_round_row_posts_and_records_nothing(db, now, monkeypatch):
     """Kierros omana kisanaan: ei seurapisteitä, onnitteluja eikä tulosjulkaisua (vain arkisto)."""
     jobs, bot = make_jobs(db, now, monkeypatch)
-    await db.upsert_competitions([comp("12", "KINKKUKISA 2026 → 2. Kierros", now - timedelta(days=1))], now)
+    names = {"11": "KINKKUKISA 2026 → Kierros 1", "12": "KINKKUKISA 2026 → 2. Kierros"}
+    await db.upsert_competitions([comp(i, n, now - timedelta(days=1, hours=int(i) - 11)) for i, n in names.items()], now)
     await db.add_club_member("m1", "Aa Aa", now)
 
     async def fetch(_client, comp_id):
         res = results(comp_id)
-        res.name = "KINKKUKISA 2026 → 2. Kierros"
+        res.name = names[comp_id]
         return res, []
 
     prepare(jobs, bot, monkeypatch, fetch)
-    assert await jobs.update_results() == 1
+    assert await jobs.update_results() == 2
     assert bot.sent == [] and await db.count_club_results() == 0
-    assert await db.is_archived("12")
+    assert await db.is_archived("11") and await db.is_archived("12")

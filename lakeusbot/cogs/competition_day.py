@@ -50,6 +50,7 @@ from ..services.competition_day import (
 from ..services.http import FetchError
 from ..services.metrix_activity import ACTIVITY_URL, Activity, parse_activity
 from ..services.metrix_lists import classify
+from ..records import is_round
 from ..services.metrix_results import combine_rounds, fetch_results
 from ..services.weather import fetch_forecast
 from ..stories import Story, warm_backgrounds, competition_evening_story, competition_morning_story, competition_upcoming_story
@@ -264,22 +265,28 @@ class CompetitionDay(commands.Cog):
             first = ev.start_at.date()
             parent = await self.db.find_by_name(ev.name, datetime.combine(first - timedelta(days=ROUND_GAP_DAYS), time(), tz),
                                                 datetime.combine(first + timedelta(days=1), time(), tz))
+            # Saman päivän kierrokset ilman pääkisaa: yksi kisa (yhteistulos). Eri päivien samanniminen
+            # sarja (esim. "Sarja → 5. Kierros" ti ja to) käsitellään kuten ennenkin.
+            same_day = len(ev.round_ids) > 1 and ev.start_at.date() == ev.last_day and all(
+                is_round(a) for a in ev.round_names)
             if parent and parent.id not in ev.round_ids and parent.start_at and parent.start_at.date() <= first:
                 row = parent
-            else:
+            elif same_day:
                 # Sama valinta kuin illan julkaisussa (_enrich): ensimmäinen tietokannasta löytyvä kierros.
                 row = None
                 for rid in ev.round_ids:
                     if row := await self.db.get_competition(rid):
                         break
                 row = row or _feed_row(ev)
-            if row.id in ev.round_ids and len(ev.round_ids) > 1:
+            else:
+                row = await self.db.get_competition(ev.round_ids[-1]) or _feed_row(ev, ev.round_ids[-1])
+            if same_day and row.id in ev.round_ids:
                 # Pääkisaa ei ole kisalistalla, joten tulosajo ei vaihda tageja: vaihto kierrosten yhteistuloksesta
                 # (kerran; myös silloin, kun illan julkaisu on jo kirjannut seurapisteet).
                 await jobs.bagtag_from_rounds(ev.name, ev.round_ids, ev.last_day.isoformat())
-            if row.id in done or (row.id in ev.round_ids and done.intersection(ev.round_ids)):
+            if row.id in done or (same_day and done.intersection(ev.round_ids)):
                 continue                       # kirjattu jo (myös toisen kierroksen numerolla)
-            if row.id in ev.round_ids and len(ev.round_ids) > 1:
+            if same_day and row.id in ev.round_ids:
                 # Pääkisaa ei tunneta: yhteistulos kierroksista (ei pelkän yhden kierroksen sijoja).
                 rounds = [await self._results(rid) for rid in ev.round_ids]
                 results = combine_rounds(rounds) if None not in rounds else None
@@ -389,11 +396,11 @@ class CompetitionDay(commands.Cog):
         await self.bot.wait_until_ready()
 
 
-def _feed_row(ev: FinishedEvent) -> "CompRow":
+def _feed_row(ev: FinishedEvent, rid: str = "") -> "CompRow":
     """Tietokantarivi kisalle, jota ei ole kisalistoilla (esim. viikkari muualla kuin seuratuilla alueilla)."""
     from ..db import CompRow
 
-    rid = ev.round_ids[0]
+    rid = rid or ev.round_ids[0]
     return CompRow(rid, ev.name, f"https://discgolfmetrix.com/{rid}", "", classify("", ev.event_name, ""), "",
                    ev.start_at, None, "", "", "", "", None, "", None, None, None, None, "")
 

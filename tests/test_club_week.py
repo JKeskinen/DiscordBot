@@ -108,3 +108,15 @@ def test_two_round_event_is_one_line_per_player():
     blocks = build_week(week, {})
     assert [(p.name, p.to_par, p.place) for p in blocks[0].players] == [
         ("Harri Paavola", "-7", None), ("Jukka Harjula", "+8", None)]
+
+
+def test_weekly_series_named_kierros_stays_separate():
+    """Viikkosarjan osakisat "Sarja → 5. Kierros" (ti) ja "→ 6. Kierros" (to) ovat eri kisoja, ei yhteistulosta."""
+    page = "".join([
+        row(1, "Pekka", "Marttilan ledikisat &rarr; 5. Kierros", 901, "pelasi kierroksen: +3", "15.12.2026 18:00"),
+        row(1, "Pekka", "Marttilan ledikisat &rarr; 6. Kierros", 902, "pelasi kierroksen: +4", "17.12.2026 18:00"),
+    ])
+    now = datetime(2026, 12, 19, 22, 0, tzinfo=TZ)
+    blocks = build_week(played_between(parse_activity(f"<table>{page}</table>", TZ), week_start(now), now), {})
+    assert [(b.name, b.date_text, [p.to_par for p in b.players]) for b in blocks] == [
+        ("Marttilan ledikisat", "ti 15.12.", ["+3"]), ("Marttilan ledikisat", "to 17.12.", ["+4"])]

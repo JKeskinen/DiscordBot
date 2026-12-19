@@ -146,7 +146,7 @@ def played_between(activities: list[Activity], start: datetime, end: datetime) -
 def build_week(activities: list[Activity], results: dict[str, CompetitionResults | None]) -> list[CompetitionBlock]:
     """Ryhmittelee viikon kierrokset kisoittain. `results`: kisan id -> tulokset (sijoitusta varten).
 
-    Monikierroksisen kisan ("Kisa → Kierros 1", "Kisa → 2. Kierros") kierrokset ovat yksi lohko, ja
+    Saman päivän kierrokset ("Kisa → Kierros 1", "Kisa → 2. Kierros") ovat yksi lohko, ja
     jokaisella pelaajalla on yksi rivi: yhteistulos ja sijoitus kierrosten summasta (Metrix ei aina
     anna pääkisalle yhteistulosta). Jos jonkin kierroksen tulokset puuttuvat, tulos lasketaan
     syötteen kierrostuloksista ilman sijoitusta.
@@ -157,12 +157,12 @@ def build_week(activities: list[Activity], results: dict[str, CompetitionResults
     groups: dict[tuple, list[Activity]] = {}
     for a in sorted(activities, key=lambda a: (a.start_at.timestamp() if a.start_at else 0, a.name)):
         day = a.start_at.date() if a.start_at else None
-        key = (a.competition, "kierrokset") if is_round(a.event_name) else (a.competition, day)
+        key = (a.competition, day)
         groups.setdefault(key, []).append(a)
     blocks: list[CompetitionBlock] = []
     for acts in groups.values():
         round_ids = list(dict.fromkeys(a.competition_id for a in acts))
-        if len(round_ids) > 1:
+        if len(round_ids) > 1 and all(is_round(a.event_name) for a in acts):   # saman päivän kierrokset
             rounds = [results.get(rid) for rid in round_ids]
             res = combine_rounds(rounds) if None not in rounds else None
         else:

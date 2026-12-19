@@ -257,6 +257,7 @@ class FinishedEvent:
     last_day: date
     players: dict[str, str] = field(default_factory=dict)   # metrix_id -> nimi
     event_name: str = ""                       # syötteen koko nimi (tyypin päättelyyn)
+    round_names: list[str] = field(default_factory=list)    # kierrosten koko nimet ("Kisa → 2. Kierros")
 
 
 def finished_events(activities: list[Activity], today: date, days: int = POINTS_DAYS) -> list[FinishedEvent]:
@@ -279,6 +280,7 @@ def finished_events(activities: list[Activity], today: date, days: int = POINTS_
         ev.last_day = max(ev.last_day, d)
         if a.competition_id not in ev.round_ids:
             ev.round_ids.append(a.competition_id)
+            ev.round_names.append(a.event_name)
         if a.played:
             ev.players.setdefault(a.metrix_id, a.name)
     return [e for e in events if e.players and first_day <= e.last_day < today]
