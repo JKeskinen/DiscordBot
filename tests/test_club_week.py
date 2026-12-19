@@ -55,7 +55,7 @@ def test_week_and_winner():
     assert winners(blocks) == ["Onnittelut luokkavoitosta (MA3) Touko Sinisalmi!"]
     caption = club_week_caption(Brand("Lakeus Disc Golf"), blocks, winners(blocks))
     assert caption.startswith("Tämän viikon tuloksia seuran jäseniltä.\n\nFGK viikkarit ke 2.12.\nHarri Paavola +8")
-    assert "Karvalakki tour la 5.12.\n1. Touko Sinisalmi (MA3)" in caption
+    assert "Karvalakki tour la 5.12.\nMA3\n1. Touko Sinisalmi +9\n\nMPO\n4. Janne Sinisalmi +10\n" in caption
     assert "Hienoa suorittamista!\nOnnittelut luokkavoitosta (MA3) Touko Sinisalmi!" in caption
     assert "Onnittelut voitosta" not in caption
     story = club_week_story(Brand("Lakeus Disc Golf"), blocks, winners(blocks), animate=False)
