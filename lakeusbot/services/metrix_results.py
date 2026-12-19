@@ -210,6 +210,16 @@ def combine_rounds(rounds: list[CompetitionResults], competition_id: str = "", n
     )
 
 
+def _today() -> date:
+    return date.today()
+
+
+def in_progress(res: CompetitionResults, today: date | None = None) -> bool:
+    """Tänään pelattava kierros on kesken: jollakulla on vielä väyliä heittämättä."""
+    today = today or _today()
+    return res.date == today.isoformat() and bool(res.holes) and any(r.holes < res.holes for r in res.rows)
+
+
 def _within_days(rounds: list[CompetitionResults], days: int = ROUND_GAP_DAYS) -> bool:
     """True, jos kierrokset on pelattu lähekkäin (kisa eikä sarja). Päivämäärättömät hyväksytään."""
     try:
@@ -231,6 +241,8 @@ async def total_from_rounds(http: HttpClient, text: str, competition_id: str, de
             await asyncio.sleep(delay)
         res = parse_results_json(await http.get_text(API_URL.format(id=rid)))
         if res is None:            # kierros pelaamatta: kisa ei ole vielä valmis
+            return None
+        if in_progress(res):       # tänään pelattava kierros on vielä kesken: ei vajaata tulosta lopullisena
             return None
         rounds.append(res)
     if not _within_days(rounds):

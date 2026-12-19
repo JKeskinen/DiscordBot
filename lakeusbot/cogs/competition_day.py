@@ -267,9 +267,18 @@ class CompetitionDay(commands.Cog):
             if parent and parent.id not in ev.round_ids and parent.start_at and parent.start_at.date() <= first:
                 row = parent
             else:
-                row = await self.db.get_competition(ev.round_ids[-1]) or _feed_row(ev)
-            if row.id in done:
-                continue
+                # Sama valinta kuin illan julkaisussa (_enrich): ensimmäinen tietokannasta löytyvä kierros.
+                row = None
+                for rid in ev.round_ids:
+                    if row := await self.db.get_competition(rid):
+                        break
+                row = row or _feed_row(ev)
+            if row.id in ev.round_ids and len(ev.round_ids) > 1:
+                # Pääkisaa ei ole kisalistalla, joten tulosajo ei vaihda tageja: vaihto kierrosten yhteistuloksesta
+                # (kerran; myös silloin, kun illan julkaisu on jo kirjannut seurapisteet).
+                await jobs.bagtag_from_rounds(ev.name, ev.round_ids, ev.last_day.isoformat())
+            if row.id in done or (row.id in ev.round_ids and done.intersection(ev.round_ids)):
+                continue                       # kirjattu jo (myös toisen kierroksen numerolla)
             if row.id in ev.round_ids and len(ev.round_ids) > 1:
                 # Pääkisaa ei tunneta: yhteistulos kierroksista (ei pelkän yhden kierroksen sijoja).
                 rounds = [await self._results(rid) for rid in ev.round_ids]
@@ -384,7 +393,7 @@ def _feed_row(ev: FinishedEvent) -> "CompRow":
     """Tietokantarivi kisalle, jota ei ole kisalistoilla (esim. viikkari muualla kuin seuratuilla alueilla)."""
     from ..db import CompRow
 
-    rid = ev.round_ids[-1]
+    rid = ev.round_ids[0]
     return CompRow(rid, ev.name, f"https://discgolfmetrix.com/{rid}", "", classify("", ev.event_name, ""), "",
                    ev.start_at, None, "", "", "", "", None, "", None, None, None, None, "")
 

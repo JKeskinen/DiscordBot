@@ -54,7 +54,7 @@ from .services import metrix_lists, pdga_cache, pdga_discs
 from .services.metrix_club import fetch_club_members
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
-from .services.metrix_results import fetch_results, fetch_results_with_rounds
+from .services.metrix_results import fetch_results, fetch_results_with_rounds, in_progress
 from . import bagtag, records
 from .records import RecordNews
 from .weekly_report import clean_title
@@ -347,10 +347,15 @@ class Jobs(commands.Cog):
                 continue
             found += 1
             played.update(r.metrix_id for r in results.rows if r.metrix_id in members)
-            await self.db.save_results(results, now)
+            if not records.is_round(results.name or row.name):
+                await self.db.save_results(results, now)
+            if records.is_round(results.name or row.name) and in_progress(results, now.date()):
+                continue                       # kierros kesken: haetaan uudelleen myöhemmin
             if records.is_round(results.name or row.name):
                 # Monikierroksisen kisan kierros omana kisanaan listalla: vain arkistoon (rataennätys).
-                # Seurapisteet, onnittelut, tulosjulkaisut ja bagtagit tulevat pääkisan yhteistuloksesta.
+                # Seurapisteet, onnittelut, tulosjulkaisut ja bagtagit tulevat pääkisan yhteistuloksesta
+                # (tai yön seurapisteajosta kierrosten yhteistuloksella, jos pääkisaa ei ole listalla).
+                # Tuloksia ei tallenneta tuloslistoihin (/tulokset), ettei kierroksen sijoja näytetä kisan sijoina.
                 news = await self._archive(row, results, now)
                 await self.db.mark([row.id], "results_posted")
                 if news and (news.new or news.tied):
@@ -415,8 +420,8 @@ class Jobs(commands.Cog):
             except (FetchError, ValueError) as exc:
                 log.warning("Kierroksen tulosten haku epäonnistui (%s): %s", rid, exc)
                 continue
-            if res is None:
-                continue
+            if res is None or in_progress(res, now.date()):
+                continue                       # kesken olevaa kierrosta ei arkistoida (haetaan uudelleen myöhemmin)
             news = await self._archive(row, res, now)
             if news and (news.new or news.tied):
                 lines.append(f"{clean_title(res.name or row.name)}: {news.line}")
@@ -448,6 +453,22 @@ class Jobs(commands.Cog):
                 await self.bot.send_to("results", content=text)
         except Exception:
             log.exception("Bagtagien päivitys epäonnistui (%s)", row.id)
+
+    async def bagtag_from_rounds(self, name: str, round_ids: list[str], played_on: str) -> None:
+        """Bagtagit monikierroksisen kisan kierrosten yhteistuloksesta, kun pääkisaa ei ole kisalistalla.
+
+        Vaatii, että kaikki kierrokset on arkistoitu. Kisa käsitellään vain kerran (ensimmäisen kierroksen numerolla).
+        """
+        try:
+            if not all([await self.db.is_archived(r) for r in round_ids]):
+                return
+            totals = await self.db.round_totals(round_ids)
+            text = await bagtag.process(self.db, ",".join(round_ids), clean_title(name), played_on,
+                                        lambda members, tags, ratings: bagtag.entries_from_totals(totals, members, tags, ratings))
+            if text:
+                await self.bot.send_to("results", content=text)
+        except Exception:
+            log.exception("Bagtagien päivitys epäonnistui (%s)", name)
 
     async def _archive(self, row: "CompRow", results, now) -> "RecordNews | None":
         """Tulosarkisto ja rataennätys (records.py). Virhe ei estä tulosten julkaisua."""
