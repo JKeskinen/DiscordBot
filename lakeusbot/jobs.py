@@ -348,6 +348,14 @@ class Jobs(commands.Cog):
             found += 1
             played.update(r.metrix_id for r in results.rows if r.metrix_id in members)
             await self.db.save_results(results, now)
+            if records.is_round(results.name or row.name):
+                # Monikierroksisen kisan kierros omana kisanaan listalla: vain arkistoon (rataennätys).
+                # Seurapisteet, onnittelut, tulosjulkaisut ja bagtagit tulevat pääkisan yhteistuloksesta.
+                news = await self._archive(row, results, now)
+                await self.db.mark([row.id], "results_posted")
+                if news and (news.new or news.tied):
+                    await self.bot.send_to("results", content=f"{clean_title(results.name or row.name)}: {news.line}")
+                continue
             # Kierroksista laskettua yhteistulosta ei arkistoida: kierrokset on jo arkistoitu erikseen.
             news = await self._archive(row, results, now) if results.rounds == 1 else None
             await self.db.mark([row.id], "results_posted")

@@ -144,22 +144,51 @@ def played_between(activities: list[Activity], start: datetime, end: datetime) -
 
 
 def build_week(activities: list[Activity], results: dict[str, CompetitionResults | None]) -> list[CompetitionBlock]:
-    """Ryhmittelee viikon kierrokset kisoittain. `results`: kisan id -> tulokset (sijoitusta varten)."""
-    blocks: dict[tuple, CompetitionBlock] = {}
+    """Ryhmittelee viikon kierrokset kisoittain. `results`: kisan id -> tulokset (sijoitusta varten).
+
+    Monikierroksisen kisan ("Kisa → Kierros 1", "Kisa → 2. Kierros") kierrokset ovat yksi lohko, ja
+    jokaisella pelaajalla on yksi rivi: yhteistulos ja sijoitus kierrosten summasta (Metrix ei aina
+    anna pääkisalle yhteistulosta). Jos jonkin kierroksen tulokset puuttuvat, tulos lasketaan
+    syötteen kierrostuloksista ilman sijoitusta.
+    """
+    from ..records import is_round
+    from .metrix_results import combine_rounds
+
+    groups: dict[tuple, list[Activity]] = {}
     for a in sorted(activities, key=lambda a: (a.start_at.timestamp() if a.start_at else 0, a.name)):
-        res = results.get(a.competition_id)
-        row = next((r for r in res.rows if r.metrix_id == a.metrix_id), None) if res else None
-        key = (a.competition, a.start_at.date() if a.start_at else None)
-        block = blocks.setdefault(key, CompetitionBlock(a.competition, day=a.start_at))
-        block.players.append(PlayerResult(
-            name=a.name,
-            to_par=(row.to_par if row and row.to_par else a.to_par),
-            place=row.place if row else None,
-            class_name=row.class_name if row else "",
-        ))
-    for block in blocks.values():
+        day = a.start_at.date() if a.start_at else None
+        key = (a.competition, "kierrokset") if is_round(a.event_name) else (a.competition, day)
+        groups.setdefault(key, []).append(a)
+    blocks: list[CompetitionBlock] = []
+    for acts in groups.values():
+        round_ids = list(dict.fromkeys(a.competition_id for a in acts))
+        if len(round_ids) > 1:
+            rounds = [results.get(rid) for rid in round_ids]
+            res = combine_rounds(rounds) if None not in rounds else None
+        else:
+            res = results.get(round_ids[0])
+        block = CompetitionBlock(acts[0].competition, day=acts[-1].start_at)
+        seen: dict[str, list[Activity]] = {}
+        for a in acts:
+            seen.setdefault(a.metrix_id or a.name, []).append(a)
+        for played in seen.values():
+            a = played[0]
+            row = next((r for r in res.rows if r.metrix_id == a.metrix_id), None) if res else None
+            if row and row.to_par:
+                to_par = row.to_par
+            elif len(played) == 1:
+                to_par = a.to_par
+            else:                                # kierrosten tulokset syötteestä yhteen
+                values = [par_value(p.to_par) for p in played]
+                to_par = "" if 999 in values else ("E" if sum(values) == 0 else f"{sum(values):+d}")
+            block.players.append(PlayerResult(
+                name=a.name, to_par=to_par,
+                place=row.place if row else None,
+                class_name=row.class_name if row else "",
+            ))
         block.players.sort(key=lambda p: (par_value(p.to_par), p.name))
-    return list(blocks.values())
+        blocks.append(block)
+    return blocks
 
 
 def winners(blocks: list[CompetitionBlock]) -> list[str]:

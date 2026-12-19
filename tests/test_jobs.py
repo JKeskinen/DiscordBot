@@ -109,3 +109,20 @@ async def test_round_of_multi_round_event_does_not_swap_bagtags(db, now, monkeyp
     prepare(jobs, bot, monkeypatch, fetch)
     assert await jobs.update_results() == 1
     assert await db.bagtags(2026) == [] and not await db.bagtag_processed("11")
+
+
+async def test_round_row_posts_and_records_nothing(db, now, monkeypatch):
+    """Kierros omana kisanaan: ei seurapisteitä, onnitteluja eikä tulosjulkaisua (vain arkisto)."""
+    jobs, bot = make_jobs(db, now, monkeypatch)
+    await db.upsert_competitions([comp("12", "KINKKUKISA 2026 → 2. Kierros", now - timedelta(days=1))], now)
+    await db.add_club_member("m1", "Aa Aa", now)
+
+    async def fetch(_client, comp_id):
+        res = results(comp_id)
+        res.name = "KINKKUKISA 2026 → 2. Kierros"
+        return res, []
+
+    prepare(jobs, bot, monkeypatch, fetch)
+    assert await jobs.update_results() == 1
+    assert bot.sent == [] and await db.count_club_results() == 0
+    assert await db.is_archived("12")
