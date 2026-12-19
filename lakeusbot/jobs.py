@@ -418,6 +418,9 @@ class Jobs(commands.Cog):
         """Bagtagien vaihto kisan tuloksista (bagtag.py). Monikierroksisessa kisassa yhteistulos."""
         if row.kind is Kind.PARIKISA or (results is not None and results.metrix_type in records.METRIX_TYPE_DOUBLES):
             return
+        if records.is_round((results.name if results else "") or row.name):
+            # Monikierroksisen kisan kierros: tagit vaihtuvat vain pääkisan yhteistuloksesta, ei kierroksittain.
+            return
         try:
             played_on = (results.date if results else "") or (
                 row.start_at.date().isoformat() if row.start_at else now.date().isoformat())
@@ -431,7 +434,8 @@ class Jobs(commands.Cog):
                     results.rows, results.holes, members, tags, ratings)
             else:
                 return
-            text = await bagtag.process(self.db, row.id, name, played_on, entries_for)
+            # Kierrokset merkitään samalla käsitellyiksi (ei vaihtoa myöhemmin yksittäisestä kierroksesta).
+            text = await bagtag.process(self.db, ",".join([row.id, *rounds]), name, played_on, entries_for)
             if text:
                 await self.bot.send_to("results", content=text)
         except Exception:
