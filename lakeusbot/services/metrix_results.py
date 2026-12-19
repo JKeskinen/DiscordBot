@@ -25,14 +25,18 @@ kaikilla on `Sum` 0. Silloin kisalla ei vielä ole tuloksia.
 """
 from __future__ import annotations
 
+import asyncio
 import html
 import json
+from datetime import date
 from typing import Any
 
 from ..models import CompetitionResults, HandicapRow, ResultRow
 from .http import HttpClient
 
 API_URL = "https://discgolfmetrix.com/api.php?content=result&id={id}"
+MAX_ROUNDS = 6           # yhteistulos lasketaan, jos kierroksia on enintään näin monta (sarjoja ei lasketa)
+ROUND_GAP_DAYS = 4       # kierrokset ovat enintään näin monen päivän päässä toisistaan (muuten kyse on sarjasta)
 
 
 def _holes_played(result: dict[str, Any]) -> int:
@@ -132,11 +136,116 @@ def sub_competition_ids(text: str) -> list[str]:
     return [str(c.get("ID")) for c in subs if isinstance(c, dict) and c.get("ID")]
 
 
+def _int(value: str) -> int | None:
+    try:
+        return int(str(value).strip().replace("−", "-"))
+    except (TypeError, ValueError):
+        return None
+
+
+def _to_par(text: str) -> int | None:
+    t = (text or "").strip().replace("−", "-")
+    return 0 if t in ("E", "0") else _int(t)
+
+
+def _base_name(name: str) -> str:
+    """"KINKKUKISA 2026 → Kierros 1" -> "KINKKUKISA 2026"."""
+    return name.split("→")[0].strip() if "→" in name else name
+
+
+def combine_rounds(rounds: list[CompetitionResults], competition_id: str = "", name: str = "") -> CompetitionResults | None:
+    """Monikierroksisen kisan yhteistulos kierrosten tuloksista.
+
+    Metrix ei aina anna pääkisalle yhteistulosta (pääkisan `Results` on tyhjä, tulokset vain
+    kierroksittain). Silloin heitot ja tulos suhteessa pariin lasketaan yhteen pelaajittain.
+    Sijoitus lasketaan luokittain heittojen summasta, kuten Metrix tekee: tasatulos = jaettu sija.
+    Pelaaja, jolta puuttuu kierros, on mukana ilman sijoitusta (keskeyttänyt).
+    """
+    rounds = [r for r in rounds if r is not None]
+    if not rounds:
+        return None
+    first = rounds[0]
+    players: dict[str, list[ResultRow]] = {}
+    for res in rounds:
+        for row in res.rows:
+            players.setdefault(row.metrix_id or row.name, []).append(row)
+    rows: list[ResultRow] = []
+    for played in players.values():
+        totals = [_int(r.total) for r in played]
+        pars = [_to_par(r.to_par) for r in played]
+        total = sum(t for t in totals if t is not None)
+        diff = sum(p for p in pars if p is not None)
+        # Kaikki kierrokset täysinä (kierrokset ovat samassa järjestyksessä, kun pelaaja on jokaisessa).
+        complete = len(played) == len(rounds) and None not in totals and all(
+            not res.holes or r.holes >= res.holes for r, res in zip(played, rounds))
+        last = played[-1]
+        rows.append(ResultRow(
+            place=None, name=last.name, class_name=last.class_name or played[0].class_name,
+            total=str(total) if total else "", to_par=_diff_text(diff) if None not in pars else "",
+            metrix_id=last.metrix_id, holes=sum(r.holes for r in played),
+        ))
+        rows[-1].place = 0 if complete else None   # 0 = sijoitetaan alla
+    classes = list(dict.fromkeys(r.class_name for r in rows))
+    out: list[ResultRow] = []
+    for cls in classes:
+        in_class = [r for r in rows if r.class_name == cls]
+        ranked = [r for r in in_class if r.place == 0]
+        for r in ranked:
+            r.place = 1 + sum(1 for o in ranked if int(o.total or 0) < int(r.total or 0))
+        out += sorted(ranked, key=lambda r: (r.place, r.name))
+        out += sorted((r for r in in_class if r.place is None), key=lambda r: (-r.holes, int(r.total or 0), r.name))
+    pars = [r.par for r in rounds]
+    return CompetitionResults(
+        competition_id=competition_id or first.competition_id,
+        name=name or _base_name(first.name),
+        rows=out,
+        date=first.date,
+        time=first.time,
+        course=first.course,
+        course_id=first.course_id,
+        holes=first.holes,
+        par=sum(pars) if None not in pars else None,
+        metrix_type=first.metrix_type,
+        rounds=len(rounds),
+    )
+
+
+def _within_days(rounds: list[CompetitionResults], days: int = ROUND_GAP_DAYS) -> bool:
+    """True, jos kierrokset on pelattu lähekkäin (kisa eikä sarja). Päivämäärättömät hyväksytään."""
+    try:
+        dates = [date.fromisoformat(r.date) for r in rounds if r.date]
+    except ValueError:
+        return False
+    return not dates or (max(dates) - min(dates)).days <= days
+
+
+async def total_from_rounds(http: HttpClient, text: str, competition_id: str, delay: float = 1.0) -> CompetitionResults | None:
+    """Pääkisan yhteistulos kierroksista, kun Metrix ei anna sitä (None, jos kierros on vielä pelaamatta)."""
+    subs = sub_competition_ids(text)
+    if not 1 < len(subs) <= MAX_ROUNDS:
+        return None
+    data = json.loads(text).get("Competition") or {}
+    rounds: list[CompetitionResults] = []
+    for rid in subs:
+        if delay:
+            await asyncio.sleep(delay)
+        res = parse_results_json(await http.get_text(API_URL.format(id=rid)))
+        if res is None:            # kierros pelaamatta: kisa ei ole vielä valmis
+            return None
+        rounds.append(res)
+    if not _within_days(rounds):
+        return None
+    return combine_rounds(rounds, competition_id, html.unescape(str(data.get("Name") or "")))
+
+
 async def fetch_results(http: HttpClient, competition_id: str) -> CompetitionResults | None:
-    return parse_results_json(await http.get_text(API_URL.format(id=competition_id)))
+    """Kisan tulokset. Monikierroksisessa kisassa yhteistulos (lasketaan kierroksista, jos Metrix ei anna sitä)."""
+    text = await http.get_text(API_URL.format(id=competition_id))
+    return parse_results_json(text) or await total_from_rounds(http, text, competition_id)
 
 
 async def fetch_results_with_rounds(http: HttpClient, competition_id: str) -> tuple[CompetitionResults | None, list[str]]:
     """(tulokset, kierrosten numerot). Kierrokset arkistoidaan erikseen (rataennätys lasketaan kierroksista)."""
     text = await http.get_text(API_URL.format(id=competition_id))
-    return parse_results_json(text), sub_competition_ids(text)
+    results = parse_results_json(text) or await total_from_rounds(http, text, competition_id)
+    return results, sub_competition_ids(text)

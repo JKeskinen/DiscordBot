@@ -1007,6 +1007,14 @@ class Database:
         await self.db.commit()
         return cur.rowcount > 0
 
+    async def delete_club_results(self, competition_ids: list[str]) -> int:
+        """Poistaa kisojen seurapisteet ja palkintosijat (uudelleenkirjausta varten). Palauttaa poistettujen tulosten määrän."""
+        marks = ",".join("?" * len(competition_ids))
+        cur = await self.db.execute(f"DELETE FROM club_results WHERE competition_id IN ({marks})", competition_ids)
+        await self.db.execute(f"DELETE FROM club_podiums WHERE competition_id IN ({marks})", competition_ids)
+        await self.db.commit()
+        return cur.rowcount
+
     async def club_result_ids(self) -> set[str]:
         """Kisat, joista seurapisteet on jo kirjattu."""
         async with self.db.execute("SELECT DISTINCT competition_id FROM club_results") as cur:

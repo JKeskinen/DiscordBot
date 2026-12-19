@@ -348,7 +348,8 @@ class Jobs(commands.Cog):
             found += 1
             played.update(r.metrix_id for r in results.rows if r.metrix_id in members)
             await self.db.save_results(results, now)
-            news = await self._archive(row, results, now)
+            # Kierroksista laskettua yhteistulosta ei arkistoida: kierrokset on jo arkistoitu erikseen.
+            news = await self._archive(row, results, now) if results.rounds == 1 else None
             await self.db.mark([row.id], "results_posted")
             await self._bagtag(row, results, rounds, now)
             podiums = await self._record_club_results(row, results, members)

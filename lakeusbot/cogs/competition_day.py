@@ -23,6 +23,7 @@ import asyncio
 import io
 import logging
 import re
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
@@ -49,7 +50,7 @@ from ..services.competition_day import (
 from ..services.http import FetchError
 from ..services.metrix_activity import ACTIVITY_URL, Activity, parse_activity
 from ..services.metrix_lists import classify
-from ..services.metrix_results import fetch_results
+from ..services.metrix_results import combine_rounds, fetch_results
 from ..services.weather import fetch_forecast
 from ..stories import Story, warm_backgrounds, competition_evening_story, competition_morning_story, competition_upcoming_story
 
@@ -208,15 +209,19 @@ class CompetitionDay(commands.Cog):
         for name, group in split_by_kind(comps):
             blocks: list[ResultBlock] = []
             for c in group:
-                round_res = await self._results(c.round_ids[0])
-                for rid in c.round_ids[1:]:             # harvinainen: kaksi kierrosta samana päivänä
-                    if (more := await self._results(rid)) and round_res is None:
-                        round_res = more
-                    elif more and round_res:
+                day_rounds = [await self._results(rid) for rid in c.round_ids]
+                first = next((r for r in day_rounds if r is not None), None)
+                round_res = replace(first, rows=list(first.rows)) if first else None   # kopio: kierrokset ennallaan
+                for more in day_rounds:                 # kaksi kierrosta samana päivänä: kaikki jäsenet mukaan
+                    if more is not None and more is not first:
                         seen = {x.metrix_id for x in round_res.rows}
                         round_res.rows += [r for r in more.rows if r.metrix_id not in seen]
                 missing += missing_results(c, round_res)
                 total = await self._results(c.parent_id) if not c.continues and c.parent_id else None
+                if total is None and not c.continues and len(c.round_ids) > 1 and None not in day_rounds:
+                    # Yhden päivän monikierroskisa ilman pääkisan yhteistulosta: lasketaan kierroksista,
+                    # ettei näytetä pelkän ensimmäisen kierroksen tulosta ja sijaa.
+                    total = combine_rounds(day_rounds)
                 block = result_block(c, round_res, total)
                 if block is None:
                     continue
@@ -265,7 +270,12 @@ class CompetitionDay(commands.Cog):
                 row = await self.db.get_competition(ev.round_ids[-1]) or _feed_row(ev)
             if row.id in done:
                 continue
-            results = await self._results(row.id)
+            if row.id in ev.round_ids and len(ev.round_ids) > 1:
+                # Pääkisaa ei tunneta: yhteistulos kierroksista (ei pelkän yhden kierroksen sijoja).
+                rounds = [await self._results(rid) for rid in ev.round_ids]
+                results = combine_rounds(rounds) if None not in rounds else None
+            else:
+                results = await self._results(row.id)
             if results is None:
                 continue
             before = await self.db.count_club_results()
