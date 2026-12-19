@@ -155,14 +155,45 @@ async def test_3_week():
     cap = club_week_caption(Brand("Lakeus Disc Golf"), blocks, winners(blocks))
     log("[3] caption:\n" + cap)
     assert len(blocks) == 1
-    assert "KINKKUKISA 2026 la 19.12.\n5. Harri Paavola (Avoin) −7\n8. Touko Sinisalmi (Avoin) E\n" \
-           "4. Jukka Harjula (Amatöörit Metrixrating =<900) +8" in cap
+    assert "KINKKUKISA 2026 la 19.12.\nAvoin\n5. Harri Paavola −7\n8. Touko Sinisalmi E\n\n" \
+           "Amatöörit Metrixrating =<900\n4. Jukka Harjula +8\n" in cap
     assert "Onnittelut" not in cap
     # Jos toinen kierros ei aukea: syötteestä summa ilman sijaa
     results[F.R2] = None
     cap2 = club_week_caption(Brand("L"), build_week(week, results), [])
     log("[3] R2 missing:\n" + cap2)
     assert "Harri Paavola −7" in cap2 and "Touko Sinisalmi E" in cap2 and "Jukka Harjula +8" in cap2
+
+
+async def test_3b_week_caption_exact_with_pyhaniemi():
+    """Viikkokooste 19.12.2026 täsmälleen Juhon pyytämässä muodossa (luokka otsikkorivinä)."""
+    from lakeusbot.models import CompetitionResults, ResultRow
+    pyha = F.feed_row("31337", "Markku Nikitin", "Pyhäniemen viikkokisat", "3830001", "pelasi kierroksen: +7",
+                      "13.12.2026 12:00")
+    acts = parse_activity(f"<table>{pyha}</table>" + F.FEED, TZ)
+    now = datetime(2026, 12, 19, 23, 0, tzinfo=TZ)
+    week = played_between(acts, now - timedelta(days=7), now)
+    http = F.FakeHttp()
+    results = {cid: await mr.fetch_results(http, cid) for cid in {a.competition_id for a in week} if cid in F.API}
+    results["3830001"] = CompetitionResults("3830001", "Pyhäniemen viikkokisat", [
+        ResultRow(1, "Voittaja", "Noviisit (alle 850)", "50", "+2", "1"),
+        ResultRow(2, "Markku Nikitin", "Noviisit (alle 850)", "55", "+7", "31337")])
+    blocks = build_week(week, results)
+    cap = club_week_caption(Brand("Lakeus Disc Golf"), blocks, winners(blocks))
+    log("[3b] caption:\n" + cap)
+    assert cap == (
+        "Tämän viikon tuloksia seuran jäseniltä.\n\n"
+        "Pyhäniemen viikkokisat su 13.12.\n"
+        "Noviisit (alle 850)\n"
+        "2. Markku Nikitin +7\n\n"
+        "KINKKUKISA 2026 la 19.12.\n"
+        "Avoin\n"
+        "5. Harri Paavola −7\n"
+        "8. Touko Sinisalmi E\n\n"
+        "Amatöörit Metrixrating =<900\n"
+        "4. Jukka Harjula +8\n\n"
+        "Hienoa suorittamista!\n\n"
+        "#frisbeegolf #discgolf #lakeusdiscgolf")
 
 
 # 4 ---------------------------------------------------------------------------

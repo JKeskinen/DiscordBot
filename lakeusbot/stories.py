@@ -764,11 +764,26 @@ def _week_background(brand: Brand, today: date | None) -> Image.Image:
     return _background(brand)
 
 
+def _week_player(p) -> str:
+    """"5. Harri Paavola −7" (luokka on otsikkorivillä)."""
+    name = f"{p.place}. {p.name}" if p.place else p.name
+    return f"{name} {par_label(p.to_par)}".rstrip()
+
+
 def club_week_caption(brand: Brand, blocks: list["CompetitionBlock"], won: list[str]) -> str:
     lines = [WEEK_TITLE, ""]
     for b in blocks:
         lines.append(f"{b.name} {b.date_text}".rstrip())
-        lines += [f"{p.label} {par_label(p.to_par)}".rstrip() for p in b.players]
+        # Luokka omana otsikkorivinään, pelaajarivit ilman luokkaa (Juho 19.12.2026). Luokat siinä
+        # järjestyksessä kuin ne tulevat vastaan tuloksen mukaan; luokattomat (ei sijoitusta) heti kisan alle.
+        lines += [_week_player(p) for p in b.players if not p.class_name]
+        first = not any(not p.class_name for p in b.players)
+        for cls in dict.fromkeys(p.class_name for p in b.players if p.class_name):
+            if not first:
+                lines.append("")
+            first = False
+            lines.append(cls)
+            lines += [_week_player(p) for p in b.players if p.class_name == cls]
         lines.append("")
     lines.append(WEEK_CHEER)
     lines += [f"{text} 🏆" for text in won]
