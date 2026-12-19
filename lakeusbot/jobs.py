@@ -54,7 +54,7 @@ from .services import metrix_lists, pdga_cache, pdga_discs
 from .services.metrix_club import fetch_club_members
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
-from .services.metrix_results import fetch_results, fetch_results_with_rounds
+from .services.metrix_results import fetch_results, fetch_results_with_rounds, in_progress
 from . import bagtag, records
 from .records import RecordNews
 from .weekly_report import clean_title
@@ -341,13 +341,27 @@ class Jobs(commands.Cog):
             for news in round_news:
                 await self.bot.send_to("results", content=news)
             if results is None:
-                if round_news or (rounds and all([await self.db.is_archived(r) for r in rounds])):
+                if rounds and all([await self.db.is_archived(r) for r in rounds]):
                     await self.db.mark([row.id], "results_posted")   # kierrokset on arkistoitu
                     await self._bagtag(row, None, rounds, now)
                 continue
             found += 1
             played.update(r.metrix_id for r in results.rows if r.metrix_id in members)
-            await self.db.save_results(results, now)
+            event_round = await self.is_event_round(row, results.name)
+            if not event_round:
+                await self.db.save_results(results, now)
+            elif in_progress(results, now.date()):
+                continue                       # kierros kesken: haetaan uudelleen myöhemmin
+            if event_round:
+                # Monikierroksisen kisan kierros omana kisanaan listalla: vain arkistoon (rataennätys).
+                # Seurapisteet, onnittelut, tulosjulkaisut ja bagtagit tulevat pääkisan yhteistuloksesta
+                # (tai yön seurapisteajosta kierrosten yhteistuloksella, jos pääkisaa ei ole listalla).
+                # Tuloksia ei tallenneta tuloslistoihin (/tulokset), ettei kierroksen sijoja näytetä kisan sijoina.
+                news = None if await self.db.is_archived(row.id) else await self._archive(row, results, now)
+                await self.db.mark([row.id], "results_posted")
+                if news and (news.new or news.tied):
+                    await self.bot.send_to("results", content=f"{clean_title(results.name or row.name)}: {news.line}")
+                continue
             # Kierroksista laskettua yhteistulosta ei arkistoida: kierrokset on jo arkistoitu erikseen.
             news = await self._archive(row, results, now) if results.rounds == 1 else None
             await self.db.mark([row.id], "results_posted")
@@ -407,8 +421,8 @@ class Jobs(commands.Cog):
             except (FetchError, ValueError) as exc:
                 log.warning("Kierroksen tulosten haku epäonnistui (%s): %s", rid, exc)
                 continue
-            if res is None:
-                continue
+            if res is None or in_progress(res, now.date()):
+                continue                       # kesken olevaa kierrosta ei arkistoida (haetaan uudelleen myöhemmin)
             news = await self._archive(row, res, now)
             if news and (news.new or news.tied):
                 lines.append(f"{clean_title(res.name or row.name)}: {news.line}")
@@ -418,7 +432,7 @@ class Jobs(commands.Cog):
         """Bagtagien vaihto kisan tuloksista (bagtag.py). Monikierroksisessa kisassa yhteistulos."""
         if row.kind is Kind.PARIKISA or (results is not None and results.metrix_type in records.METRIX_TYPE_DOUBLES):
             return
-        if records.is_round((results.name if results else "") or row.name):
+        if await self.is_event_round(row, results.name if results else ""):
             # Monikierroksisen kisan kierros: tagit vaihtuvat vain pääkisan yhteistuloksesta, ei kierroksittain.
             return
         try:
@@ -440,6 +454,42 @@ class Jobs(commands.Cog):
                 await self.bot.send_to("results", content=text)
         except Exception:
             log.exception("Bagtagien päivitys epäonnistui (%s)", row.id)
+
+    async def is_event_round(self, row: "CompRow", name: str = "") -> bool:
+        """Onko kisalistan rivi monikierroksisen kisan kierros (eikä viikkosarjan osakisa).
+
+        Nimi on kierroksen muotoa ("X → Kierros 1", "X → 2. Kierros") ja lisäksi joko pääkisa X on
+        kisalistalla lähipäivinä tai X:llä on toinen kierros samana päivänä. Viikkosarjan osakisa
+        ("Marttilan ledikisat 2026-2027 → 5. Kierros") ei täytä kumpaakaan: sarjan pääkisa alkaa
+        kauden alussa, ja osakisat ovat eri päivinä.
+        """
+        name = name or row.name
+        if not records.is_round(name) or row.start_at is None:
+            return False
+        base = records.round_base(name)
+        day = row.start_at.replace(hour=0, minute=0, second=0, microsecond=0)
+        from .services.competition_day import ROUND_GAP_DAYS
+        parent = await self.db.find_by_name(base, day - timedelta(days=ROUND_GAP_DAYS), day + timedelta(days=1))
+        if parent is not None and parent.id != row.id:
+            return True
+        same_day = await self.db.rounds_named(base, day, day + timedelta(days=1))
+        return any(r.id != row.id for r in same_day)
+
+    async def bagtag_from_rounds(self, name: str, round_ids: list[str], played_on: str) -> None:
+        """Bagtagit monikierroksisen kisan kierrosten yhteistuloksesta, kun pääkisaa ei ole kisalistalla.
+
+        Vaatii, että kaikki kierrokset on arkistoitu. Kisa käsitellään vain kerran (ensimmäisen kierroksen numerolla).
+        """
+        try:
+            if not all([await self.db.is_archived(r) for r in round_ids]):
+                return
+            totals = await self.db.round_totals(round_ids)
+            text = await bagtag.process(self.db, ",".join(round_ids), clean_title(name), played_on,
+                                        lambda members, tags, ratings: bagtag.entries_from_totals(totals, members, tags, ratings))
+            if text:
+                await self.bot.send_to("results", content=text)
+        except Exception:
+            log.exception("Bagtagien päivitys epäonnistui (%s)", name)
 
     async def _archive(self, row: "CompRow", results, now) -> "RecordNews | None":
         """Tulosarkisto ja rataennätys (records.py). Virhe ei estä tulosten julkaisua."""

@@ -59,9 +59,19 @@ _ROUND_RE = re.compile(r"^(?:(?:kierros|round)\s*(\d+)|(\d+)\.?\s*(?:kierros|rou
 
 
 def is_round(name: str) -> bool:
-    """Onko kisa monikierroksisen kisan kierros ("X → Kierros 1", "X → 2. Kierros")."""
+    """Onko nimi kierroksen muotoa ("X → Kierros 1", "X → 2. Kierros").
+
+    Huom: myös viikkosarjan osakisa voi olla nimeltään "Sarja → 5. Kierros". Onko kyse saman kisan
+    kierroksesta, ratkaistaan tietokannasta (jobs.Jobs.is_event_round).
+    """
     parts = [p.strip() for p in (name or "").replace("&rarr;", "→").split("→") if p.strip()]
     return len(parts) >= 2 and _ROUND_RE.match(parts[-1]) is not None
+
+
+def round_base(name: str) -> str:
+    """Kierroksen kisan nimi: "KINKKUKISA 2026 → 2. Kierros" -> "KINKKUKISA 2026"."""
+    head, sep, _ = (name or "").replace("&rarr;", "→").rpartition("→")
+    return head.strip() if sep else (name or "").strip()
 
 
 def competition_title(name: str) -> str:

@@ -491,6 +491,10 @@ class Database:
             row.classes = [ClassInfo(*r) for r in await cur.fetchall()]
         return row
 
+    async def rounds_named(self, base: str, start: datetime, end: datetime) -> list[CompRow]:
+        """Kisat "<base> → …", jotka alkavat aikavälillä (saman kisan kierrokset kisalistalla)."""
+        return await self._comps("name LIKE ? AND start_at >= ? AND start_at < ?", (f"{base} →%", _ts(start), _ts(end)))
+
     async def find_by_name(self, name: str, start: datetime, end: datetime) -> CompRow | None:
         """Kisa nimellä, joka alkaa aikavälillä (monipäiväisen kisan pääkisa kierroksen nimestä)."""
         rows = await self._comps("name = ? AND start_at >= ? AND start_at < ?", (name, _ts(start), _ts(end)), limit=1)

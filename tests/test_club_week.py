@@ -80,3 +80,43 @@ def test_class_winner_without_class():
     week = played_between(parse_activity(PAGE, TZ), week_start(now), now)
     results = {"501": CompetitionResults("501", "FGK", [ResultRow(1, "Harri Paavola", "", to_par="+8", metrix_id="1")])}
     assert "Onnittelut voitosta Harri Paavola!" in winners(build_week(week, results))
+
+
+def test_two_round_event_is_one_line_per_player():
+    """KINKKUKISA 2026: kaksi kierrosta samana päivänä, raportissa oli kierrokset erikseen."""
+    kinkku = "".join([
+        row(7, "Harri Paavola", "KINKKUKISA 2026 &rarr; Kierros 1", 801, "pelasi kierroksen: -1", "19.12.2026 09:52"),
+        row(7, "Harri Paavola", "KINKKUKISA 2026 &rarr; 2. Kierros", 802, "pelasi kierroksen: -6", "19.12.2026 12:40"),
+        row(8, "Jukka Harjula", "KINKKUKISA 2026 &rarr; Kierros 1", 801, "pelasi kierroksen: +3", "19.12.2026 09:52"),
+        row(8, "Jukka Harjula", "KINKKUKISA 2026 &rarr; 2. Kierros", 802, "pelasi kierroksen: +5", "19.12.2026 12:40"),
+    ])
+    now = datetime(2026, 12, 19, 22, 0, tzinfo=TZ)
+    week = played_between(parse_activity(f"<table>{kinkku}</table>", TZ), week_start(now), now)
+
+    def rnd(cid, rows):
+        return CompetitionResults(cid, f"KINKKUKISA 2026 → {cid}", [
+            ResultRow(None, n, c, total=str(t), to_par=p, metrix_id=i, holes=16) for n, c, t, p, i in rows], holes=16)
+    r1 = rnd("801", [("Harri Paavola", "Avoin", 53, "-1", "7"), ("Jukka Nimell", "Avoin", 47, "-7", "9"),
+                     ("Jukka Harjula", "Am", 57, "+3", "8"), ("Harri Salonen", "Am", 53, "-1", "10")])
+    r2 = rnd("802", [("Harri Paavola", "Avoin", 48, "-6", "7"), ("Jukka Nimell", "Avoin", 49, "-5", "9"),
+                     ("Jukka Harjula", "Am", 59, "+5", "8"), ("Harri Salonen", "Am", 58, "+4", "10")])
+    blocks = build_week(week, {"801": r1, "802": r2})
+    assert len(blocks) == 1 and blocks[0].name == "KINKKUKISA 2026"
+    assert [p.label + " " + p.to_par for p in blocks[0].players] == [
+        "2. Harri Paavola (Avoin) -7", "2. Jukka Harjula (Am) +8"]
+    # Ilman kierrosten tuloksia: syötteen tulokset yhteen, ei sijoitusta.
+    blocks = build_week(week, {})
+    assert [(p.name, p.to_par, p.place) for p in blocks[0].players] == [
+        ("Harri Paavola", "-7", None), ("Jukka Harjula", "+8", None)]
+
+
+def test_weekly_series_named_kierros_stays_separate():
+    """Viikkosarjan osakisat "Sarja → 5. Kierros" (ti) ja "→ 6. Kierros" (to) ovat eri kisoja, ei yhteistulosta."""
+    page = "".join([
+        row(1, "Pekka", "Marttilan ledikisat &rarr; 5. Kierros", 901, "pelasi kierroksen: +3", "15.12.2026 18:00"),
+        row(1, "Pekka", "Marttilan ledikisat &rarr; 6. Kierros", 902, "pelasi kierroksen: +4", "17.12.2026 18:00"),
+    ])
+    now = datetime(2026, 12, 19, 22, 0, tzinfo=TZ)
+    blocks = build_week(played_between(parse_activity(f"<table>{page}</table>", TZ), week_start(now), now), {})
+    assert [(b.name, b.date_text, [p.to_par for p in b.players]) for b in blocks] == [
+        ("Marttilan ledikisat", "ti 15.12.", ["+3"]), ("Marttilan ledikisat", "to 17.12.", ["+4"])]
