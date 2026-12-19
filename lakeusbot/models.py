@@ -114,6 +114,7 @@ class CompetitionResults:
     holes: int = 0                 # väylien määrä
     par: int | None = None         # radan par (väylien parien summa)
     metrix_type: str = ""          # Metrixin kisatyyppi numerona (esim. 6 = parikisa, 10–13 = PDGA)
+    rounds: int = 1                # >1: yhteistulos laskettu kierroksista (metrix_results.combine_rounds)
 
     def podium_by_class(self, top: int = 3) -> dict[str, list[ResultRow]]:
         """Palauttaa jokaisen luokan kolme parasta (tasapisteet mukaan lukien)."""
