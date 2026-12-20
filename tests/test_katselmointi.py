@@ -538,3 +538,16 @@ async def test_late_sibling_round_not_reannounced(db, now, monkeypatch):
     await db.upsert_competitions([comp("2", "Karjaa Open → Kierros 2", now + timedelta(days=3, hours=4), kind=Kind.PDGA)], now)
     bot.sent.clear()
     assert await jobs.announce_new_competitions() == 0 and bot.sent == []
+
+
+async def test_round_registration_reminder_not_suppressed_by_sibling(db, now, monkeypatch):
+    from .test_announcements import set_reg
+    jobs, bot = make_jobs(db, now, monkeypatch)
+    await db.upsert_competitions([
+        comp("1", "Karjaa Open → Kierros 1", now + timedelta(days=30), kind=Kind.PDGA),
+        comp("2", "Karjaa Open → Kierros 2", now + timedelta(days=30, hours=4), kind=Kind.PDGA),
+    ], now)
+    await jobs.announce_new_competitions()
+    await set_reg(db, "1", now + timedelta(days=3), now)
+    bot.sent.clear()
+    assert await jobs.announce_registrations_soon() == 1

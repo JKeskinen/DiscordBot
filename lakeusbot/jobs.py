@@ -244,7 +244,7 @@ class Jobs(commands.Cog):
         now = self.bot.now()
         all_rows = await self.db.unannounced()
         # Monikierroksisen kisan kierrokset ("Kinkkukisa → Round 1") merkitään hiljaa: pääkisa riittää.
-        rows = await self._without_event_rounds(all_rows)
+        rows = await self._without_event_rounds(all_rows, new_only=True)
         pdga = [r for r in rows if r.kind is Kind.PDGA and r.start_at and r.start_at > now]
         weekly = [
             r for r in rows
@@ -285,7 +285,7 @@ class Jobs(commands.Cog):
         rows = await self.db.registrations_opened_unnotified(self.bot.now())
         return await self._announce_grouped(rows, fmt.reg_open_text, "reg_open_notified")
 
-    async def _without_event_rounds(self, rows: list["CompRow"]) -> list["CompRow"]:
+    async def _without_event_rounds(self, rows: list["CompRow"], new_only: bool = False) -> list["CompRow"]:
         """Jättää pois monikierroksisen kisan kierrokset, joiden pääkisa on listalla tai tietokannassa.
 
         Jos pääkisaa ei ole lainkaan, tapahtuma ilmoitetaan sen päivän ensimmäisellä kierroksella.
@@ -299,11 +299,12 @@ class Jobs(commands.Cog):
                                                     day + timedelta(days=1))
                 if parent is not None and parent.id != r.id:
                     continue
-                # Saman päivän toinen kierros on jo käsitelty aiemmin (ei tällä listalla): ei uudestaan.
-                listed = {x.id for x in rows}
-                same_day = await self.db.rounds_named(records.round_base(r.name), day, day + timedelta(days=1))
-                if any(x.id != r.id and x.id not in listed for x in same_day):
-                    continue
+                if new_only:
+                    # Uudet kisat: saman päivän toinen kierros on jo ilmoitettu aiemmin, joten ei uudestaan.
+                    listed = {x.id for x in rows}
+                    same_day = await self.db.rounds_named(records.round_base(r.name), day, day + timedelta(days=1))
+                    if any(x.id != r.id and x.id not in listed for x in same_day):
+                        continue
             out.append(r)
         return out
 
