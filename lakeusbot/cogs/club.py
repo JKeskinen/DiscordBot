@@ -80,6 +80,7 @@ def perks_text(perks: list[tuple[str, str, bool]]) -> str:
 
 
 MEMBERS_KEY = "club.metrix_members"   # seuran Metrix-jäsenlistan numerot pilkuilla (päivittäinen haku)
+NICK_KEY_PREFIX = "club.nick."         # + Discord-id: viimeksi asetettu palvelinnimi (ei ylikirjoiteta joka yö)
 
 
 class Club(commands.Cog):
@@ -131,18 +132,19 @@ class Club(commands.Cog):
         counts: dict[str, int] = {}
         for _, metrix_id in links:
             counts[metrix_id] = counts.get(metrix_id, 0) + 1
-        added = removed = 0
-        try:
-            for discord_id, metrix_id in links:
-                if only_discord_id and discord_id != only_discord_id:
-                    continue
+        added = removed = failed = 0
+        for discord_id, metrix_id in links:
+            if only_discord_id and discord_id != only_discord_id:
+                continue
+            # Jokainen jäsen omana kokonaisuutenaan: yhden virhe ei keskeytä muiden tarkistusta.
+            try:
                 member = await self._member(guild, discord_id, fresh=only_discord_id is not None)
                 if member is None:
                     continue
                 should_have = metrix_id in members and counts[metrix_id] == 1
                 has = role in member.roles
                 if should_have:
-                    await self._set_real_name(member, names.get(metrix_id, ""))
+                    await self._update_name(member, discord_id, names.get(metrix_id, ""), new_role=not has)
                 if should_have and not has:
                     await member.add_roles(role, reason=f"Seuran Metrix-jäsen ({metrix_id})")
                     added += 1
@@ -152,10 +154,33 @@ class Club(commands.Cog):
                     removed += 1
                     why = "sama Metrix-numero usealla käyttäjällä" if counts[metrix_id] > 1 else "ei seuran jäsenlistalla"
                     await self._notify(f"➖ {member.mention}: rooli {role.name} poistettu ({why}, Metrix {metrix_id}).")
-        except discord.Forbidden:
-            log.warning("Ei oikeutta muuttaa roolia %s: anna botille 'Hallitse rooleja' ja nosta sen rooli ylemmäs",
-                        role.name)
+            except discord.Forbidden:
+                failed += 1
+                log.warning("Ei oikeutta muuttaa roolia %s käyttäjälle %s: anna botille 'Hallitse rooleja' ja nosta "
+                            "sen rooli ylemmäs", role.name, discord_id)
+            except discord.HTTPException as exc:
+                failed += 1
+                log.warning("Roolin tarkistus epäonnistui käyttäjälle %s: %s", discord_id, exc)
+        if failed:
+            log.warning("CLUB-roolien tarkistus: %d käyttäjän kohdalla virhe", failed)
         return added, removed
+
+    async def _update_name(self, member: discord.Member, discord_id: str, name: str, new_role: bool) -> None:
+        """Oikea nimi palvelinnimeksi vain, kun rooli annetaan tai nimi Metrixissä muuttuu.
+
+        Viimeksi asetettu nimi on tallessa, joten jäsenen itse vaihtamaa nimeä ei kirjoiteta yli joka yö.
+        """
+        name = name.strip()[:32]
+        key = f"{NICK_KEY_PREFIX}{discord_id}"
+        last = await self.db.get_setting(key)
+        if not name:
+            return
+        if last is None and not new_role:
+            await self.db.set_setting(key, name)    # vanha jäsen: nimi on jo asetettu aiemmin, ei muuteta nyt
+            return
+        if new_role or name != last:
+            await self._set_real_name(member, name)
+            await self.db.set_setting(key, name)
 
     async def _set_real_name(self, member: discord.Member, name: str) -> None:
         """Seuran jäsenen palvelinnimeksi oikea nimi Metrixistä, jotta muut tietävät, kuka on kyseessä.

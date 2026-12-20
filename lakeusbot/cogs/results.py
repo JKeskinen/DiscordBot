@@ -20,6 +20,7 @@ from discord.ext import commands
 
 from .. import formatting as fmt
 from ..config import REGION_LABELS, REGIONS
+from ..names import comp_name
 from ..scoring import PERIODS, period_start, standings
 from ..services.http import FetchError
 from ..services.metrix_results import fetch_results
@@ -104,7 +105,7 @@ class Results(commands.Cog):
             embed = fmt.results_embed(row, results, members)
         else:
             embed = discord.Embed(
-                title=f"Tulokset: {results.name}"[:256],
+                title=f"Tulokset: {comp_name(results.name)}"[:256],
                 url=f"https://discgolfmetrix.com/{comp_id}&view=result",
                 description="\n".join(fmt.podium_lines(results, members))[: fmt.DESC_LIMIT] or "Ei tuloksia.",
                 color=fmt.RESULTS,

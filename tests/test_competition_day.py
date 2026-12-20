@@ -204,11 +204,17 @@ async def test_sync_points_records_feed_results(db, now):
     page = "<table>" + row(3, "Touko Sinisalmi", "Muu viikkari &rarr; vko 48", 900, "pelasi kierroksen: -2",
                            "28.11.2026 18:00") + "</table>"
     acts = parse_activity(page, TZ)
+    sent = []
+
+    async def send_to(key, *, content=None, embeds=None, files=None):
+        sent.append((key, content))
+        return True
+
     bot = SimpleNamespace(db=db, config=SimpleNamespace(timezone=TZ, club_name="Lakeus", comp_morning_hour=None,
                                                          comp_evening_hour=None),
-                          now=lambda: now, metrix=SimpleNamespace(configured=False))
+                          now=lambda: now, metrix=SimpleNamespace(configured=False), send_to=send_to)
     jobs = Jobs.__new__(Jobs)
-    jobs.bot, jobs.db, jobs._club_checked = bot, db, set()
+    jobs.bot, jobs.db = bot, db
     bot.get_cog = lambda name: jobs if name == "Jobs" else None
     cog = cd.CompetitionDay.__new__(cd.CompetitionDay)
     cog.bot, cog.db = bot, db
@@ -221,6 +227,9 @@ async def test_sync_points_records_feed_results(db, now):
         assert await cog.sync_points(acts, force=True) == 0
     [res] = await db.club_results_between(None, None)
     assert (res.name, res.place, res.competition_id) == ("Touko Sinisalmi", 1, "900")
+    # Voitosta pieni viesti tuloskanavalle, vain kerran (toinen ajo ei kirjaa uutta tulosta)
+    wins = [c for k, c in sent if k == "results" and c and c.startswith("Upea voitto!")]
+    assert len(wins) == 1 and "Touko Sinisalmi voitti luokan MA3" in wins[0]
 
 
 def test_background_video_is_saved_and_reused(tmp_path, monkeypatch):

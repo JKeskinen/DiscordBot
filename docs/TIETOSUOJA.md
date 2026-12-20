@@ -16,7 +16,7 @@ Yhteydenotot: [GitHub-issue](https://github.com/JKeskinen/DiscordBot/issues) tai
 | Discord-käyttäjätunnus (ID) ja siihen linkitetty PDGA- ja/tai Metrix-numero | Käyttäjä itse komennolla `/pelaaja linkita` | Jotta `/pelaaja profiili` toimii ilman numeroa |
 | Seuran pelaajan nimi ja Metrix-numero | Palvelimen ylläpitäjä (`/seura lisaa`) tai julkinen Metrix-profiili | Seuran pelaajien palkintosijatilasto (`/seura`) |
 | Seuran pelaajien palkintosijat (nimi, kisa, luokka, sija) | Julkiset Metrix-tulokset | Seuran pelaajien palkintosijatilasto |
-| Seuran jäsenten kisatulokset (nimi, kisa, luokka, sija, tulos) | Julkiset Metrix-tulokset | Seuran sisäinen pistekisa (`/seura pisteet`) ja onnittelut |
+| Seuran jäsenten kisatulokset (nimi, kisa, luokka, sija, tulos) | Julkiset Metrix-tulokset | Seuran sisäinen pistekisa (`/seura pisteet`) ja viestit voitoista ja holareista |
 | Kisojen tulokset (pelaajien nimet, luokat, tulokset) | Julkiset Metrix-tulokset | `/tulokset`-komento ja tulosilmoitukset |
 | Kisojen ja kiekkojen tiedot | Metrix ja PDGA | Kisa- ja kiekkokomennot |
 | Lokitiedot (virheet, ajastettujen hakujen tila) | Botti itse | Vianetsintä |
@@ -29,7 +29,7 @@ Metrixistä ja PDGA:sta komennon yhteydessä, eikä niitä tallenneta.
 
 Botti tekee seuran Instagram-tiliä varten kuvia ja videoita tulevista kisoista,
 seuran tapahtumista ja säästä (`/julkaisu`). Niissä ei näytetä pelaajien nimiä, tuloksia
-eikä seuran pistekisaa. Pistekisa ja onnittelut näkyvät vain Discord-palvelimella.
+eikä seuran pistekisaa. Pistekisa ja viestit voitoista ja holareista näkyvät vain Discord-palvelimella.
 
 ## Säilytys ja luovutus
 

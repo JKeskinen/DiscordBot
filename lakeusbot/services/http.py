@@ -38,7 +38,14 @@ def new_session(**kwargs) -> aiohttp.ClientSession:
 
 
 class FetchError(Exception):
-    """Haku epäonnistui kaikista yrityksistä huolimatta."""
+    """Haku epäonnistui kaikista yrityksistä huolimatta.
+
+    `responded` = palvelin vastasi (esim. 404 tai 500). False = yhteys ei toiminut lainkaan.
+    """
+
+    def __init__(self, message: str, responded: bool = False):
+        super().__init__(message)
+        self.responded = responded
 
 
 class HttpClient:
@@ -71,7 +78,7 @@ class HttpClient:
                         method, url, headers=all_headers, data=data, timeout=aiohttp.ClientTimeout(total=timeout)
                     ) as resp:
                         if resp.status == 404:
-                            raise FetchError(f"404: {url}")
+                            raise FetchError(f"404: {url}", responded=True)
                         resp.raise_for_status()
                         return await resp.text(errors="replace")
                 except FetchError:
@@ -81,4 +88,4 @@ class HttpClient:
                     if attempt < self._retries:
                         log.warning("Haku epäonnistui (%s/%s): %s – %s", attempt, self._retries, url, exc)
                         await asyncio.sleep(2 * attempt)
-        raise FetchError(f"{url}: {last_error}")
+        raise FetchError(f"{url}: {last_error}", responded=isinstance(last_error, aiohttp.ClientResponseError))

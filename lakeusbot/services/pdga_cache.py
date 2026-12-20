@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 LAST_RUN_KEY = "pdga.last_run"
+TRIES_KEY = "pdga.tries"          # "päivä:määrä" – yhteysvirheellä epäonnistuneet yritykset
+MAX_TRIES_PER_DAY = 3             # yhteysvirheen jälkeen yritetään tunnin välein enintään näin monta kertaa
 PENDING_KEY = "pdga.pending"
 PLAYER_KEY = "pdga.player.{number}"
 IMAGE_KEY = "pdga.disc_image.{cert}"
@@ -39,11 +41,34 @@ MAX_IMAGES_PER_DAY = 10
 
 async def claim_daily_run(db: "Database", now: datetime) -> bool:
     """True, jos tänään ei ole vielä haettu PDGA:sta. Merkitsee päivän käytetyksi heti."""
+    if not await may_run_today(db, now):
+        return False
+    await mark_daily_run(db, now)
+    return True
+
+
+async def may_run_today(db: "Database", now: datetime) -> bool:
+    """Saako tänään hakea PDGA:sta: päivän haku tekemättä ja yhteysvirheellä epäonnistuneita
+    yrityksiä alle MAX_TRIES_PER_DAY."""
     today = now.date().isoformat()
     if await db.get_setting(LAST_RUN_KEY) == today:
         return False
-    await db.set_setting(LAST_RUN_KEY, today)
-    return True
+    day, _, count = (await db.get_setting(TRIES_KEY) or "").partition(":")
+    return not (day == today and count.isdigit() and int(count) >= MAX_TRIES_PER_DAY)
+
+
+async def mark_daily_run(db: "Database", now: datetime) -> None:
+    """Päivän haku käytetty (PDGA vastasi). Uutta hakua ei tehdä ennen huomista."""
+    await db.set_setting(LAST_RUN_KEY, now.date().isoformat())
+
+
+async def note_failed_try(db: "Database", now: datetime) -> int:
+    """Yhteys PDGA:han ei toiminut (ei vastausta): yritys kirjataan. Palauttaa päivän yritysten määrän."""
+    today = now.date().isoformat()
+    day, _, count = (await db.get_setting(TRIES_KEY) or "").partition(":")
+    n = (int(count) if day == today and count.isdigit() else 0) + 1
+    await db.set_setting(TRIES_KEY, f"{today}:{n}")
+    return n
 
 
 # --------------------------------------------------------------------------- #

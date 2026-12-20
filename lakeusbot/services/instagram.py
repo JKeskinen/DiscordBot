@@ -33,6 +33,8 @@ from datetime import datetime
 
 import aiohttp
 
+from ..names import strip_mentions
+
 log = logging.getLogger(__name__)
 
 API_VERSION = "v25.0"
@@ -140,7 +142,7 @@ class InstagramClient:
         Kuvan julkaisu syötteeseen vaatisi julkisen verkko-osoitteen, joten kuva julkaistaan
         lyhyenä videona samoin kuin tarinat.
         """
-        return await self._publish_video(video, {"media_type": "REELS", "share_to_feed": "true", "caption": caption[:2200]})
+        return await self._publish_video(video, {"media_type": "REELS", "share_to_feed": "true", "caption": strip_mentions(caption)[:2200]})
 
     async def publish_carousel_videos(self, videos: list[bytes], caption: str) -> str:
         """Karusellijulkaisu syötteeseen (2–10 videota, esim. kauden kooste). Palauttaa julkaisun id:n.
@@ -152,7 +154,7 @@ class InstagramClient:
             raise InstagramError(f"Karusellissa pitää olla 2–10 sivua (nyt {len(videos)})")
         children = [await self._upload_video({"media_type": "VIDEO", "is_carousel_item": "true"}, v) for v in videos]
         parent = await self._json("POST", f"{GRAPH}/{self.user_id}/media", "karusellin luonti", data={
-            "media_type": "CAROUSEL", "children": ",".join(children), "caption": caption[:2200],
+            "media_type": "CAROUSEL", "children": ",".join(children), "caption": strip_mentions(caption)[:2200],
             "access_token": self.token,
         })
         await self._wait_finished(parent["id"])

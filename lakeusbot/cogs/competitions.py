@@ -17,9 +17,11 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import formatting as fmt
+from ..complist import drop_event_rounds
 from ..config import REGIONS
 from ..dates import discord_relative
 from ..models import Kind
+from ..names import comp_name
 from .ui import KIND_CHOICES, REGION_CHOICES, kinds_from_choice, send_pages
 
 if TYPE_CHECKING:
@@ -121,7 +123,10 @@ class Competitions(commands.Cog):
             await send_pages(interaction, pages, piilota)
             return
 
-        rows = [r for r in await self.db.upcoming(start, end, kinds, regions or None, limit=500) if keep(r)]
+        # Rajaus tehdään tietokannassa, ettei kesän satojen kisojen raja katkaise listaa.
+        rows = await self.db.upcoming(start, end, kinds, regions or None,
+                                      pdga_or_regions=None if alue is not None else sorted(watched))
+        rows = drop_event_rounds(r for r in rows if keep(r))
         await send_pages(interaction, fmt.comp_pages(title, rows, color, show_kind=kinds is None, show_spots=True), piilota)
 
     # -------------------------------------------------------------- #
@@ -145,7 +150,8 @@ class Competitions(commands.Cog):
             return []
         rows = await self.db.search(current, self.bot.now(), limit=25)
         return [
-            app_commands.Choice(name=f"{r.start_at:%d.%m.} {r.name}"[:100] if r.start_at else r.name[:100], value=r.id)
+            app_commands.Choice(name=f"{r.start_at:%d.%m.} {comp_name(r.name)}"[:100] if r.start_at else comp_name(r.name)[:100],
+                                value=r.id)
             for r in rows
         ]
 
@@ -161,9 +167,10 @@ class Competitions(commands.Cog):
         def keep(r) -> bool:
             return (kinds is None or r.kind in kinds) and (r.kind is Kind.PDGA or r.region in watched)
 
-        opening = [r for r in await self.db.registrations_opening(now, now + timedelta(days=7)) if keep(r)]
-        open_now = [r for r in await self.db.registrations_open(now) if keep(r)]
-        low = [r for r in await self.db.low_spots(now, LOW_SPOTS_PERCENT) if keep(r)]
+        # Ei rajaa: otsikon määrät ovat oikeat myös kesällä, kun kisoja on satoja.
+        opening = drop_event_rounds(r for r in await self.db.registrations_opening(now, now + timedelta(days=7), limit=5000) if keep(r))
+        open_now = drop_event_rounds(r for r in await self.db.registrations_open(now, limit=5000) if keep(r))
+        low = [r for r in await self.db.low_spots(now, LOW_SPOTS_PERCENT, limit=5000) if keep(r)]
 
         e = discord.Embed(title="Ilmoittautumiset", color=fmt.NEUTRAL)
         if opening:

@@ -22,6 +22,7 @@ from discord.ext import commands
 
 from .. import formatting as fmt
 from ..models import Kind
+from ..names import comp_name
 from ..services.players import (
     METRIX_PLAYER_URL,
     PDGA_PLAYER_URL,
@@ -75,9 +76,9 @@ def metrix_embed(p: MetrixPlayer) -> discord.Embed:
     if p.clubs:
         e.add_field(name="Seura", value=", ".join(p.clubs)[:1024])
     if best := p.best_round:
-        e.add_field(name="Paras kierros", value=f"{best.rating:g} – {fmt.escape(best.competition)} ({best.date})"[:1024], inline=False)
+        e.add_field(name="Paras kierros", value=f"{best.rating:g} – {fmt.escape(comp_name(best.competition))} ({best.date})"[:1024], inline=False)
     if p.rounds:
-        recent = "\n".join(f"{r.date} · {fmt.escape(r.competition)} · **{r.rating:g}**" for r in p.rounds[:5])
+        recent = "\n".join(f"{r.date} · {fmt.escape(comp_name(r.competition))} · **{r.rating:g}**" for r in p.rounds[:5])
         e.add_field(name="Viimeisimmät kierrokset", value=recent[:1024], inline=False)
     return e
 

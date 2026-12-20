@@ -59,7 +59,7 @@ async def scrape_only(config: Config) -> None:
     from datetime import datetime, timedelta
 
     from .db import Database
-    from .services import metrix_lists, pdga_cache, pdga_discs
+    from .services import metrix_lists
     from .services.http import HttpClient, new_session
     from .services.metrix_competition import parse_competition_page
 
@@ -88,13 +88,9 @@ async def scrape_only(config: Config) -> None:
                 d = page.details
                 print(f"  Kisasivu {row.name}: ilm. {d.registered}/{d.max_players}, luokkia {len(page.classes)}")
 
-            # PDGA sallii haut vain kerran päivässä: sama päivämerkintä kuin botilla.
-            if await pdga_cache.claim_daily_run(db, now):
-                discs = await pdga_discs.fetch_discs(http)
-                new_discs = await db.upsert_discs(discs, now, mark_announced=True)
-                print(f"Kiekkoja: {len(discs)} (uusia {len(new_discs)})")
-            else:
-                print("Kiekot: PDGA-haku on jo tehty tänään (sallittu kerran päivässä)")
+            # PDGA sallii haut vain kerran päivässä, ja se haku kuuluu botille (uudet kiekot
+            # ilmoitetaan sen haun perusteella). Siksi kertahaku ei hae PDGA:sta mitään.
+            print("Kiekot: PDGA-haku ohitettu (vain botti hakee PDGA:sta, kerran päivässä)")
     finally:
         await db.close()
 
@@ -115,6 +111,13 @@ def main() -> None:
     setup_logging(config.db_path.parent / "logs")
     from . import render
     render.configure(config.db_path.parent / "logs")   # videoprosessin loki: data/logs/videot.log
+
+    from .dbfiles import migrate_legacy_name
+    try:   # data/test2.sqlite3 -> data/lakeusbot.sqlite3 (kerran, vanhan botin sammuttua)
+        migrate_legacy_name(config.db_path, wait=args.wait_lock)
+    except instance_lock.AlreadyRunning as exc:
+        logging.getLogger("lakeusbot").error("%s", exc)
+        raise SystemExit(str(exc)) from None
 
     if args.scrape_only:
         asyncio.run(scrape_only(config))

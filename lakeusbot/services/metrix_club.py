@@ -52,6 +52,7 @@ async def fetch_club_members(http: HttpClient, club_id: str, account=None,
     `exclude` = Metrix-numerot, joita ei lasketa jäseniksi (esim. botin oma tunnus).
     """
     found: dict[str, str] = {}
+    seen: set[str] = set()                 # kaikki sivuilla näkyneet (myös pois jätetyt)
     for page in range(MAX_PAGES):
         url = CLUB_URL.format(id=club_id)
         if page:
@@ -59,10 +60,13 @@ async def fetch_club_members(http: HttpClient, club_id: str, account=None,
         text = await account.fetch_page(url) if account is not None else None
         if text is None:   # ei kirjautumista tai se epäonnistui: julkinen sivu
             text = await http.get_text(url)
-        members = [(i, n) for i, n in parse_club_members(text) if i not in exclude]
-        new = [(i, n) for i, n in members if i not in found]
-        found.update(new)
-        if len(members) < PAGE_SIZE or not new:
+        page_members = parse_club_members(text)
+        # Sivun täyteys ja uudet nimet lasketaan ennen poisjättöä: muuten botin oma tunnus täydellä
+        # sivulla näyttäisi viimeiseltä sivulta, ja loput jäsenet jäisivät hakematta.
+        fresh = [(i, n) for i, n in page_members if i not in seen]
+        seen.update(i for i, _ in page_members)
+        found.update((i, n) for i, n in fresh if i not in exclude)
+        if len(page_members) < PAGE_SIZE or not fresh:
             break
     log.info("Seuran %s jäsenlista: %d jäsentä", club_id, len(found))
     return list(found.items())

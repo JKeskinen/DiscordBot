@@ -88,7 +88,6 @@ REFRESH_CHOICES = [
     app_commands.Choice(name="Kisailmoitukset (lähetä nyt)", value="announce"),
     app_commands.Choice(name="Tulokset", value="results"),
     app_commands.Choice(name="Kiekot", value="discs"),
-    app_commands.Choice(name="Päivittäinen kooste (lähetä nyt)", value="digest"),
     app_commands.Choice(name="Nettisivun kisakalenterit", value="calendar"),
     app_commands.Choice(name="Seuran jäsenet ja CLUB-roolit (Metrix)", value="club"),
     app_commands.Choice(name="Seuran jäsenten ratinghistoria (kaikki jäsenet, n. 4 min)", value="ratings"),
@@ -163,8 +162,6 @@ class Admin(commands.Cog):
                 text = f"Ilmoitettu: {new} uutta kisaa, {soon} pian aukeavaa ja {opened} auennutta ilmoittautumista."
             elif mita.value == "results":
                 text = f"Uusia tuloksia: {await jobs.update_results()}."
-            elif mita.value == "digest":
-                text = f"Kooste lähetetty {await jobs.post_digest()} kanavalle (vain asetetuille kanaville)."
             elif mita.value == "club":
                 new = await jobs.update_club_members()
                 total = len([i for i in (await self.db.get_setting("club.metrix_members") or "").split(",") if i])

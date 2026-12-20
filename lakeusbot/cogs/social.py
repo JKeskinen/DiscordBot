@@ -78,7 +78,7 @@ import io
 import logging
 import re
 from types import SimpleNamespace
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -120,6 +120,8 @@ from ..sponsor_stories import web_card as sponsor_web_card
 from ..sponsor_stories import web_cards as sponsor_web_cards
 from ..services.gdrive import DriveError, DriveFolder
 from ..weekly_report import clean_title
+from ..complist import course_matches, drop_event_rounds, is_home_weekly
+from ..names import comp_name
 from ..dates import fmt_short
 from .. import season_summary
 from ..bagtag import MEMBERS_KEY
@@ -191,6 +193,8 @@ GREETING_WINDOW_HOURS = 3   # tervehdys tehdään klo GREETING_HOUR … +3 h, jo
 GREETING_TRY_KEY = "greeting.try"   # viimeisin yritys (päivä:tunti): enintään yksi yritys tunnissa
 GREETING_STARTED_KEY = "greeting.started"   # epäonnistuneen julkaisuyrityksen alkuhetki (Instagram-tarkistusta varten)
 LAST_CLUB_WEEK_KEY = "club_week.last_date"
+SKIPPED_CLUB_WEEK_KEY = "club_week.skipped_date"     # ei tuloksia tällä viikolla: ei yritetä uudelleen
+CLUB_WEEK_TRY_KEY = "club_week.try"                  # "päivä:tunti", yksi yritys tunnissa
 SPONSOR_LAST_KEY = "sponsor.last_hole"      # esittelyvuoro: viimeksi julkaistu isäntä ("väylä:nimi")
 SPONSOR_DATE_KEY = "sponsor.last_date"      # automaattisen esittelyn päivä (kerran päivässä)
 SPONSOR_KNOWN_KEY = "sponsor.known"         # kansion isännät ("väylä|nimi"), joista on jo muistutettu
@@ -237,12 +241,6 @@ COURSE_SET_CHOICES = [
 ]
 
 
-def course_matches(course: str, home: str) -> bool:
-    """Onko kisan rata kotirata? Verrataan kotiradan nimen ensimmäiseen sanaan ("Ahonkylä")."""
-    key = (home.split() or [""])[0].lower()
-    return bool(key) and key in (course or "").lower()
-
-
 class Social(commands.Cog):
     forecast_error = ""     # viimeisimmän sääennustehaun virhe (näytetään esikatselussa)
 
@@ -253,7 +251,6 @@ class Social(commands.Cog):
         if cfg.greeting_hour is not None and 0 <= cfg.greeting_hour <= 23:
             self.daily_greeting.start()
         if cfg.club_week_hour is not None and 0 <= cfg.club_week_hour <= 23:
-            self.weekly_results.change_interval(time=time(hour=cfg.club_week_hour, tzinfo=cfg.timezone))
             self.weekly_results.start()
         self._drive_synced: datetime | None = None
         self._picked_sponsor: sponsor_data.Sponsor | None = None
@@ -355,7 +352,7 @@ class Social(commands.Cog):
 
     async def home_competitions(self, days: int) -> list["CompRow"]:
         now = self.bot.now()
-        rows = await self.db.upcoming(now, now + timedelta(days=days))
+        rows = drop_event_rounds(await self.db.upcoming(now, now + timedelta(days=days), limit=100_000))
         out = []
         for row in rows:
             if course_matches(row.course, self.bot.config.home_course):
@@ -373,7 +370,7 @@ class Social(commands.Cog):
             comps = await self.home_competitions(7)
             if comps:
                 c = comps[0]
-                next_comp = f"{c.name} ({c.start_at:%d.%m. klo %H:%M})" if c.start_at else c.name
+                next_comp = f"{comp_name(c.name)} ({c.start_at:%d.%m. klo %H:%M})" if c.start_at else comp_name(c.name)
         sources = [("fmi", "sää: Ilmatieteen laitos")] if forecast else []
         if status.source in ("tiedote", "talvi") or (nearby and not cfg.nearby_courses):
             sources.append(("fgr", ATTRIBUTION))
@@ -459,7 +456,7 @@ class Social(commands.Cog):
         return (row or row_from_results(res, self.bot.config.timezone)), res
 
     def is_home_weekly(self, row: "CompRow") -> bool:
-        return row.kind in (Kind.VIIKKOKISA, Kind.PARIKISA) and course_matches(row.course, self.bot.config.home_course)
+        return is_home_weekly(row, self.bot.config.home_course)
 
     async def latest_home_weekly(self, comp_id: str | None = None) -> tuple["CompRow", "CompetitionResults"] | None:
         """Annettu kisa tai viimeisin kotiradan viikkari, jolla on tulokset (30 päivän ajalta).
@@ -1301,12 +1298,23 @@ class Social(commands.Cog):
     # -------------------------------------------------------------- #
     # Viikon tulokset sunnuntai-iltana
     # -------------------------------------------------------------- #
-    @tasks.loop(time=time(hour=20))
+    # Sunnuntaina klo CLUB_WEEK_HOUR alkaen. Jos botti oli silloin kiinni tai julkaisu epäonnistui,
+    # yritetään kerran tunnissa sunnuntain loppuun asti (julkaistu päivä tallessa: ei tuplia).
+    @tasks.loop(minutes=15)
     async def weekly_results(self) -> None:
         try:
             now = self.bot.now()
-            if now.weekday() == 6:
-                await self.post_club_week(now)
+            hour = self.bot.config.club_week_hour
+            if now.weekday() != 6 or hour is None or now.hour < hour:
+                return
+            today = now.date().isoformat()
+            if today in (await self.db.get_setting(LAST_CLUB_WEEK_KEY), await self.db.get_setting(SKIPPED_CLUB_WEEK_KEY)):
+                return
+            slot = f"{today}:{now.hour}"
+            if await self.db.get_setting(CLUB_WEEK_TRY_KEY) == slot:
+                return
+            await self.db.set_setting(CLUB_WEEK_TRY_KEY, slot)
+            await self.post_club_week(now)
         except Exception:
             log.exception("Viikon tulokset -tarina epäonnistui")
 
@@ -1315,9 +1323,11 @@ class Social(commands.Cog):
         now = now or self.bot.now()
         if await self.db.get_setting(LAST_CLUB_WEEK_KEY) == now.date().isoformat():
             return False
-        story = await self.build_club_week(now)
+        story, reason = await self.club_week(now)
         if story is None:
-            log.info("Viikon tulokset ohitettu: ei tuloksia")
+            log.info("Viikon tulokset ohitettu: %s", reason)
+            if reason.startswith("Syöte toimii"):     # ei tuloksia tällä viikolla: ei uusia yrityksiä
+                await self.db.set_setting(SKIPPED_CLUB_WEEK_KEY, now.date().isoformat())
             return False
         done = False
         if self.can_publish():

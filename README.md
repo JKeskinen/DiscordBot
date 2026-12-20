@@ -8,7 +8,7 @@ kertoo Discordissa:
 - viikkareiden palkintosijat ja seuran pelaajien menestyksen
 - pelaajien PDGA- ja Metrix-tiedot
 - PDGA:n hyväksymien kiekkojen tiedot ja uudet kiekot
-- seuran sisäisen pistekisan ja onnittelut palkintosijoista (vain Discordissa)
+- seuran sisäisen pistekisan ja pienet viestit jäsenten voitoista ja holareista (vain Discordissa)
   Pisteet kirjataan kisalistojen tuloshausta ja kerran yössä (klo 3 jälkeen) seuran aktiivisuussyötteestä (myös kisat, jotka pelattiin botin ollessa kiinni, 60 päivää taaksepäin).
 - Instagram- ja Facebook-sivun tarinat tulevista kisoista, tapahtumista ja kelistä
 - Kotiradan viikkarin raportti Facebook-sivulle, Instagramiin ja Discordiin (top 3 luokittain, sää, väyläisäntä)
@@ -16,7 +16,9 @@ kertoo Discordissa:
 
 > **PDGA:han haetaan vain kerran päivässä** (PDGA:n vaatimus). Kiekkolista, kiekkojen kuvat ja
 > pelaajien PDGA-profiilit haetaan yhdellä kertaa aamuisin (`PDGA_HOUR`), ja komennot näyttävät
-> tallennetut tiedot. PDGA-kisat tulevat Metrixistä, eivät PDGA:sta.
+> tallennetut tiedot. PDGA-kisat tulevat Metrixistä, eivät PDGA:sta. Jos yhteys PDGA:han ei toimi
+> lainkaan (ei vastausta), yritetään tunnin päästä uudelleen, enintään kolme kertaa päivässä.
+> `--scrape-only` ei hae PDGA:sta mitään (päivän haku kuuluu botille).
 
 Kaikki tiedot haetaan taustalla SQLite-tietokantaan, joten komennot vastaavat
 heti eivätkä odota Metrixiä.
@@ -52,7 +54,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | Komento | Mitä tekee |
 |---|---|
 | `/asetukset` | Valitse kanava kullekin ilmoitustyypille |
-| `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti, päivitä nettisivun kalenterit tai lähetä aamukooste |
+| `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti tai päivitä nettisivun kalenterit |
 | `/julkaisu formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, viikkarin ennakko (aika, ilmoittautuneet / vapaat paikat, isäntä ja logo, linkki saatteessa), kisat, keli, juhla, tapahtuma, kävijät, yhteistyö (väyläisännän esittely, vuosikooste ja viikkarin isäntä logoineen, ohje [docs/YHTEISTYO.md](docs/YHTEISTYO.md)), kausikooste (kotiradan kausi tulosarkistosta: kisamäärät, rataennätys, seuranmestarit, paras keskiarvosijoitus, ahkerimmat ja eniten luokkavoittoja; `kisa:` = vuosi). Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat. Formaatti *Yhteystesti* tarkistaa Instagram- ja Facebook-yhteyden julkaisematta mitään |
 | `/taustavideo kuva kaytto` | Lisää kuvan tarinoiden taustaksi (kesä, talvi, kisat, tulokset tai aktiivisuus) ja laskee siitä heti valmiin 15 s taustavideon, jotta julkaisut valmistuvat nopeasti. Kuvat tallentuvat kansioon `data/kuvat/lisatyt/`; kuvan saa pois poistamalla tiedoston |
 | `/rata aseta:<Auki/Kiinni/Automaattinen> [syy]` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon); Automaattinen palauttaa sen |
@@ -142,9 +144,9 @@ komennolla `/asetukset` → *Keli ja rata*.
 
 | Ilmoitus | Kanava (`/asetukset`) | Milloin |
 |---|---|---|
-| "Uudet kilpailut:" PDGA-kisat koko Suomesta (teksti) | PDGA-kisat | hakupäivinä klo 10 (oletus ti ja pe, `FETCH_DAYS`, `ANNOUNCE_HOUR`) |
-| "Uudet kilpailut:" viikko- ja parikisat omasta maakunnasta (teksti) | Viikko- ja parikisat | samoin |
-| "Uudet kilpailut:" kotiradan viikkarit (teksti) | Kotiradan kilpailut | samoin |
+| "Uudet kisat" PDGA-kisat koko Suomesta (teksti, vain uudet; lopussa komento koko listaan `/kisat tyyppi:PDGA alue:Koko Suomi`) | PDGA-kisat | hakupäivinä klo 10 (oletus ti ja pe, `FETCH_DAYS`, `ANNOUNCE_HOUR`) |
+| "Uudet kisat" viikko- ja parikisat omasta maakunnasta (lopussa `/kisat tyyppi:Viikkokisat alue:<maakunta>`) | Viikko- ja parikisat | samoin |
+| "Uudet kisat" kotiradan viikkarit (lopussa `/kisat alue:<maakunta>`) | Kotiradan kilpailut | samoin |
 | "Rekisteröinti aukeaa pian näihin kilpailuihin:" (teksti) | PDGA-kisat tai Viikko- ja parikisat (kotiradan viikkarit myös Kotiradan kilpailut) | klo 10, viikkoa ennen ilmoittautumisen alkua (`REG_SOON_DAYS`) |
 | "Rekisteröityä voit näihin kilpailuihin:" (teksti) | samoin | heti kun ilmoittautuminen aukeaa (tarkistus 15 min välein tietokannasta) |
 | Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | hakupäivien haun jälkeen |
@@ -152,17 +154,15 @@ komennolla `/asetukset` → *Keli ja rata*.
 | Kotiradan viikkarin raportti ja tulosvideo (myös Instagramiin ja Facebook-sivulle, `INSTAGRAM_AUTO_PUBLISH` / `FACEBOOK_AUTO_PUBLISH`) | Tulokset ja kisat | samoin |
 | Viikkarin väyläisäntä: "Tämän viikkokisan isäntänä" ja logo (video, myös tarinaksi) | Tulokset ja kisat | viikkariraportin perään, jos isännän logo on kansiossa `data/vaylaisannat` |
 | Väyläisännän esittely viikkarikaudella (video ja julkaisu) | Tulokset ja kisat | valinnainen: `SPONSOR_HOUR`, `SPONSOR_DAYS` (oletus pois) |
-| Viikon tulokset seuran jäseniltä (video) | Tulokset ja kisat | sunnuntaina klo 20 (`CLUB_WEEK_HOUR`) |
-| Kotiradan kävijät: viikkoraportti (kuva, myös Instagram- ja Facebook-tarinaksi) | Keli ja rata | maanantaina klo 10 (`VISITOR_REPORT_HOUR`) edelliseltä viikolta |
+| Viikon tulokset seuran jäseniltä (video) | Tulokset ja kisat | sunnuntaina klo 20 (`CLUB_WEEK_HOUR`); jos botti oli kiinni, kerran tunnissa sunnuntain loppuun |
+| Kotiradan kävijät: viikkoraportti (kuva, myös Instagram- ja Facebook-tarinaksi) | Keli ja rata | maanantaina klo 10 (`VISITOR_REPORT_HOUR`) edelliseltä viikolta; jos botti oli kiinni, kerran tunnissa päivän loppuun |
 | Kotiradan kävijät: kuukausiraportti (kuva, tarinat ja Facebook-sivun julkaisu) | Keli ja rata | kuun 1. päivänä klo 10 edelliseltä kuukaudelta |
 | Uudet PDGA-hyväksytyt kiekot | Uudet kiekot | kerran vuorokaudessa |
-| Aamukooste: PDGA-kisat 30 pv eteenpäin | PDGA-kisat | joka aamu klo 7 (`DAILY_DIGEST_HOUR`) |
-| Aamukooste: oman maakunnan viikkarit viikon loppuun | Viikko- ja parikisat | samoin |
-| Onnittelut seuran pelaajien palkintosijoista | Tulokset ja kisat | tulosten haun jälkeen |
+| "Upea voitto!" ja "Upea holari väylällä N!" seuran jäsenille (pieni viesti, vain Discordiin, linkittäneet mainitaan) | Tulokset ja kisat | kun tulos kirjataan ensimmäisen kerran (klo 21 kisapäivän julkaisu, klo 21.30 tuloshaku tai yöajo) |
 | Uuden jäsenen tervehdys yksityisviestinä (Metrix-linkitys ja /ohje) | yksityisviesti | kun käyttäjä liittyy, jos `WELCOME_NEW_MEMBERS=true` (vaatii Server Members Intentin) |
 | Kelitervehdys (video ja saateteksti) | Keli ja rata | aamulla klo 8 hyvän kelin päivinä (`GREETING_HOUR`) |
 | "Onnea kisaan!": tänään alkavat kisat, joihin seuran jäseniä on ilmoittautunut, ja sää (Instagramiin, kun `COMP_INSTAGRAM=true`) | Tulokset ja kisat | kisapäivän aamuna klo 9 (`COMP_MORNING_HOUR`) |
-| Päivän tulokset (PDGA ja viikkarit): kierros ja tsempit huomiseen, tai lopputulos ja sijoitus (Instagramiin, kun `COMP_INSTAGRAM=true`) | Tulokset ja kisat | illalla klo 21–23, kun kierros on pelattu (`COMP_EVENING_HOUR`) |
+| Päivän tulokset (PDGA ja viikkarit): kierros ja tsempit huomiseen, tai lopputulos ja sijoitus (Instagramiin, kun `COMP_INSTAGRAM=true`). Kotiradan viikkari ei ole mukana, koska siitä tulee oma raportti | Tulokset ja kisat | illalla klo 21–23, kun kierros on pelattu (`COMP_EVENING_HOUR`) |
 
 Ensimmäisellä käynnistyksellä botti tallentaa kaikki löydetyt kisat ja kiekot
 hiljaa, ettei kanavalle tule satoja ilmoituksia kerralla.
@@ -243,8 +243,11 @@ sudo -u lakeusbot .venv/bin/pip install -r requirements.txt
 systemctl restart lakeusbot
 ```
 
-Tietokanta on tiedostossa `data/lakeusbot.sqlite3`. Varmuuskopioi se, jos haluat
-säilyttää linkitykset, seuran jäsenlistan, tulokset ja lentonumerot.
+Tietokanta on tiedostossa `data/lakeusbot.sqlite3` (aiemmin `data/test2.sqlite3`: botti nimeää
+vanhan tiedoston käynnistyksessä uudelle nimelle, mitään ei poisteta). Botti ottaa siitä joka yö
+klo 4 varmuuskopion kansioon `data/varmuuskopiot/` (14 uusinta tallessa). Kopioi tarvittaessa
+lisäksi koneen ulkopuolelle, jos haluat säilyttää linkitykset, seuran jäsenlistan, tulokset ja
+lentonumerot myös koneen hajotessa. Suhteellinen `DB_PATH` lasketaan botin kansiosta.
 Lokit ovat kansiossa `data/logs/`.
 
 ## Rajoitukset
