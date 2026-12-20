@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 LEGACY_NAME = "test2.sqlite3"
 CURRENT_NAME = "lakeusbot.sqlite3"
-SIDE_FILES = ("", "-wal", "-shm")      # käsitellään käänteisessä järjestyksessä (päätiedosto viimeisenä)      # SQLiten tiedosto ja sen WAL-tiedostot
+SIDE_FILES = ("", "-wal", "-shm")      # SQLiten tiedosto ja WAL-tiedostot; nimetään käänteisessä järjestyksessä
 BACKUP_DIR = "varmuuskopiot"
 BACKUP_KEEP = 14
 

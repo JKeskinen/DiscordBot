@@ -237,7 +237,8 @@ class CompetitionDay(commands.Cog):
                 # Kesken oleva kisa (joku heittää vielä tänään): sijat eivät ole lopullisia, joten pisteet
                 # ja voittoviestit jäävät klo 21.30 tuloshaulle tai yöajolle.
                 if (block.final and c.name in rows and final_res and not (home and waiting)
-                        and not in_progress(final_res, day)):
+                        and not in_progress(final_res, day)
+                        and not any(in_progress(r, day) for r in day_rounds if r is not None)):
                     finals.append((rows[c.name], final_res))
                 if not home:
                     blocks.append(block)

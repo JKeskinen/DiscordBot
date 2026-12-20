@@ -299,6 +299,11 @@ class Jobs(commands.Cog):
                                                     day + timedelta(days=1))
                 if parent is not None and parent.id != r.id:
                     continue
+                # Saman päivän toinen kierros on jo käsitelty aiemmin (ei tällä listalla): ei uudestaan.
+                listed = {x.id for x in rows}
+                same_day = await self.db.rounds_named(records.round_base(r.name), day, day + timedelta(days=1))
+                if any(x.id != r.id and x.id not in listed for x in same_day):
+                    continue
             out.append(r)
         return out
 

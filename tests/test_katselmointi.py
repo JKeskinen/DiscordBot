@@ -489,3 +489,52 @@ async def test_unknown_player_not_marked_when_profile_unavailable(db, now, monke
     res = CompetitionResults("70", "Kisa", [ResultRow(1, "Tuntematon", "MA3", "50", "-2", "99", 18)])
     await jobs._record_club_results(row, res, set())
     assert not await db.player_checked("99")
+
+
+async def test_evening_waits_for_multi_round_in_progress(db, monkeypatch):
+    """Yhden päivän monikierroskisa: jos 2. kierros on kesken, pisteitä ei kirjata klo 21."""
+    from datetime import date
+
+    from lakeusbot.cogs import competition_day as cd
+    from lakeusbot.models import Competition
+    from lakeusbot.services.metrix_activity import parse_activity
+    from lakeusbot.services.competition_day import evening_caption
+    from lakeusbot.stories import Brand
+
+    from .test_club_week import row
+
+    page = "<table>" + row(1, "Harri Paavola", "Sälli Open &rarr; Kierros 1", 911, "pelasi kierroksen: -3",
+                           "8.6.2026 10:00") + row(1, "Harri Paavola", "Sälli Open &rarr; Kierros 2", 912,
+                                                   "pelasi kierroksen: -1", "8.6.2026 14:00") + "</table>"
+    acts = parse_activity(page, TZ)
+    when = datetime(2026, 6, 8, 10, tzinfo=TZ)
+    await db.upsert_competitions([
+        Competition(id=i, name=f"Sälli Open → Kierros {n}", url=f"u{i}", kind=Kind.VIIKKOKISA, start_at=when,
+                    region="Etelä-Pohjanmaa", city="Kurikka", course="Sälli") for i, n in (("911", 1), ("912", 2))], when)
+
+    async def fake_results(self, comp_id):
+        holes = 18 if comp_id == "911" else 9
+        return CompetitionResults(comp_id, "x", [ResultRow(1, "Harri Paavola", "MA3", "50", "-3", "1", holes),
+                                                 ResultRow(2, "Muu", "MA3", "52", "-1", "2", 18)],
+                                  date="2026-06-08", holes=18)
+
+    async def fake_run(fn, brand, blocks, day, animate, name):
+        return SimpleNamespace(caption=evening_caption(blocks), data=b"", filename="x.mp4")
+
+    monkeypatch.setattr(cd.render, "run", fake_run)
+    monkeypatch.setattr(cd.CompetitionDay, "_results", fake_results)
+    cog = cd.CompetitionDay.__new__(cd.CompetitionDay)
+    cog.db = db
+    cog.bot = SimpleNamespace(config=SimpleNamespace(timezone=TZ, home_course="Ahonkylä Disc Golf"),
+                              get_cog=lambda n: SimpleNamespace(brand=Brand("Lakeus")) if n == "Social" else None)
+    _, _, finals = await cog.build_evening(date(2026, 6, 8), acts)
+    assert finals == []
+
+
+async def test_late_sibling_round_not_reannounced(db, now, monkeypatch):
+    jobs, bot = make_jobs(db, now, monkeypatch)
+    await db.upsert_competitions([comp("1", "Karjaa Open → Kierros 1", now + timedelta(days=3), kind=Kind.PDGA)], now)
+    assert await jobs.announce_new_competitions() == 1
+    await db.upsert_competitions([comp("2", "Karjaa Open → Kierros 2", now + timedelta(days=3, hours=4), kind=Kind.PDGA)], now)
+    bot.sent.clear()
+    assert await jobs.announce_new_competitions() == 0 and bot.sent == []

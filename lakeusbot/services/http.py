@@ -74,7 +74,7 @@ class HttpClient:
         self, method: str, url: str, *, headers: dict[str, str] | None = None, data: dict[str, str] | None = None, timeout: float = 30,
         retries: int | None = None,
     ) -> str:
-        tries = retries or self._retries
+        tries = retries if retries is not None and retries > 0 else self._retries
         all_headers = {"User-Agent": USER_AGENT, **(headers or {})}
         last_error: Exception | None = None
         async with self._sem:

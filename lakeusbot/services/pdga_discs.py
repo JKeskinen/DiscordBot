@@ -100,6 +100,6 @@ def parse_image_url(text: str) -> str | None:
 
 async def fetch_image_url(http: HttpClient, disc: Disc) -> str | None:
     try:
-        return parse_image_url(await http.get_text(disc.detail_url, timeout=15))
+        return parse_image_url(await http.get_text(disc.detail_url, timeout=15, retries=1))   # PDGA: ei uusintoja
     except FetchError:
         return None
