@@ -60,7 +60,7 @@ def _dnf(result: dict[str, Any]) -> bool:
     """True, jos pelaaja keskeytti tai ei aloittanut.
 
     Metrix antaa kentän DNF eri kisoissa eri muodossa: null tai "0" = pelasi loppuun,
-    "1" = keskeytti (DNF), "2" = ei aloittanut (DNS). Merkkijono "0" ei siis ole keskeytys.
+    "1" = keskeytti, "2" = ei aloittanut tai sakkokortti. Merkkijono "0" ei siis ole keskeytys.
     """
     return str(result.get("DNF") or "").strip().lower() not in ("", "0", "false")
 
