@@ -125,7 +125,8 @@ def main() -> None:
         if lock is not None:
             # Myös tietokantojen omat lukot: vanhan version botti lukitsee vain test2.sqlite3.lock:n.
             lock.handles += instance_lock.acquire_databases(
-                [config.db_path, config.db_path.with_name(LEGACY_NAME)], wait)
+                [config.db_path] + ([config.db_path.with_name(LEGACY_NAME)]
+                                    if str(config.db_path) != ":memory:" else []), wait)
     except instance_lock.AlreadyRunning as exc:
         if lock is not None:
             lock.close()

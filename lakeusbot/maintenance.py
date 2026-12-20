@@ -263,8 +263,25 @@ def remember_start_env() -> None:
     _START_ENV = dict(os.environ)
 
 
-def successor_env() -> dict[str, str] | None:
-    return dict(_START_ENV) if _START_ENV is not None else None
+SETTINGS_FILES = (".env", ".secrets/salaisuudet.env", "asetukset.env")   # ks. config.load_settings
+
+
+def successor_env(files: tuple[str, ...] = SETTINGS_FILES) -> dict[str, str]:
+    """Uuden kopion ympäristö: käynnistyksen aikainen ympäristö ilman asetustiedostoissa olevia avaimia.
+
+    Avaimet poistetaan, jotta uusi kopio lukee ne tiedostoista uudelleen. Pelkkä käynnistyksen
+    aikainen ympäristö ei riitä: jos tämä botti käynnistyi vanhan version uudelleenkäynnistyksestä,
+    se peri jo silloin vanhat asetukset ympäristöönsä.
+    """
+    from dotenv import dotenv_values
+
+    env = dict(_START_ENV if _START_ENV is not None else os.environ)
+    for name in files:
+        path = REPO_DIR / name
+        if path.is_file():
+            for key in dotenv_values(path):
+                env.pop(key, None)
+    return env
 
 
 def spawn_successor() -> None:

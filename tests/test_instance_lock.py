@@ -81,3 +81,9 @@ def test_database_locks_block_old_version_bot(tmp_path):
     finally:
         held.close()
     instance_lock.acquire(legacy).close()
+
+
+def test_memory_database_takes_no_database_locks(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    instance_lock.InstanceLock(instance_lock.acquire_databases([":memory:"])).close()
+    assert not list(tmp_path.iterdir())

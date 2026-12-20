@@ -116,9 +116,12 @@ def acquire_databases(db_paths: Iterable[Path], wait: float = 0, interval: float
     """Tietokantojen omat .lock-tiedostot (vanhan version botit lukitsevat vain nämä).
     Jos jokin on varattu, jo saadut vapautetaan ja AlreadyRunning nostetaan."""
     seen: list[Path] = []
+    keys: set[str] = set()
     for p in db_paths:
         p = Path(p)
-        if str(p) != ":memory:" and p.resolve() not in [s.resolve() for s in seen]:
+        key = os.path.normcase(str(p.resolve()))     # Windows: kirjainkoko ei erota tiedostoja
+        if str(p) != ":memory:" and key not in keys:
+            keys.add(key)
             seen.append(p)
     handles: list[IO[bytes]] = []
     try:
