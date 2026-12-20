@@ -39,7 +39,9 @@ def pretty_name(name: str) -> str:
 # Kisan nimi teksteihin (ei nuolia: vain osakisan nimi)
 # --------------------------------------------------------------------------- #
 # Kierroksen nimi: "Kierros 1", "2. Kierros", "Round 3"
-ROUND_RE = re.compile(r"^(?:(?:kierros|round)\s*(\d+)|(\d+)\.?\s*(?:kierros|round))\b", re.I)
+# Myös "1-Kierros", "1st Round", "Kierros #5" ja "1. lisäkierros".
+ROUND_RE = re.compile(r"^(?:(?:kierros|round)\s*#?\s*(\d+)|(\d+)(?:\.|st|nd|rd|th)?\s*[-–]?\s*(?:lisä)?(?:kierros|round))\b",
+                      re.I)
 # Isäntä kisan nimen lopussa: "… ISÄNTÄNÄ: Ideapark"
 NAME_HOST_RE = re.compile(r"\s*[-–|,]?\s*\b(?:isäntänä|isäntinä|isäntä)\b\s*:?\s*(.*)$", re.I)
 SHORT_PART = 8      # tätä lyhyempi osakisan nimi (esim. "vko 49") näytetään sarjan nimen kanssa

@@ -54,9 +54,13 @@ class HttpClient:
         self._sem = asyncio.Semaphore(concurrency)
         self._retries = retries
 
-    async def get_text(self, url: str, *, headers: dict[str, str] | None = None, timeout: float = 30) -> str:
-        """Hakee sivun tekstinä. Heittää `FetchError`-poikkeuksen, jos haku ei onnistu."""
-        return await self._request("GET", url, headers=headers, timeout=timeout)
+    async def get_text(self, url: str, *, headers: dict[str, str] | None = None, timeout: float = 30,
+                       retries: int | None = None) -> str:
+        """Hakee sivun tekstinä. Heittää `FetchError`-poikkeuksen, jos haku ei onnistu.
+
+        `retries` korvaa yritysten määrän (esim. PDGA: 1, koska sinne saa hakea vain kerran päivässä).
+        """
+        return await self._request("GET", url, headers=headers, timeout=timeout, retries=retries)
 
     async def post_form(self, url: str, data: dict[str, str], *, timeout: float = 30) -> str:
         """Lähettää lomakkeen (esim. kirjautuminen) ja palauttaa vastaussivun tekstinä.
@@ -67,12 +71,14 @@ class HttpClient:
         return await self._request("POST", url, data=data, timeout=timeout)
 
     async def _request(
-        self, method: str, url: str, *, headers: dict[str, str] | None = None, data: dict[str, str] | None = None, timeout: float = 30
+        self, method: str, url: str, *, headers: dict[str, str] | None = None, data: dict[str, str] | None = None, timeout: float = 30,
+        retries: int | None = None,
     ) -> str:
+        tries = retries or self._retries
         all_headers = {"User-Agent": USER_AGENT, **(headers or {})}
         last_error: Exception | None = None
         async with self._sem:
-            for attempt in range(1, self._retries + 1):
+            for attempt in range(1, tries + 1):
                 try:
                     async with self._session.request(
                         method, url, headers=all_headers, data=data, timeout=aiohttp.ClientTimeout(total=timeout)
@@ -85,7 +91,7 @@ class HttpClient:
                     raise
                 except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
                     last_error = exc
-                    if attempt < self._retries:
-                        log.warning("Haku epäonnistui (%s/%s): %s – %s", attempt, self._retries, url, exc)
+                    if attempt < tries:
+                        log.warning("Haku epäonnistui (%s/%s): %s – %s", attempt, tries, url, exc)
                         await asyncio.sleep(2 * attempt)
         raise FetchError(f"{url}: {last_error}", responded=isinstance(last_error, aiohttp.ClientResponseError))

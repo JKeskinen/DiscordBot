@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 LEGACY_NAME = "test2.sqlite3"
 CURRENT_NAME = "lakeusbot.sqlite3"
-SIDE_FILES = ("", "-wal", "-shm")      # SQLiten tiedosto ja sen WAL-tiedostot
+SIDE_FILES = ("", "-wal", "-shm")      # käsitellään käänteisessä järjestyksessä (päätiedosto viimeisenä)      # SQLiten tiedosto ja sen WAL-tiedostot
 BACKUP_DIR = "varmuuskopiot"
 BACKUP_KEEP = 14
 
@@ -45,7 +45,7 @@ def migrate_legacy_name(db_path: Path, wait: bool = False) -> bool:
     try:
         if db_path.exists():                 # toinen käynnistys ehti ensin
             return False
-        for suffix in SIDE_FILES:
+        for suffix in reversed(SIDE_FILES):      # WAL-tiedostot ensin, päätiedosto viimeisenä
             src = Path(str(legacy) + suffix)
             dst = Path(str(db_path) + suffix)
             if src.exists() and not dst.exists():

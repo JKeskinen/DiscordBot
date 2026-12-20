@@ -52,7 +52,7 @@ from ..services.http import FetchError
 from ..services.metrix_activity import ACTIVITY_URL, Activity, parse_activity
 from ..services.metrix_lists import classify
 from ..records import is_round
-from ..services.metrix_results import combine_rounds, fetch_results
+from ..services.metrix_results import combine_rounds, fetch_results, in_progress
 from ..services.weather import fetch_forecast
 from ..stories import Story, warm_backgrounds, competition_evening_story, competition_morning_story, competition_upcoming_story
 
@@ -233,8 +233,12 @@ class CompetitionDay(commands.Cog):
                 block = result_block(c, round_res, total)
                 if block is None:
                     continue
-                if block.final and c.name in rows and (total or round_res) and not (home and waiting):
-                    finals.append((rows[c.name], total or round_res))
+                final_res = total or round_res
+                # Kesken oleva kisa (joku heittää vielä tänään): sijat eivät ole lopullisia, joten pisteet
+                # ja voittoviestit jäävät klo 21.30 tuloshaulle tai yöajolle.
+                if (block.final and c.name in rows and final_res and not (home and waiting)
+                        and not in_progress(final_res, day)):
+                    finals.append((rows[c.name], final_res))
                 if not home:
                     blocks.append(block)
             if blocks and self.brand is not None:

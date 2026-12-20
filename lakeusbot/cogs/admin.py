@@ -68,7 +68,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ]),
     ("🔧 Ylläpito", [
         ("/ohje · /tila", "tämä komentolista ja botin tila"),
-        ("/paivita", "hae tiedot, päivitä kalenterit ja CLUB-roolit tai lähetä aamukooste heti (ylläpitäjä)"),
+        ("/paivita", "hae tiedot, päivitä kalenterit ja CLUB-roolit heti (ylläpitäjä)"),
         ("/asetukset", "valitse ilmoituskanavat (ylläpitäjä)"),
         ("/botti", "päivitä botin koodi GitHubista (git pull) ja/tai käynnistä botti uudelleen (ylläpitäjä)"),
         ("/julkaisu", "tarinat ja yhteystesti: esikatselu, Discord ja/tai Instagram (ylläpitäjä)"),

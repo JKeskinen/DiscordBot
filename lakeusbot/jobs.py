@@ -115,6 +115,7 @@ class Jobs(commands.Cog):
         self.refresh_club_members.change_interval(time=dtime(CLUB_MEMBERS_HOUR, 0, tzinfo=cfg.timezone))
         self.nightly_backup.change_interval(time=dtime(BACKUP_HOUR, 0, tzinfo=cfg.timezone))
         self._lists_lock = asyncio.Lock()
+        self._pdga_lock = asyncio.Lock()
 
     def _loops(self) -> tuple:
         return (
@@ -285,9 +286,21 @@ class Jobs(commands.Cog):
         return await self._announce_grouped(rows, fmt.reg_open_text, "reg_open_notified")
 
     async def _without_event_rounds(self, rows: list["CompRow"]) -> list["CompRow"]:
-        """Jättää pois monikierroksisen kisan kierrokset, joiden pääkisa on listalla tai tietokannassa."""
-        rows = drop_event_rounds(rows)
-        return [r for r in rows if not await self.is_event_round(r)]
+        """Jättää pois monikierroksisen kisan kierrokset, joiden pääkisa on listalla tai tietokannassa.
+
+        Jos pääkisaa ei ole lainkaan, tapahtuma ilmoitetaan sen päivän ensimmäisellä kierroksella.
+        """
+        out = []
+        for r in drop_event_rounds(rows):
+            if r.start_at is not None and records.is_round(r.name):
+                day = r.start_at.replace(hour=0, minute=0, second=0, microsecond=0)
+                from .services.competition_day import ROUND_GAP_DAYS
+                parent = await self.db.find_by_name(records.round_base(r.name), day - timedelta(days=ROUND_GAP_DAYS),
+                                                    day + timedelta(days=1))
+                if parent is not None and parent.id != r.id:
+                    continue
+            out.append(r)
+        return out
 
     async def _announce_grouped(self, rows: list["CompRow"], formatter, column: str) -> int:
         """Lähettää kisat yhtenä viestinä kanavittain (PDGA / viikkarit / kotirata) ja merkitsee ne.
@@ -564,6 +577,8 @@ class Jobs(commands.Cog):
                         await asyncio.sleep(PROFILE_DELAY_S)   # kohtelias tahti Metrixille
                     fetched += 1
                     profile = await self.bot.metrix.fetch_player(r.metrix_id)
+                    if not profile.available:
+                        continue             # kirjautuminen tai haku ei onnistunut: yritetään myöhemmin uudelleen
                     await self.db.mark_player_checked(r.metrix_id, self.bot.now())
                     if any(cfg.club_name.lower() in c.lower() for c in profile.clubs):
                         await self.db.add_club_member(r.metrix_id, r.name, self.bot.now())
@@ -613,6 +628,10 @@ class Jobs(commands.Cog):
     # 4. PDGA-kiekot
     # ------------------------------------------------------------------ #
     async def update_discs(self) -> tuple[int, int] | None:
+        async with self._pdga_lock:          # tuntiajo ja /paivita eivät hae PDGA:sta yhtä aikaa
+            return await self._update_discs()
+
+    async def _update_discs(self) -> tuple[int, int] | None:
         """PDGA:n päivittäinen haku: kiekkolista, uusien kiekkojen kuvat ja pelaajaprofiilit.
 
         Tehdään enintään kerran päivässä (PDGA:n vaatimus). Palauttaa (kiekkoja, uusia)

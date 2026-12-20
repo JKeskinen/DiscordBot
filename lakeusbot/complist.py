@@ -42,11 +42,17 @@ def drop_event_rounds(rows: Iterable["CompRow"], also: Iterable["CompRow"] = ())
         if round_base_name(r.name) is None:
             mains.setdefault(" → ".join(name_parts(r.name)), []).append(r.start_at)
     out = []
+    kept_rounds: set[tuple] = set()      # (pääkisa, päivä): saman päivän kierroksista vain ensimmäinen
     for r in rows:
         base = round_base_name(r.name)
         starts = mains.get(base, []) if base else []
         if base and any(_near(s, r.start_at) for s in starts):
             continue
+        if base:
+            day = (base, r.start_at.date() if r.start_at else None)
+            if day in kept_rounds:
+                continue                 # pääkisa ei listalla: sama tapahtuma näkyy kerran (1. kierros)
+            kept_rounds.add(day)
         out.append(r)
     return out
 

@@ -455,3 +455,37 @@ async def test_home_weekly_not_in_evening_story(db, monkeypatch):
     text = "\n".join(s.caption for s in stories)
     assert "Sällin" in text and "Ahonkylän viikkarit" not in text
     assert sorted(r.id for r, _ in finals) == ["901", "902"]        # kotiviikkarin pisteet kirjataan silti
+
+
+@pytest.mark.parametrize("part", ["1-Kierros", "1st Round", "2nd Round", "Kierros #5", "1. lisäkierros", "1.kierros",
+                                  "Kierros 1 - Ahonkylä"])
+def test_round_name_variants(part):
+    from lakeusbot.records import is_round
+    assert is_round(f"Kisa → {part}")
+    assert comp_name(f"Kisa → {part}").startswith("Kisa ")
+
+
+async def test_rounds_without_main_announced_once(db, now, monkeypatch):
+    """Tapahtuma ilman pääkisaa (vain kierrokset samana päivänä) ilmoitetaan kerran, ei hukata."""
+    jobs, bot = make_jobs(db, now, monkeypatch)
+    await db.upsert_competitions([
+        comp("1", "Karjaa Open → Kierros 1", now + timedelta(days=3), kind=Kind.PDGA),
+        comp("2", "Karjaa Open → Kierros 2", now + timedelta(days=3, hours=4), kind=Kind.PDGA),
+    ], now)
+    assert await jobs.announce_new_competitions() == 1
+    text = dict(bot.sent)["pdga"]
+    assert "Karjaa Open Kierros 1" in text and "Kierros 2" not in text
+
+
+async def test_unknown_player_not_marked_when_profile_unavailable(db, now, monkeypatch):
+    jobs, bot = make_jobs(db, now, monkeypatch)
+
+    async def fetch_player(mid):
+        return SimpleNamespace(available=False, clubs=[])
+
+    bot.metrix = SimpleNamespace(configured=True, fetch_player=fetch_player)
+    await db.upsert_competitions([comp("70", "Kisa", now)], now)
+    row = await db.get_competition("70")
+    res = CompetitionResults("70", "Kisa", [ResultRow(1, "Tuntematon", "MA3", "50", "-2", "99", 18)])
+    await jobs._record_club_results(row, res, set())
+    assert not await db.player_checked("99")
