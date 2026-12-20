@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from .names import comp_name
 from .tulos import par_label
 from .dates import fmt_short
 from .services.competition_day import (
@@ -486,7 +487,7 @@ def render_upcoming(brand: Brand, course: str, comps: list["CompRow"]) -> bytes:
         d.rounded_rectangle([MARGIN, y, WIDTH - MARGIN, y + card_h], radius=28, fill=CARD)
         x, inner = MARGIN + 44, width - 80
         _text(d, (x, y + 24), _when(c.start_at, c.date_raw).upper(), font=_font(32, True), fill=brand.accent)
-        name_lines = _wrap(d, c.name, _font(40, True), inner, max_lines=2)
+        name_lines = _wrap(d, comp_name(c.name), _font(40, True), inner, max_lines=2)
         ty = y + 70
         for line in name_lines:
             _text(d, (x, ty), line, font=_font(40, True), fill=TEXT)
@@ -508,7 +509,7 @@ def render_upcoming(brand: Brand, course: str, comps: list["CompRow"]) -> bytes:
 def upcoming_caption(brand: Brand, course: str, comps: list["CompRow"]) -> str:
     lines = [f"Tulevat kisat: {course} 🥏", ""]
     for c in comps[:MAX_UPCOMING]:
-        lines.append(f"📅 {_when(c.start_at, c.date_raw)} – {c.name}")
+        lines.append(f"📅 {_when(c.start_at, c.date_raw)} – {comp_name(c.name)}")
         lines.append(f"   Ilmoittaudu: {c.url}")
     lines += ["", "Tervetuloa heittämään! 👋", "", f"#frisbeegolf #discgolf #viikkokisat {brand.hashtag}"]
     return "\n".join(lines)
@@ -998,6 +999,7 @@ NEARBY_TITLE = "Suuntaa lähiradoille heittämään:"
 # ja kotirata näkyy lähiratalistan alussa merkinnällä (SULJETTU).
 CLOSED_TEXTS = {"loistava": ("Hyvä keli kiekoille!", "Poutaa ja tyyntä")}
 CLOSED_MARK = "(SULJETTU)"
+MAX_NEARBY = 6       # lähiratoja kelitervehdyksessä (6. rata Mietaan Kierros, Juho 20.12.2026)
 
 
 def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limits: "WeatherLimits | None",
@@ -1034,7 +1036,7 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
         items = (next_comp,) if next_comp else ()
         list_title = "Seuraava kisa:" if items else ""
     else:
-        items = tuple(nearby[:5])
+        items = tuple(nearby[:MAX_NEARBY])
         list_title = NEARBY_TITLE if items else ""
         if items:
             items = (f"{course} {CLOSED_MARK}",) + items      # kotirata ensin: näkyy selvästi, että se on kiinni

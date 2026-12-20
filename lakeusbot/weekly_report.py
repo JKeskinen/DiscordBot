@@ -38,7 +38,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 
 from .dates import fmt_short
-from .names import pretty_name
+from .names import comp_name, pretty_name
 from .tulos import place_texts, score_text
 
 if TYPE_CHECKING:
@@ -160,13 +160,8 @@ def _host(text: str) -> Host:
 # Otsikko ja luokat
 # --------------------------------------------------------------------------- #
 def clean_title(name: str) -> str:
-    """Kisan nimi ilman isäntää ja sarjan nimeä: "Ahonkylän viikkarit #11"."""
-    name = name.replace("&rarr;", "→")
-    parts = [p.strip() for p in name.split("→") if p.strip()]
-    title = parts[-1] if parts else name
-    if len(title) < 8 and len(parts) > 1:           # esim. "Kierros 1": pidetään sarjan nimi mukana
-        title = " ".join(parts[-2:])
-    return _NAME_HOST_RE.sub("", title).strip(" -–|,") or title
+    """Kisan nimi ilman isäntää ja sarjan nimeä: "Ahonkylän viikkarit #11" (names.comp_name)."""
+    return comp_name(name)
 
 
 def clean_class(name: str) -> str:

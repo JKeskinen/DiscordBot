@@ -68,10 +68,24 @@ async def test_club_results(db, now):
     assert await db.discord_ids_for(["111", "999"]) == {"111": "42"}
 
 
-def test_congrats_embed():
-    e = fmt.congrats_embed([result("a", "Aino", 1), result("b", "Bertta", 3, kind=Kind.PDGA)], "Lakeus Disc Golf")
-    assert "Lakeus Disc Golf" in e.title
-    assert "Aino" in e.description and "Bertta" in e.description
+def test_highlight_texts():
+    """Voitto ja holari pieninä viesteinä (Juho 20.12.2026): osakisan nimi, paikka, päivä ja linkki."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from lakeusbot.db import CompRow
+    row = CompRow(id="3700001", name="KINKKUKISA 2026 → Kauhajoen kinkkukisa", url="https://discgolfmetrix.com/3700001",
+                  tier="", kind=Kind.VIIKKOKISA, series="", start_at=datetime(2026, 12, 20, 10, tzinfo=ZoneInfo("Europe/Helsinki")),
+                  end_at=None, date_raw="", course="", region="Etelä-Pohjanmaa", city="Kauhajoki", players=None,
+                  registration_status="", reg_opens_at=None, reg_closes_at=None, max_players=None, registered=None,
+                  tjing_url="")
+    ace = fmt.highlight_text(row, "Matti Meikäläinen", aces=[7])
+    assert ace == ("Upea holari väylällä 7! Matti Meikäläinen, Kauhajoen kinkkukisa, Kauhajoki su 20.12.2026\n"
+                   "<https://discgolfmetrix.com/3700001>")
+    win = fmt.highlight_text(row, "Maija Esimerkki", won_class="MA3", mention="<@42>")
+    assert win.startswith("Upea voitto! Maija Esimerkki <@42> voitti luokan MA3: Kauhajoen kinkkukisa, Kauhajoki su 20.12.2026")
+    assert "→" not in ace + win
+    assert fmt.highlight_text(row, "A", aces=[3, 7]).startswith("Upea holari väylillä 3 ja 7! A,")
 
 
 # ------------------------------------------------------------------ #

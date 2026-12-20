@@ -45,6 +45,17 @@ def _holes_played(result: dict[str, Any]) -> int:
     return sum(1 for h in holes if isinstance(h, dict) and h.get("Result") not in (None, ""))
 
 
+def _aces(result: dict[str, Any], tracks: list[Any]) -> list[int]:
+    """Väylät, joilla pelaaja heitti holarin (väylän tulos 1). Väylän numero radan tiedoista."""
+    out = []
+    for i, h in enumerate(result.get("PlayerResults") or []):
+        if isinstance(h, dict) and str(h.get("Result") or "").strip() == "1":
+            track = tracks[i] if i < len(tracks) and isinstance(tracks[i], dict) else {}
+            number = str(track.get("Number") or "").strip()
+            out.append(int(number) if number.isdigit() else i + 1)
+    return out
+
+
 def _played(result: dict[str, Any]) -> bool:
     """True, jos pelaaja on heittänyt vähintään yhden väylän."""
     return _holes_played(result) > 0
@@ -100,6 +111,7 @@ def parse_results_json(text: str) -> CompetitionResults | None:
     played = [r for r in raw if _played(r) and not r.get("DNF")]
     if not played:
         return None
+    tracks = [t for t in comp.get("Tracks") or [] if isinstance(t, dict)]
     rows = [
         ResultRow(
             place=int(r["Place"]) if str(r.get("Place") or "").isdigit() else None,
@@ -109,10 +121,10 @@ def parse_results_json(text: str) -> CompetitionResults | None:
             to_par=_diff_text(r.get("Diff")),
             metrix_id=str(r.get("UserID") or ""),
             holes=_holes_played(r),
+            aces=_aces(r, comp.get("Tracks") or []),
         )
         for r in played
     ]
-    tracks = [t for t in comp.get("Tracks") or [] if isinstance(t, dict)]
     return CompetitionResults(
         competition_id=str(comp.get("ID") or ""),
         name=html.unescape(comp.get("Name") or ""),
@@ -183,6 +195,7 @@ def combine_rounds(rounds: list[CompetitionResults], competition_id: str = "", n
             place=None, name=last.name, class_name=last.class_name or played[0].class_name,
             total=str(total) if total else "", to_par=_diff_text(diff) if None not in pars else "",
             metrix_id=last.metrix_id, holes=sum(r.holes for r in played),
+            aces=[a for r in played for a in r.aces],
         ))
         rows[-1].place = 0 if complete else None   # 0 = sijoitetaan alla
     classes = list(dict.fromkeys(r.class_name for r in rows))

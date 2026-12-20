@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from .models import Kind
+from .names import comp_name
 
 if TYPE_CHECKING:
     from .db import CompRow
@@ -106,8 +107,8 @@ def parse_calendars(spec: str) -> dict[str, str]:
 
 
 def _title(row: "CompRow") -> str:
-    """Kisan nimi siistinä: "Ahonkylän viikkarit 2026 → vko 49" -> "Ahonkylän viikkarit 2026 – vko 49"."""
-    return " – ".join(p.strip() for p in row.name.split("→") if p.strip()) or row.name
+    """Kisan nimi ilman nuolia: "Ahonkylän viikkarit 2026 → Ahonkylän viikkarit #11" -> "Ahonkylän viikkarit #11"."""
+    return comp_name(row.name) or row.name
 
 
 def _description(row: "CompRow") -> str:

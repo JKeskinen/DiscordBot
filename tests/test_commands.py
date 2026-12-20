@@ -158,7 +158,8 @@ async def test_evening_feed_fetched_at_most_twice(db):
     assert calls == ["21:00", "23:00"]
 
 
-async def test_visitor_sheet_read_at_most_twice(db):
+async def test_visitor_sheet_read_hourly_until_published(db):
+    """Taulukko luetaan raporttitunnista alkaen kerran tunnissa, kunnes päivän raportit on julkaistu."""
     from types import SimpleNamespace
 
     from lakeusbot.cogs.visitors import Visitors
@@ -181,7 +182,14 @@ async def test_visitor_sheet_read_at_most_twice(db):
     for hh, mm in [(9, 45), (10, 0), (10, 15), (11, 0), (12, 0), (12, 30), (13, 0)]:
         clock["now"] = datetime(2026, 6, 1, hh, mm, tzinfo=tz)   # maanantai ja kuun 1.
         await Visitors.report_tick.coro(cog)
-    assert reads == ["10:00", "12:00"]
+    assert reads == ["10:00", "11:00", "12:00", "13:00"]
+    # Kun viikko- ja kuukausiraportti on julkaistu, taulukkoa ei enää lueta.
+    from lakeusbot.cogs.visitors import LAST_MONTH_KEY, LAST_WEEK_KEY
+    await db.set_setting(LAST_WEEK_KEY, "2026-05-25")
+    await db.set_setting(LAST_MONTH_KEY, "2026-05")
+    clock["now"] = datetime(2026, 6, 1, 14, 0, tzinfo=tz)
+    await Visitors.report_tick.coro(cog)
+    assert reads == ["10:00", "11:00", "12:00", "13:00"]
 
 
 async def test_visitor_reports_paused_in_winter(db):

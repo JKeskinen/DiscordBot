@@ -11,11 +11,13 @@ from datetime import datetime
 import discord
 
 from .dates import discord_relative, fmt_date, fmt_short
+from .complist import kind_label
 from .db import CompRow
 from .models import CompetitionResults, Kind
-from .scoring import ClubResult, Standing
+from .names import comp_name
+from .scoring import Standing
 from .services.pdga_discs import Disc
-from .tulos import par_label, score_text
+from .tulos import score_text
 
 COLORS = {
     Kind.PDGA: 0xFF9900,
@@ -41,10 +43,10 @@ def comp_line(row: CompRow, *, show_kind: bool = False, show_spots: bool = False
     if row.place_text:
         meta.append(escape(row.place_text))
     if show_kind:
-        meta.append(row.tier or row.kind.label)
+        meta.append(kind_label(row))
     if show_spots and row.signups is not None:
         meta.append(f"{row.signups}/{row.max_players}" if row.max_players else f"{row.signups} ilm.")
-    return f"• **[{escape(row.name)}]({row.url})**\n  {' · '.join(meta)}"
+    return f"• **[{escape(comp_name(row.name))}]({row.url})**\n  {' · '.join(meta)}"
 
 
 def paginate(
@@ -86,8 +88,8 @@ def registration_text(row: CompRow) -> str:
 
 def competition_embed(row: CompRow) -> discord.Embed:
     """Kisan kaikki tiedot yhdessä upotuksessa (/haku)."""
-    e = discord.Embed(title=row.name[:256], url=row.url, color=COLORS[row.kind])
-    e.add_field(name="Tyyppi", value=row.tier or row.kind.label)
+    e = discord.Embed(title=comp_name(row.name)[:256], url=row.url, color=COLORS[row.kind])
+    e.add_field(name="Tyyppi", value=kind_label(row))
     when = fmt_date(row.start_at) if row.start_at else row.date_raw or "?"
     if row.end_at and row.start_at and row.end_at.date() != row.start_at.date():
         when += f" – {fmt_date(row.end_at, with_time=False)}"
@@ -117,7 +119,8 @@ def competition_embed(row: CompRow) -> discord.Embed:
 # --------------------------------------------------------------------------- #
 MESSAGE_LIMIT = 2000   # Discordin tavallisen viestin enimmäispituus
 
-NEW_COMPETITIONS_TITLE = "Uudet kilpailut:"
+NEW_COMPETITIONS_TITLE = "Uudet kisat"
+FULL_LIST_LINE = "Koko listan voit kysyä botilta komennolla: {command}"
 REG_SOON_TITLE = "Rekisteröinti aukeaa pian näihin kilpailuihin:"
 REG_OPEN_TITLE = "Rekisteröityä voit näihin kilpailuihin:"
 
@@ -131,7 +134,7 @@ def comp_text_line(row: CompRow, extra: str = "") -> str:
     when = fmt_date(row.start_at, with_time=False) if row.start_at else row.date_raw or "?"
     if row.end_at and row.start_at and row.end_at.date() != row.start_at.date():
         when += f"–{fmt_short(row.end_at)}"
-    parts = [f"[{escape(row.name)}](<{row.url}>)"]
+    parts = [f"[{escape(comp_name(row.name))}](<{row.url}>)"]
     if place := row.city or row.region:
         parts.append(escape(place))
     parts.append(when)
@@ -148,11 +151,27 @@ def registration_note(row: CompRow, now: datetime) -> str:
     return ""
 
 
-def text_messages(title: str, lines: list[str], limit: int = MESSAGE_LIMIT) -> list[str]:
-    """Kokoaa otsikon ja rivit viesteiksi. Pitkä lista jaetaan useaan viestiin (otsikko vain ensimmäiseen)."""
+def text_chunks(texts: list[str], limit: int = MESSAGE_LIMIT) -> list[str]:
+    """Kokoaa tekstit viesteiksi tyhjällä rivillä erotettuina (Discordin 2000 merkin raja)."""
+    out: list[str] = []
+    for text in texts:
+        text = text[:limit]
+        if out and len(out[-1]) + 2 + len(text) <= limit:
+            out[-1] += "\n\n" + text
+        else:
+            out.append(text)
+    return out
+
+
+def text_messages(title: str, lines: list[str], limit: int = MESSAGE_LIMIT, footer: str = "") -> list[str]:
+    """Kokoaa otsikon ja rivit viesteiksi. Pitkä lista jaetaan useaan viestiin (otsikko vain ensimmäiseen).
+
+    `footer` lisätään viimeisen viestin loppuun tyhjän rivin jälkeen.
+    """
     messages: list[str] = []
     current = f"**{title}**"
-    for line in lines:
+    tail = [""] + [footer] if footer else []
+    for line in [*lines, *tail]:
         line = line[: limit - 1]
         if len(current) + 1 + len(line) > limit:
             messages.append(current)
@@ -163,10 +182,15 @@ def text_messages(title: str, lines: list[str], limit: int = MESSAGE_LIMIT) -> l
     return messages
 
 
-def new_competitions_text(rows: list[CompRow], now: datetime) -> list[str]:
-    """Ilmoitus uusista kisoista ajan mukaan järjestettynä, ilmoittautumistiedon kera."""
+def new_competitions_text(rows: list[CompRow], now: datetime, command: str = "") -> list[str]:
+    """"Uudet kisat": vain uudet kisat ajan mukaan, ilmoittautumistiedon kera.
+
+    `command` = komento koko listaan (esim. "/kisat tyyppi:PDGA alue:Koko Suomi"), viimeiselle riville.
+    """
     rows = sorted(rows, key=lambda r: (r.start_at is None, r.start_at or now, r.name))
-    return text_messages(NEW_COMPETITIONS_TITLE, [comp_text_line(r, registration_note(r, now)) for r in rows])
+    footer = FULL_LIST_LINE.format(command=command) if command else ""
+    return text_messages(NEW_COMPETITIONS_TITLE, [comp_text_line(r, registration_note(r, now)) for r in rows],
+                         footer=footer)
 
 
 def reg_soon_text(rows: list[CompRow]) -> list[str]:
@@ -184,7 +208,7 @@ def reg_open_text(rows: list[CompRow]) -> list[str]:
 def spots_line(row: CompRow) -> str:
     pct = round(100 * (row.remaining or 0) / row.max_players) if row.max_players else 0
     return (
-        f"• **[{escape(row.name)}]({row.url})**\n"
+        f"• **[{escape(comp_name(row.name))}]({row.url})**\n"
         f"  {fmt_short(row.start_at)} · {row.signups}/{row.max_players} · **{row.remaining} paikkaa** ({pct} %)"
     )
 
@@ -220,12 +244,12 @@ def podium_lines(results: CompetitionResults, highlight: set[str] | None = None)
 def results_block(row: CompRow, results: CompetitionResults, highlight: set[str] | None = None) -> str:
     """Yhden kisan tulokset listan osana: otsikkolinkki, aika ja paikka sekä palkintosijat."""
     when = fmt_date(row.start_at, with_time=False) if row.start_at else row.date_raw
-    head = f"**[{escape(row.name)}]({row.url}&view=result)**\n{when} · {escape(row.place_text)}"
+    head = f"**[{escape(comp_name(row.name))}]({row.url}&view=result)**\n{when} · {escape(row.place_text)}"
     return head + "\n" + "\n".join(podium_lines(results, highlight))
 
 
 def results_embed(row: CompRow, results: CompetitionResults, highlight: set[str] | None = None) -> discord.Embed:
-    e = discord.Embed(title=f"Tulokset: {row.name}"[:256], url=f"{row.url}&view=result", color=COLORS[row.kind])
+    e = discord.Embed(title=f"Tulokset: {comp_name(row.name)}"[:256], url=f"{row.url}&view=result", color=COLORS[row.kind])
     e.description = "\n".join(podium_lines(results, highlight))[:DESC_LIMIT] or "Ei tuloksia."
     e.set_footer(text=f"{fmt_date(row.start_at, with_time=False)} · {row.place_text}")
     return e
@@ -234,16 +258,34 @@ def results_embed(row: CompRow, results: CompetitionResults, highlight: set[str]
 # --------------------------------------------------------------------------- #
 # Seuran pistekisa
 # --------------------------------------------------------------------------- #
-def congrats_embed(podiums: list[ClubResult], club_name: str) -> discord.Embed:
-    """"Onnittelut!" -viesti seuran pelaajien palkintosijoista."""
-    lines = [
-        f"{MEDALS.get(p.place, '•')} **{escape(p.name)}** – {p.place}. sija, {escape(p.class_name)}"
-        f" ({par_label(p.to_par)}) · {escape(p.competition_name)} · +{p.points} p"
-        for p in sorted(podiums, key=lambda p: (p.place or 9, p.name))
-    ]
-    e = discord.Embed(title=f"Onnittelut, {club_name}!", description="\n".join(lines)[:DESC_LIMIT], color=RESULTS)
-    e.set_footer(text="Pisteet seuran pistekisaan · /seura pisteet")
-    return e
+def _hole_list(holes: list[int]) -> str:
+    """"väylällä 7" tai "väylillä 3 ja 7"."""
+    nums = [str(h) for h in holes]
+    if len(nums) == 1:
+        return f"väylällä {nums[0]}"
+    return f"väylillä {', '.join(nums[:-1])} ja {nums[-1]}"
+
+
+def highlight_text(row: CompRow, name: str, *, won_class: str | None = None, aces: list[int] | None = None,
+                   mention: str = "", url: str = "") -> str:
+    """Pieni viesti seuran jäsenen voitosta tai holarista (vain Discordiin):
+
+    "Upea voitto! Maija Esimerkki voitti luokan MA3: Kauhajoen kinkkukisa, Kauhajoki su 20.12.2026"
+    "Upea holari väylällä 7! Matti Meikäläinen, Kauhajoen kinkkukisa, Kauhajoki su 20.12.2026"
+    Toisella rivillä linkki Metrixiin (kulmasulkeissa, ettei Discord tee isoa esikatselua).
+    """
+    who = f"{name} {mention}".strip()
+    comp = comp_name(row.name)
+    where = " ".join(p for p in (row.city or row.region, fmt_date(row.start_at, with_time=False) if row.start_at else "") if p)
+    info = f"{comp}, {where}" if where else comp
+    if aces:
+        head = f"Upea holari {_hole_list(aces)}! {who}, {info}"
+    elif won_class:
+        head = f"Upea voitto! {who} voitti luokan {won_class}: {info}"
+    else:
+        head = f"Upea voitto! {who} voitti kisan: {info}"
+    link = url or row.url
+    return f"{head}\n<{link}>" if link else head
 
 
 def standings_lines(table: list[Standing]) -> list[str]:

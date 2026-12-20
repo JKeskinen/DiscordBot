@@ -54,7 +54,7 @@ def test_parse_calendars():
 def test_event_bodies():
     body = event_body(comp("3796390", "Ahonkylän viikkarit 2026 → vko 50", Kind.VIIKKOKISA, "Weekly", "Ahonkylä"))
     assert event_id("3796390") == "lakeus3796390"
-    assert body["summary"] == "Ahonkylän viikkarit 2026 – vko 50"
+    assert body["summary"] == "Ahonkylän viikkarit 2026 vko 50"     # ei nuolia: lyhyt osakisan nimi sarjan kanssa
     assert body["start"] == {"dateTime": "2026-12-13T14:00:00+02:00", "timeZone": "Europe/Helsinki"}
     assert body["end"]["dateTime"] == "2026-12-13T17:00:00+02:00"
     assert "https://discgolfmetrix.com/3796390" in body["description"]

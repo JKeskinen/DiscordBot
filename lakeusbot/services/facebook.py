@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 import aiohttp
 
+from ..names import strip_mentions
 from .instagram import API_VERSION, GRAPH, InstagramError
 
 log = logging.getLogger(__name__)
@@ -156,7 +157,7 @@ class FacebookClient:
     async def publish_photo_post(self, image: bytes, message: str, filename: str = "julkaisu.png") -> str:
         """Tavallinen julkaisu sivun syötteeseen: kuva ja teksti. Palauttaa julkaisun id:n."""
         self._need_config()
-        done = await self._upload_photo(image, filename, {"message": message}, "julkaisu")
+        done = await self._upload_photo(image, filename, {"message": strip_mentions(message)}, "julkaisu")
         post_id = str(done.get("post_id") or done.get("id", ""))
         log.info("Julkaistu Facebook-sivulle: %s", post_id)
         return post_id
@@ -169,7 +170,7 @@ class FacebookClient:
         for i, image in enumerate(images, 1):
             photo = await self._upload_photo(image, f"kuva-{i}.png", {"published": "false"}, f"kuvan {i} lähetys")
             ids.append(photo.get("id", ""))
-        data = {"message": message, "access_token": self.token}
+        data = {"message": strip_mentions(message), "access_token": self.token}
         data.update({f"attached_media[{i}]": json.dumps({"media_fbid": pid}) for i, pid in enumerate(ids)})
         done = await self._json("POST", f"{GRAPH}/{self.page_id}/feed", "kuvajulkaisu", data=data)
         post_id = str(done.get("id", ""))

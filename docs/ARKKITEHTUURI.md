@@ -93,14 +93,16 @@ viikossa (oletus ti ja pe klo 9.30, `FETCH_DAYS`, `FETCH_HOUR`, `FETCH_MINUTE`),
 kisat ensin. Uudet kisat julkaistaan tekstinä samana päivänä klo 10 (`ANNOUNCE_HOUR`).
 Ilmoittautumisten "aukeaa pian" (viikkoa ennen, `REG_SOON_DAYS`) ja "voit rekisteröityä"
 -viestit lasketaan tallennetuista ajoista, joten niitä varten sivustoa ei haeta. Jos botti
-oli kiinni hakupäivänä, haku tehdään käynnistyksessä (edellisestä yli 4 päivää).
+oli kiinni hakupäivän hakuhetkellä, haku tehdään käynnistyksessä.
 
 **Tulokset** (`metrix_results.py`): `api.php?content=result&id=<kisa>` palauttaa JSONin.
-Kun kisa on pelattu 2 tuntia – 3 päivää sitten, tulokset haetaan kerran päivässä klo 21.30, kunnes ne löytyvät.
+Kun kisa on pelattu 2 tuntia – 5 päivää sitten, tulokset haetaan kerran päivässä klo 21.30, kunnes ne löytyvät.
+Jos joku pelaa vielä (väyliä heittämättä), tuloksia ei tallenneta eikä julkaista, vaan yritetään seuraavana iltana.
 
 **Seuran tulokset** (`jobs._record_club_results`): kun kisan tulokset haetaan, jokaisen
 seuran jäsenen tulos tallennetaan `club_results`-tauluun. Siitä lasketaan pistekisa
-(`scoring.py`), ja palkintosijoista lähetetään onnittelu tuloskanavalle. PDGA-kisojen
+(`scoring.py`). Uusista voitoista ja holareista lähtee pieni viesti tuloskanavalle (vain
+Discordiin) siitä ajosta, joka kirjaa tuloksen ensimmäisenä. PDGA-kisojen
 tulokset haetaan koko Suomesta, viikkarit lähimaakunnista.
 
 **Sää** (`weather.py`): Ilmatieteen laitoksen WFS-rajapinta, ei tunnuksia. Päivän ennuste

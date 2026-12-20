@@ -109,8 +109,16 @@ def make_cog(db, now, captured, http=None):
     bot = SimpleNamespace(db=db, now=lambda: now, http_client=http or F.FakeHttp(),
                           metrix=SimpleNamespace(configured=False),
                           config=SimpleNamespace(timezone=TZ, club_name="Lakeus Disc Golf", comp_morning_hour=None,
-                                                 comp_evening_hour=None, metrix_club_id="", comp_instagram=False))
-    jobs.bot, jobs.db, jobs._club_checked = bot, db, set()
+                                                 comp_evening_hour=None, metrix_club_id="", comp_instagram=False,
+                                                 home_course="Ahonkylä Disc Golf"))
+    bot.sent = []
+
+    async def send_to(key, *, content=None, embeds=None, files=None):
+        bot.sent.append((key, content))
+        return True
+
+    bot.send_to = send_to
+    jobs.bot, jobs.db = bot, db
     social = SimpleNamespace(brand=Brand("Lakeus Disc Golf"))
     bot.get_cog = lambda n: {"Jobs": jobs, "Social": social}.get(n)
     cog = cd.CompetitionDay.__new__(cd.CompetitionDay)

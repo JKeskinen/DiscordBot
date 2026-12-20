@@ -32,6 +32,7 @@ from discord.ext import commands, tasks
 
 from .. import render
 from .. import schedule as sched
+from ..complist import is_home_weekly
 from ..models import CompetitionResults
 from ..services.competition_day import (
     ROUND_GAP_DAYS,
@@ -51,7 +52,7 @@ from ..services.http import FetchError
 from ..services.metrix_activity import ACTIVITY_URL, Activity, parse_activity
 from ..services.metrix_lists import classify
 from ..records import is_round
-from ..services.metrix_results import combine_rounds, fetch_results
+from ..services.metrix_results import combine_rounds, fetch_results, in_progress
 from ..services.weather import fetch_forecast
 from ..stories import Story, warm_backgrounds, competition_evening_story, competition_morning_story, competition_upcoming_story
 
@@ -207,9 +208,13 @@ class CompetitionDay(commands.Cog):
         missing: list[str] = []
         finals: list[tuple["CompRow", CompetitionResults]] = []
         stories: list[Story] = []
+        home_course = self.bot.config.home_course
         for name, group in split_by_kind(comps):
             blocks: list[ResultBlock] = []
             for c in group:
+                # Kotiradan viikkarista on oma raporttinsa (klo 21.30), joten se ei tule tähän tarinaan.
+                # Pisteet kirjataan silti (finals).
+                home = c.name in rows and is_home_weekly(rows[c.name], home_course)
                 day_rounds = [await self._results(rid) for rid in c.round_ids]
                 first = next((r for r in day_rounds if r is not None), None)
                 round_res = replace(first, rows=list(first.rows)) if first else None   # kopio: kierrokset ennallaan
@@ -217,7 +222,9 @@ class CompetitionDay(commands.Cog):
                     if more is not None and more is not first:
                         seen = {x.metrix_id for x in round_res.rows}
                         round_res.rows += [r for r in more.rows if r.metrix_id not in seen]
-                missing += missing_results(c, round_res)
+                waiting = missing_results(c, round_res)
+                if not home:
+                    missing += waiting
                 total = await self._results(c.parent_id) if not c.continues and c.parent_id else None
                 if total is None and not c.continues and len(c.round_ids) > 1 and None not in day_rounds:
                     # Yhden päivän monikierroskisa ilman pääkisan yhteistulosta: lasketaan kierroksista,
@@ -226,9 +233,15 @@ class CompetitionDay(commands.Cog):
                 block = result_block(c, round_res, total)
                 if block is None:
                     continue
-                blocks.append(block)
-                if block.final and c.name in rows and (total or round_res):
-                    finals.append((rows[c.name], total or round_res))
+                final_res = total or round_res
+                # Kesken oleva kisa (joku heittää vielä tänään): sijat eivät ole lopullisia, joten pisteet
+                # ja voittoviestit jäävät klo 21.30 tuloshaulle tai yöajolle.
+                if (block.final and c.name in rows and final_res and not (home and waiting)
+                        and not in_progress(final_res, day)
+                        and not any(in_progress(r, day) for r in day_rounds if r is not None)):
+                    finals.append((rows[c.name], final_res))
+                if not home:
+                    blocks.append(block)
             if blocks and self.brand is not None:
                 stories.append(await render.run(competition_evening_story, self.brand, blocks, day, True, name))
         return stories, missing, finals
@@ -338,9 +351,9 @@ class CompetitionDay(commands.Cog):
             log.info("Kisapäivän tulokset odottavat: kierros kesken (%s)", ", ".join(missing))
             return False
         await self.db.set_setting(EVENING_KEY, now.date().isoformat())
+        await self.record_points(finals)
         if not stories:
             return False
-        await self.record_points(finals)
         return any([await self.publish(story) for story in stories])
 
     @tasks.loop(minutes=15)

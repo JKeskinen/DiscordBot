@@ -81,7 +81,9 @@ async def test_new_competitions_text(db, now, monkeypatch):
     await set_reg(db, "2", now - timedelta(days=1), now)     # jo auki
     assert await jobs.announce_new_competitions() == 2
     texts = dict(bot.sent)
-    assert texts["pdga"].startswith("**Uudet kilpailut:**")
+    assert texts["pdga"].startswith("**Uudet kisat**")
+    assert texts["pdga"].endswith("\n\nKoko listan voit kysyä botilta komennolla: /kisat tyyppi:PDGA alue:Koko Suomi")
+    assert texts["weekly"].endswith("Koko listan voit kysyä botilta komennolla: /kisat tyyppi:Viikkokisat alue:Etelä-Pohjanmaa")
     assert "Lakeus Open](<https://discgolfmetrix.com/1>), Espoo, su 3.1.2027 (ilmoittautuminen alkaa ma 7.12.2026" in texts["pdga"]
     assert "Tiistaiviikkari" in texts["weekly"] and "ilmoittautuminen auki" in texts["weekly"]
     assert "Muun maakunnan" not in " ".join(texts.values())

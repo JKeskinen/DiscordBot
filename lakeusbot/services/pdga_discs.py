@@ -85,7 +85,8 @@ def parse_discs_csv(text: str) -> list[Disc]:
 
 
 async def fetch_discs(http: HttpClient) -> list[Disc]:
-    return parse_discs_csv(await http.get_text(CSV_URL, timeout=60))
+    # Yksi yritys: PDGA:han saa hakea vain kerran päivässä (yhteysvirheen jälkeen jobs.py yrittää tunnin päästä).
+    return parse_discs_csv(await http.get_text(CSV_URL, timeout=60, retries=1))
 
 
 def parse_image_url(text: str) -> str | None:
@@ -99,6 +100,6 @@ def parse_image_url(text: str) -> str | None:
 
 async def fetch_image_url(http: HttpClient, disc: Disc) -> str | None:
     try:
-        return parse_image_url(await http.get_text(disc.detail_url, timeout=15))
+        return parse_image_url(await http.get_text(disc.detail_url, timeout=15, retries=1))   # PDGA: ei uusintoja
     except FetchError:
         return None

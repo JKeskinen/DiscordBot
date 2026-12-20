@@ -18,11 +18,10 @@ Tulokset kerrotaan aina ensisijaisesti parin suhteen ja heittomäärä suluissa:
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from .dates import date_fi
 from .models import Kind
-from .names import player_name
+from .names import ROUND_RE, player_name
 from .tulos import par_text, score   # noqa: F401 - muut moduulit käyttävät records.par_text/score
 
 # Metrixin kisatyypit (api.php: Competition.Type), joita tarvitaan kertahaussa, kun kisaa
@@ -55,7 +54,7 @@ def record_eligible(kind: Kind, name: str, course_id: str, layouts: tuple[str, .
     return any(p.lower() in low for p in name_patterns if p)
 
 
-_ROUND_RE = re.compile(r"^(?:(?:kierros|round)\s*(\d+)|(\d+)\.?\s*(?:kierros|round))\b", re.I)   # "Kierros 1", "2. Kierros"
+_ROUND_RE = ROUND_RE   # "Kierros 1", "2. Kierros" (names.py)
 
 
 def is_round(name: str) -> bool:

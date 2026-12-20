@@ -112,7 +112,7 @@ async def fetch_pdga_player(http: HttpClient, number: str, api: "PdgaApi | None"
             return PdgaPlayer(number=number, url=url, name=f"PDGA #{number} – pelaajaa ei löytynyt")
         return pdga_player_from_api(data, number)
     try:
-        return parse_pdga_player(await http.get_text(url, timeout=15), number)
+        return parse_pdga_player(await http.get_text(url, timeout=15, retries=1), number)   # PDGA: ei uusintoja
     except FetchError:
         return PdgaPlayer(number=number, url=url, available=False)
 

@@ -88,6 +88,7 @@ class ResultRow:
     to_par: str = ""               # tulos suhteessa pariin, esim. "-3"
     metrix_id: str = ""            # Metrixin pelaaja-ID, jos tiedossa
     holes: int = 0                 # pelattujen väylien määrä (täysi kierros = CompetitionResults.holes)
+    aces: list[int] = field(default_factory=list)   # väylät, joilla holari (hole in one)
 
 
 @dataclass

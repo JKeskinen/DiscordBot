@@ -14,9 +14,10 @@ Kuukausiraportti julkaistaan lisäksi Facebook-sivulle tavallisena julkaisuna (k
 Talvitauko: marras–maaliskuussa automaattisia raportteja ei tehdä eikä taulukkoa lueta
 (laskuri ei ole käytössä). Raportit jatkuvat huhtikuussa itsestään.
 
-Jos jakson viimeisen päivän tieto ei ole vielä taulukossa, yritetään kerran vielä kahden tunnin
-päästä, ja silloin raportti tehdään niillä tiedoilla, jotka on (taulukko luetaan enintään kahdesti). Alle 20 kävijän
-jaksosta (esim. talvella) ei tehdä raporttia.
+Jos jakson viimeisen päivän tieto ei ole vielä taulukossa, odotetaan kaksi tuntia, ja sen jälkeen
+raportti tehdään niillä tiedoilla, jotka on. Jos botti oli kiinni tai julkaisu epäonnistui, yritetään
+kerran tunnissa päivän loppuun asti. Taulukkoa ei lueta, kun päivän raportit on jo julkaistu. Alle
+20 kävijän jaksosta (esim. talvella) ei tehdä raporttia.
 
 Tiedot ja tekstit: visitors.py. Kuva: stories.py (visitors_story).
 """
@@ -58,8 +59,8 @@ log = logging.getLogger(__name__)
 
 LAST_WEEK_KEY = "visitors.last_week"      # viimeksi raportoidun viikon maanantai (ISO-päivä)
 LAST_MONTH_KEY = "visitors.last_month"    # viimeksi raportoitu kuukausi, esim. "2026-07"
-WAIT_DATA_HOURS = 2                       # toinen ja viimeinen yritys näin monen tunnin päästä
-REPORT_TRY_KEY = "visitors.report_try"    # viimeisin lukukerta (päivä:tunti): taulukko luetaan enintään kahdesti
+WAIT_DATA_HOURS = 2                       # puuttuvaa jakson viimeistä päivää odotetaan näin monta tuntia
+REPORT_TRY_KEY = "visitors.report_try"    # viimeisin lukukerta (päivä:tunti): taulukko luetaan enintään kerran tunnissa
 
 
 class Visitors(commands.Cog):
@@ -157,12 +158,14 @@ class Visitors(commands.Cog):
     async def report_tick(self) -> None:
         now = self.bot.now()
         hour = self.bot.config.visitor_report_hour
-        if not (now.weekday() == 0 or now.day == 1) or now.hour not in (hour, hour + WAIT_DATA_HOURS):
+        if not (now.weekday() == 0 or now.day == 1) or now.hour < hour:
             return
         if now.month in WINTER_MONTHS:   # talvitauko (marras–maaliskuu): laskuri ei ole käytössä, taulukkoa ei lueta
             return
-        # Taulukko luetaan enintään kahdesti: klo VISITOR_REPORT_HOUR ja, jos jakson viimeinen päivä
-        # puuttui, kerran vielä WAIT_DATA_HOURS tunnin päästä.
+        if not await self._reports_due(now):
+            return                       # tämän päivän raportit on jo julkaistu: taulukkoa ei lueta
+        # Taulukko luetaan klo VISITOR_REPORT_HOUR ja, jos jakson viimeinen päivä puuttui tai botti oli
+        # kiinni, kerran tunnissa päivän loppuun asti (julkaistu jakso tallessa: ei tuplia).
         slot = f"{now.date().isoformat()}:{now.hour}"
         if await self.db.get_setting(REPORT_TRY_KEY) == slot:
             return
@@ -180,6 +183,15 @@ class Visitors(commands.Cog):
                 await self.post_month(now, days, late)
         except Exception:
             log.exception("Kävijäraportti epäonnistui, yritetään uudelleen kahden tunnin päästä")
+
+    async def _reports_due(self, now: datetime) -> bool:
+        """Onko tänään vielä julkaisematon viikko- tai kuukausiraportti."""
+        if now.weekday() == 0 and await self.db.get_setting(LAST_WEEK_KEY) != previous_week(now.date())[0].isoformat():
+            return True
+        if now.day == 1:
+            year, month = previous_month(now.date())
+            return await self.db.get_setting(LAST_MONTH_KEY) != f"{year}-{month:02d}"
+        return False
 
     async def post_week(self, now: datetime, days: list[Day], late: bool = True) -> bool:
         """Edellisen viikon raportti (kerran viikossa)."""

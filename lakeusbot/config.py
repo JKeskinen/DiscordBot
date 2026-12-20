@@ -126,9 +126,20 @@ SECRET_KEYS = (
 )
 
 
+# Botin kansio (DiscordBot). Asetustiedostot ja suhteellinen DB_PATH luetaan tästä kansiosta,
+# vaikka botti käynnistettäisiin muualta (esim. pikakuvakkeesta tai ajastuksesta).
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def repo_path(value: str | os.PathLike) -> Path:
+    """Suhteellinen polku botin kansiosta: "data/x.sqlite3" -> <DiscordBot>/data/x.sqlite3."""
+    path = Path(value)
+    return path if path.is_absolute() or str(value) == ":memory:" else REPO_ROOT / path
+
+
 def load_settings(env_file: str | os.PathLike | None = None, base: Path | None = None) -> None:
     """Lataa .env, salaisuudet ja asetukset ympäristömuuttujiksi (ensimmäinen arvo jää voimaan)."""
-    root = base or Path(".")
+    root = base or REPO_ROOT
     settings = root / SETTINGS_FILE
     if settings.is_file():
         leaked = [k for k, v in dotenv_values(settings).items() if k in SECRET_KEYS and (v or "").strip()]
@@ -181,8 +192,6 @@ class Config:
     announce_hour: int = 10               # ... ja uusien kisojen julkaisu samana päivänä
     announce_minute: int = 0
     reg_soon_days: int = 7                # "ilmoittautuminen aukeaa pian" näin monta päivää ennen
-    digest_hour: int = 7          # päivittäisen koosteen kellonaika (tunnit)
-    digest_minute: int = 0
     results_hour: int = 21                # pelattujen kisojen tulokset kerran päivässä tähän aikaan
     results_minute: int = 30
     pdga_hour: int = 4                    # PDGA:n päivittäinen haku tämän tunnin jälkeen
@@ -277,7 +286,7 @@ class Config:
                 social=_int("CHANNEL_SOCIAL"),
                 home=_int("CHANNEL_HOME"),
             ),
-            db_path=Path(os.environ.get("DB_PATH", "data/lakeusbot.sqlite3")),
+            db_path=repo_path(os.environ.get("DB_PATH", "data/lakeusbot.sqlite3")),
             home_region=os.environ.get("HOME_REGION", "Etelä-Pohjanmaa").strip(),
             club_name=os.environ.get("CLUB_NAME", "Lakeus Disc Golf").strip(),
             metrix_club_id=os.environ.get("METRIX_CLUB_ID", "").strip(),
@@ -297,8 +306,6 @@ class Config:
             announce_hour=_int("ANNOUNCE_HOUR", 10),
             announce_minute=_int("ANNOUNCE_MINUTE", 0),
             reg_soon_days=_int("REG_SOON_DAYS", 7),
-            digest_hour=_int("DAILY_DIGEST_HOUR", 7),
-            digest_minute=_int("DAILY_DIGEST_MINUTE", 0),
             results_hour=_int("RESULTS_HOUR", 21),
             results_minute=_int("RESULTS_MINUTE", 30),
             pdga_hour=_int("PDGA_HOUR", 4),

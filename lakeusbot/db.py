@@ -267,6 +267,13 @@ CREATE TABLE IF NOT EXISTS manual_records (
     played_on   TEXT NOT NULL,
     PRIMARY KEY (course_id, played_on, name)
 );
+
+-- Palkintosijoille päässeet tuntemattomat pelaajat, joiden seura on jo tarkistettu Metrix-profiilista
+-- (jobs.py). Tallessa, ettei samaa profiilia haeta uudelleen botin käynnistyttyä.
+CREATE TABLE IF NOT EXISTS checked_players (
+    metrix_id   TEXT PRIMARY KEY,
+    checked_at  INTEGER NOT NULL
+);
 """
 
 _COMP_COLUMNS = (
@@ -358,6 +365,11 @@ class Database:
         self._db = await aiosqlite.connect(self.path)
         await self._db.executescript(SCHEMA)
         await self._db.commit()
+
+    async def backup_to(self, target: Path) -> None:
+        """Kopio tietokannasta SQLiten varmuuskopiorajapinnalla (dbfiles.backup)."""
+        async with aiosqlite.connect(target) as dest:
+            await self.db.backup(dest)
 
     async def close(self) -> None:
         if self._db:
@@ -501,8 +513,13 @@ class Database:
         return rows[0] if rows else None
 
     async def upcoming(
-        self, start: datetime, end: datetime, kinds: list[Kind] | None = None, regions: list[str] | None = None, limit: int = 300
+        self, start: datetime, end: datetime, kinds: list[Kind] | None = None, regions: list[str] | None = None,
+        limit: int = 5000, pdga_or_regions: list[str] | None = None,
     ) -> list[CompRow]:
+        """Tulevat kisat aikaväliltä. Kaikki rajaukset tehdään SQL:ssä ennen `limit`-rajaa.
+
+        `pdga_or_regions`: PDGA-kisat koko Suomesta ja muut kisat vain näistä maakunnista.
+        """
         where = "start_at >= ? AND start_at < ?"
         params: list = [_ts(start), _ts(end)]
         if kinds:
@@ -511,6 +528,9 @@ class Database:
         if regions:
             where += f" AND region IN ({','.join('?' * len(regions))})"
             params += regions
+        if pdga_or_regions is not None:
+            where += f" AND (kind = 'PDGA' OR region IN ({','.join('?' * len(pdga_or_regions)) or "''"}))"
+            params += pdga_or_regions
         return await self._comps(where, tuple(params), limit=limit)
 
     async def search(self, text: str, now: datetime, limit: int = 25) -> list[CompRow]:
@@ -525,7 +545,7 @@ class Database:
             limit=limit,
         )
 
-    async def with_class(self, now: datetime, code: str | None = None, rating: int | None = None, limit: int = 100) -> list[tuple[CompRow, list[ClassInfo]]]:
+    async def with_class(self, now: datetime, code: str | None = None, rating: int | None = None, limit: int = 5000) -> list[tuple[CompRow, list[ClassInfo]]]:
         """Tulevat kisat, joissa on annettu luokka (koodi) tai luokka, johon rating riittää."""
         if code:
             cond, params = "UPPER(code) = UPPER(?)", (code,)
@@ -635,7 +655,7 @@ class Database:
         ) as cur:
             return [(self._comp(r[:-1]), r[-1]) for r in await cur.fetchall()]
 
-    async def needs_results(self, now: datetime, regions: list[str], limit: int = 30) -> list[CompRow]:
+    async def needs_results(self, now: datetime, regions: list[str], limit: int = 100) -> list[CompRow]:
         """Pelatut kisat, joiden tuloksia ei ole vielä haettu.
 
         - lähimaakuntien viikko- ja parikisat: aikaisintaan 2 h alkamisen jälkeen
@@ -655,7 +675,8 @@ class Database:
             )
             """,
             (n - 5 * 86400, n - 3600, n - 2 * 3600, *regions, n - 6 * 3600),
-            order="start_at",
+            # Ensin kisat, joita ei ole vielä yritetty: peruttu tai tuloksiton kisa ei tuki jonoa.
+            order="results_checked_at IS NOT NULL, start_at",
             limit=limit,
         )
 
@@ -697,7 +718,7 @@ class Database:
             where += f" AND region IN ({','.join('?' * len(regions))})"
             params += regions
         out = []
-        for row in await self._comps(where, tuple(params)):
+        for row in await self._comps(where, tuple(params), limit=5000):   # kesällä 8 viikon tuloksia on satoja
             if res := await self.get_results(row.id):
                 out.append((row, res))
         return out
@@ -1001,6 +1022,14 @@ class Database:
     # ------------------------------------------------------------------ #
     # Seuran pistekisa ja somejulkaisut
     # ------------------------------------------------------------------ #
+    async def player_checked(self, metrix_id: str) -> bool:
+        """Onko pelaajan seura jo tarkistettu profiilista."""
+        return await self._scalar("SELECT 1 FROM checked_players WHERE metrix_id = ?", (metrix_id,)) is not None
+
+    async def mark_player_checked(self, metrix_id: str, now: datetime) -> None:
+        await self.db.execute("INSERT OR REPLACE INTO checked_players VALUES (?, ?)", (metrix_id, int(now.timestamp())))
+        await self.db.commit()
+
     async def add_club_result(self, r: ClubResult) -> bool:
         """Tallentaa jäsenen tuloksen. Palauttaa True, jos tulos oli uusi."""
         cur = await self.db.execute(
