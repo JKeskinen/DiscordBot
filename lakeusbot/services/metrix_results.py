@@ -56,6 +56,15 @@ def _aces(result: dict[str, Any], tracks: list[Any]) -> list[int]:
     return out
 
 
+def _dnf(result: dict[str, Any]) -> bool:
+    """True, jos pelaaja keskeytti tai ei aloittanut.
+
+    Metrix antaa kentän DNF eri kisoissa eri muodossa: null tai "0" = pelasi loppuun,
+    "1" = keskeytti (DNF), "2" = ei aloittanut (DNS). Merkkijono "0" ei siis ole keskeytys.
+    """
+    return str(result.get("DNF") or "").strip().lower() not in ("", "0", "false")
+
+
 def _played(result: dict[str, Any]) -> bool:
     """True, jos pelaaja on heittänyt vähintään yhden väylän."""
     return _holes_played(result) > 0
@@ -108,7 +117,7 @@ def parse_results_json(text: str) -> CompetitionResults | None:
     if not comp:
         return None
     raw = [r for r in comp.get("Results") or [] if isinstance(r, dict)]
-    played = [r for r in raw if _played(r) and not r.get("DNF")]
+    played = [r for r in raw if _played(r) and not _dnf(r)]
     if not played:
         return None
     tracks = [t for t in comp.get("Tracks") or [] if isinstance(t, dict)]

@@ -120,3 +120,18 @@ def test_weekly_series_named_kierros_stays_separate():
     blocks = build_week(played_between(parse_activity(f"<table>{page}</table>", TZ), week_start(now), now), {})
     assert [(b.name, b.date_text, [p.to_par for p in b.players]) for b in blocks] == [
         ("Marttilan ledikisat", "ti 15.12.", ["+3"]), ("Marttilan ledikisat", "to 17.12.", ["+4"])]
+
+
+def test_dnf_zero_string_is_not_dnf():
+    """Metrix antaa joissain kisoissa DNF: "0" (= pelasi loppuun). Kauhajoen kinkkukisa 20.12.2026."""
+    import json
+    from lakeusbot.services.metrix_results import parse_results_json
+
+    def player(name, dnf, holes=3):
+        return {"UserID": name, "Name": name, "ClassName": "Pro Open", "Sum": 9, "Diff": 0, "Place": 1,
+                "DNF": dnf, "PlayerResults": [{"Result": "3"}] * holes}
+    comp = {"Competition": {"ID": "3851347", "Name": "Kisa", "Tracks": [{"Number": str(i), "Par": "3"} for i in (1, 2, 3)],
+                            "Results": [player("Loppuun", "0"), player("Null", None), player("Keskeytti", "1"),
+                                        player("Ei aloittanut", "2", holes=0)]}}
+    res = parse_results_json(json.dumps(comp))
+    assert [r.name for r in res.rows] == ["Loppuun", "Null"]
