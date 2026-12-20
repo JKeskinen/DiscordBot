@@ -1,4 +1,5 @@
 """/botti-komennon apuneuvot: git pull, uuden koodin tarkistus ja uudelleenkäynnistys."""
+import os
 import subprocess
 import sys
 import threading
@@ -174,3 +175,12 @@ async def test_ensure_requirements_nothing_to_do(repos, monkeypatch):
     calls = fake_pip(monkeypatch)
     assert await maintenance.ensure_requirements() == (True, None)
     assert not calls
+
+
+def test_successor_does_not_inherit_settings_read_from_files(monkeypatch):
+    """Uusi kopio lukee asetukset itse: vanhan asetustiedoston DB_PATH ei saa jäädä voimaan (20.12.2026)."""
+    monkeypatch.delenv("DB_PATH", raising=False)
+    maintenance.remember_start_env()
+    monkeypatch.setenv("DB_PATH", "data/test2.sqlite3")     # kuten load_dotenv vanhasta asetukset.env:stä
+    env = maintenance.successor_env()
+    assert "DB_PATH" not in env and env.get("PATH") == os.environ.get("PATH")

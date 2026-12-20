@@ -249,19 +249,38 @@ def successor_command(argv: list[str] | None = None) -> list[str]:
     return [sys.executable, "-m", "lakeusbot", *args, WAIT_FLAG]
 
 
+_START_ENV: dict[str, str] | None = None
+
+
+def remember_start_env() -> None:
+    """Tallettaa ympäristömuuttujat ennen kuin .env-tiedostot luetaan.
+
+    load_dotenv kirjoittaa asetukset prosessin ympäristöön, ja uusi kopio perisi ne. Silloin
+    päivityksessä muuttunut asetus (esim. DB_PATH 20.12.2026) ei tulisi voimaan, koska vanha arvo
+    on jo ympäristössä ja voittaa tiedoston. Uusi kopio saa siksi käynnistyksen aikaisen ympäristön.
+    """
+    global _START_ENV
+    _START_ENV = dict(os.environ)
+
+
+def successor_env() -> dict[str, str] | None:
+    return dict(_START_ENV) if _START_ENV is not None else None
+
+
 def spawn_successor() -> None:
     """Käynnistää uuden botin, joka jää eloon, kun tämä prosessi sammuu.
 
     Työkansio pysyy samana, koska asetustiedostot ja data/ luetaan siitä."""
     cmd = successor_command()
     log.info("Käynnistetään uusi botti: %s", " ".join(cmd))
+    env = successor_env()
     if os.name == "nt":
         flags = subprocess.CREATE_NEW_CONSOLE | subprocess.CREATE_NEW_PROCESS_GROUP
         breakaway = 0x01000000   # CREATE_BREAKAWAY_FROM_JOB: ssh-yhteyden sulkeminen ei kaada uutta bottia
         try:
-            subprocess.Popen(cmd, cwd=os.getcwd(), creationflags=flags | breakaway, close_fds=True)
+            subprocess.Popen(cmd, cwd=os.getcwd(), creationflags=flags | breakaway, close_fds=True, env=env)
         except OSError:   # jos työobjekti ei salli irrottamista
-            subprocess.Popen(cmd, cwd=os.getcwd(), creationflags=flags, close_fds=True)
+            subprocess.Popen(cmd, cwd=os.getcwd(), creationflags=flags, close_fds=True, env=env)
     else:
-        subprocess.Popen(cmd, cwd=os.getcwd(), start_new_session=True, close_fds=True,
+        subprocess.Popen(cmd, cwd=os.getcwd(), start_new_session=True, close_fds=True, env=env,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
