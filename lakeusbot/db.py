@@ -274,6 +274,16 @@ CREATE TABLE IF NOT EXISTS checked_players (
     metrix_id   TEXT PRIMARY KEY,
     checked_at  INTEGER NOT NULL
 );
+
+-- Päivien havaittu sää vuoden ennätyksiin (weather_stats.py): Ilmatieteen laitoksen tuntihavainnoista
+-- paikallisen vuorokauden mukaan. NULL = asema ei antanut arvoa sille päivälle.
+CREATE TABLE IF NOT EXISTS weather_days (
+    day   TEXT PRIMARY KEY,          -- YYYY-MM-DD (Suomen aikaa)
+    tmin  REAL,                      -- alin tuntilämpötila °C
+    tmax  REAL,                      -- ylin tuntilämpötila °C
+    wind  REAL,                      -- suurin tunnin keskituuli m/s
+    rain  REAL                       -- sademäärä mm (WEATHER_RAIN_PLACE)
+);
 """
 
 _COMP_COLUMNS = (
@@ -414,6 +424,22 @@ class Database:
             "INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             (key, value),
         )
+        await self.db.commit()
+
+    # ------------------------------------------------------------------ #
+    # Säähistoria (weather_stats.py)
+    # ------------------------------------------------------------------ #
+    async def weather_days(self, start: str, end: str) -> list[tuple[str, float | None, float | None,
+                                                                     float | None, float | None]]:
+        """Tallennetut päivät väliltä start…end (YYYY-MM-DD, molemmat mukana): (päivä, tmin, tmax, tuuli, sade)."""
+        async with self.db.execute("SELECT day, tmin, tmax, wind, rain FROM weather_days WHERE day BETWEEN ? AND ? "
+                                   "ORDER BY day", (start, end)) as cur:
+            return [tuple(r) for r in await cur.fetchall()]
+
+    async def save_weather_days(self, rows: list[tuple[str, float | None, float | None, float | None, float | None]]
+                                ) -> None:
+        await self.db.executemany("INSERT OR REPLACE INTO weather_days(day, tmin, tmax, wind, rain) VALUES (?,?,?,?,?)",
+                                  rows)
         await self.db.commit()
 
     # ------------------------------------------------------------------ #

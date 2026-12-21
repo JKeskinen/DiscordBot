@@ -55,7 +55,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 |---|---|
 | `/asetukset` | Valitse kanava kullekin ilmoitustyypille |
 | `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti tai päivitä nettisivun kalenterit |
-| `/julkaisu formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, viikkarin ennakko (aika, ilmoittautuneet / vapaat paikat, isäntä ja logo, linkki saatteessa), kisat, keli, juhla, tapahtuma, kävijät, yhteistyö (väyläisännän esittely, vuosikooste ja viikkarin isäntä logoineen, ohje [docs/YHTEISTYO.md](docs/YHTEISTYO.md)), kausikooste (kotiradan kausi tulosarkistosta: kisamäärät, rataennätys, seuranmestarit, paras keskiarvosijoitus, ahkerimmat ja eniten luokkavoittoja; `kisa:` = vuosi). Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat. Formaatti *Yhteystesti* tarkistaa Instagram- ja Facebook-yhteyden julkaisematta mitään |
+| `/julkaisu formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, viikkarin ennakko (aika, ilmoittautuneet / vapaat paikat, isäntä ja logo, linkki saatteessa), kisat, keli, juhla, tapahtuma, kävijät, yhteistyö (väyläisännän esittely, vuosikooste ja viikkarin isäntä logoineen, ohje [docs/YHTEISTYO.md](docs/YHTEISTYO.md)), viikkoennuste, viikonloppuennuste, kausikooste (kotiradan kausi tulosarkistosta: kisamäärät, rataennätys, seuranmestarit, paras keskiarvosijoitus, ahkerimmat ja eniten luokkavoittoja; `kisa:` = vuosi). Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat. Formaatti *Yhteystesti* tarkistaa Instagram- ja Facebook-yhteyden julkaisematta mitään |
 | `/taustavideo kuva kaytto` | Lisää kuvan tarinoiden taustaksi (kesä, talvi, kisat, tulokset tai aktiivisuus) ja laskee siitä heti valmiin 15 s taustavideon, jotta julkaisut valmistuvat nopeasti. Kuvat tallentuvat kansioon `data/kuvat/lisatyt/`; kuvan saa pois poistamalla tiedoston |
 | `/rata aseta:<Auki/Kiinni/Automaattinen> [syy]` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon); Automaattinen palauttaa sen |
 | `/rataennatys aseta` · `/rataennatys poista` | Lisää käsin vanha ennätys (jota Metrix ei enää anna, yli vuoden vanhat tulokset) tai poista käsin lisätyt |
@@ -122,6 +122,13 @@ saatetekstin kanssa. Botti voi julkaista tarinat suoraan seuran Instagramiin Met
   (räntä, sadetta suurimman osan päivää, kylmä sade tai tuulta 8–12 m/s) ja myrskyllä
   "Älä lähde radalle / Nyt on paree pysyä kotona" (ei lähiratoja). Rajat `asetukset.env`-tiedostossa (`WEATHER_*`).
   Sää tulee Ilmatieteen laitokselta, radan tila ja lähiradat frisbeegolfradat.fi:stä.
+  Videoon ja saatteeseen tulee lisäksi tilastorivi, kun se pitää paikkansa: ennusteen mukaan vuoden
+  tuulisin, kylmin, lämpimin tai sateisin päivä (verrattuna kuluvan vuoden aiempiin päiviin, `weather_stats.py`)
+  sekä vuoden lyhyin ja pisin päivä, päiväntasaukset ja kellojen siirto (tekstit sanontatiedostossa).
+- **viikkoennuste** – seuraavat 7 päivää kuvana: kuvake, alin…ylin lämpötila, tuuli ja sade.
+- **viikonloppuennuste** – pe–su, paras heittopäivä ja sanonta (meteorologi vaihtuu). Sanonnat, meteorologit
+  ja kalenteririvit ovat muokattavassa tiedostossa `data/saasanonnat.txt` (`WEATHER_SAYINGS`), joka
+  luodaan oletussisällöllä ensimmäisellä kerralla. Botti lukee sen joka kerta.
 - **tapahtuma** – seuran oma tapahtuma (talkoot, kisailta): otsikko, aika, paikka ja kuvaus
 
 Tarinoissa ei näytetä pelaajien nimiä, tuloksia eikä pistekisaa: ne pysyvät Discordissa.
@@ -161,6 +168,9 @@ komennolla `/asetukset` → *Keli ja rata*.
 | "Upea voitto!" ja "Upea holari väylällä N!" seuran jäsenille (pieni viesti, vain Discordiin, linkittäneet mainitaan) | Tulokset ja kisat | kun tulos kirjataan ensimmäisen kerran (klo 21 kisapäivän julkaisu, klo 21.30 tuloshaku tai yöajo) |
 | Uuden jäsenen tervehdys yksityisviestinä (Metrix-linkitys ja /ohje) | yksityisviesti | kun käyttäjä liittyy, jos `WELCOME_NEW_MEMBERS=true` (vaatii Server Members Intentin) |
 | Kelitervehdys (video ja saateteksti) | Keli ja rata | aamulla klo 8 hyvän kelin päivinä (`GREETING_HOUR`) |
+| Tilastorivi pelkkänä viestinä (vuoden ennätys tai kalenteripäivä), kun tervehdystä ei tehdä pakkasen takia tai päivä on juhlapäivä | Keli ja rata | kelitervehdyksen yhteydessä, kerran päivässä |
+| Viikkoennuste (kuva, myös Instagram- ja Facebook-tarinaksi) | Keli ja rata | maanantaina klo 9 (`WEEK_FORECAST_HOUR`); jos botti oli kiinni, kerran tunnissa 3 h ajan |
+| Viikonloppuennuste ja sanonta (kuva, myös tarinaksi) | Keli ja rata | keskiviikkona klo 17 (`WEEKEND_FORECAST_HOUR`) |
 | "Onnea kisaan!": tänään alkavat kisat, joihin seuran jäseniä on ilmoittautunut, ja sää (Instagramiin, kun `COMP_INSTAGRAM=true`) | Tulokset ja kisat | kisapäivän aamuna klo 9 (`COMP_MORNING_HOUR`) |
 | Päivän tulokset (PDGA ja viikkarit): kierros ja tsempit huomiseen, tai lopputulos ja sijoitus (Instagramiin, kun `COMP_INSTAGRAM=true`). Kotiradan viikkari ei ole mukana, koska siitä tulee oma raportti | Tulokset ja kisat | illalla klo 21–23, kun kierros on pelattu (`COMP_EVENING_HOUR`) |
 

@@ -270,12 +270,14 @@ def weather_sentence(obs: "Observation | None") -> str:
         rain = "lumisadetta" if snow else "sadetta"
         wind_part = f" ja tuulta {round(wind)} m/s" if wind is not None else ""
         return f"Sää koetteli: {rain}, {temp}{wind_part}."
+    # "Poutaa" vain, kun asema mittaa sadetta: Seinäjoen asemalla ei ole sademittaria (precipitation None).
+    dry = "poutaa" if obs.precipitation is not None else ""
     if wind is not None and wind >= WINDY:
-        return f"Tuulinen keli ({round(wind)} m/s) teki heitoista haastavia: {temp} ja poutaa."
+        return f"Tuulinen keli ({round(wind)} m/s) teki heitoista haastavia: {temp}{' ja ' + dry if dry else ''}."
     calm = wind is None or wind < CALM_WIND
     wind_part = f"heikkoa tuulta ({round(wind)} m/s)" if wind is not None and calm else (
         f"tuulta {round(wind)} m/s" if wind is not None else "")
-    weather = ", ".join(p for p in (temp, "poutaa") if p) + (f" ja {wind_part}" if wind_part else "")
+    weather = ", ".join(p for p in (temp, dry) if p) + (f" ja {wind_part}" if wind_part else "")
     if obs.temperature < 0:
         return f"Pakkaskeli: {weather}."
     if calm and obs.temperature >= PERFECT_TEMP:

@@ -10,15 +10,15 @@ elementtinään:
       <BsWfs:ParameterValue>3.4</BsWfs:ParameterValue>
     </BsWfs:BsWfsElement>
 
-Botti käyttää ennustetta vain "rata on kiinni, mutta sää on komia" -tarinaan.
-Tietolähde mainitaan tarinassa (Ilmatieteen laitos, CC BY 4.0).
+Botti käyttää ennustetta kelitervehdykseen, viikko- ja viikonloppuennusteeseen (day_forecasts)
+ja vuoden ennätyksiin (weather_stats.py). Tietolähde mainitaan tarinassa (Ilmatieteen laitos, CC BY 4.0).
 """
 from __future__ import annotations
 
 import math
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
@@ -223,12 +223,26 @@ class Forecast:
         return ", ".join(parts)
 
 
-def forecast_url(place: str, latlon: tuple[float, float] | None = None) -> str:
-    """Kyselyn osoite. Koordinaatit (esim. radan sijainti) ovat tarkempia kuin paikkakunnan nimi."""
+def _iso(t: datetime) -> str:
+    return t.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def forecast_url(place: str, latlon: tuple[float, float] | None = None,
+                 start: datetime | None = None, end: datetime | None = None) -> str:
+    """Kyselyn osoite. Koordinaatit (esim. radan sijainti) ovat tarkempia kuin paikkakunnan nimi.
+
+    Ilman `start`/`end`:iä Ilmatieteen laitos antaa vain noin kaksi vuorokautta; monen päivän
+    ennusteeseen (day_forecasts) annetaan väli itse.
+    """
     where = {"latlon": f"{latlon[0]:.4f},{latlon[1]:.4f}"} if latlon else {"place": place}
+    span = {}
+    if start is not None:
+        span["starttime"] = _iso(start)
+    if end is not None:
+        span["endtime"] = _iso(end)
     return FMI_URL + "?" + urlencode({
         "service": "WFS", "version": "2.0.0", "request": "getFeature",
-        "storedquery_id": STORED_QUERY, **where, "parameters": PARAMETERS, "timestep": "60",
+        "storedquery_id": STORED_QUERY, **where, "parameters": PARAMETERS, "timestep": "60", **span,
     })
 
 
@@ -333,22 +347,21 @@ class Observation:
 
     temperature: float | None = None   # keskilämpötila °C
     wind: float | None = None          # suurin keskituuli m/s
-    precipitation: float = 0.0         # sademäärä yhteensä mm
+    precipitation: float | None = 0.0  # sademäärä yhteensä mm, None = asema ei mittaa sadetta
 
     @property
     def rained(self) -> bool:
-        return self.precipitation >= 0.3
+        return self.precipitation is not None and self.precipitation >= 0.3
 
 
-def observation_url(place: str, start: datetime, end: datetime) -> str:
-    """Havaintokysely tunnin välein. Paikkakunnan nimellä haetaan lähin sääasema."""
-    def iso(t: datetime) -> str:
-        return t.astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
+def observation_url(place: str, start: datetime, end: datetime, parameters: str = OBS_PARAMETERS) -> str:
+    """Havaintokysely tunnin välein. Paikkakunnan nimellä haetaan lähin sääasema.
 
+    Ilmatieteen laitos antaa tuntihavaintoja enintään 168 tunnin väliltä kerralla."""
     return FMI_URL + "?" + urlencode({
         "service": "WFS", "version": "2.0.0", "request": "getFeature",
-        "storedquery_id": OBS_QUERY, "place": place, "parameters": OBS_PARAMETERS,
-        "starttime": iso(start), "endtime": iso(end), "timestep": "60",
+        "storedquery_id": OBS_QUERY, "place": place, "parameters": parameters,
+        "starttime": _iso(start), "endtime": _iso(end), "timestep": "60",
     })
 
 
@@ -370,11 +383,146 @@ def parse_observation(xml_text: str) -> Observation | None:
     if not temps:
         return None
     winds = values.get("ws_10min", [])
-    rain = [v for v in values.get("r_1h", []) if v > 0]     # -1 = ei sadetta
+    rain = values.get("r_1h", [])          # -1 = ei sadetta; tyhjä = asema ei mittaa sadetta (esim. Seinäjoki)
     return Observation(temperature=sum(temps) / len(temps), wind=max(winds) if winds else None,
-                       precipitation=sum(rain))
+                       precipitation=sum(v for v in rain if v > 0) if rain else None)
 
 
 async def fetch_observation(http: HttpClient, place: str, start: datetime, end: datetime) -> Observation | None:
     """Hakee havainnot väliltä start–end. Virhetilanteessa nostaa FetchError/ValueError (ET.ParseError)."""
     return parse_observation(await http.get_text(observation_url(place, start, end)))
+
+
+# --------------------------------------------------------------------------- #
+# Tunnit päivittäin: monen päivän ennuste (viikko ja viikonloppu) ja havainnot tilastoihin
+# --------------------------------------------------------------------------- #
+def parse_hours(xml_text: str, tz: ZoneInfo) -> dict[date, list[Hour]]:
+    """Ennusteen kaikki tunnit paikallisen päivän mukaan ryhmiteltyinä (tunnit järjestyksessä)."""
+    root = ET.fromstring(xml_text)
+    by_key: dict[tuple[date, int], Hour] = {}
+    for el in root.iter():
+        if _local_name(el.tag) != "BsWfsElement":
+            continue
+        fields = {_local_name(c.tag): (c.text or "").strip() for c in el}
+        try:
+            when = datetime.fromisoformat(fields["Time"].replace("Z", "+00:00")).astimezone(tz)
+            value = float(fields["ParameterValue"])
+        except (KeyError, ValueError):
+            continue
+        if math.isnan(value):
+            continue
+        h = by_key.setdefault((when.date(), when.hour), Hour(when.hour))
+        name = fields.get("ParameterName", "")
+        if name == "Temperature":
+            h.temperature = value
+        elif name == "WindSpeedMS":
+            h.wind = value
+        elif name == "WeatherSymbol3":
+            h.symbol = int(value)
+        elif name == "Precipitation1h":
+            h.precipitation = value
+    out: dict[date, list[Hour]] = {}
+    for (d, _), h in sorted(by_key.items()):
+        out.setdefault(d, []).append(h)
+    return out
+
+
+async def fetch_hours(http: HttpClient, place: str, start: datetime, end: datetime, tz: ZoneInfo,
+                      latlon: tuple[float, float] | None = None) -> dict[date, list[Hour]]:
+    """Ennusteen tunnit väliltä start–end päivittäin. Virhetilanteessa nostaa FetchError/ValueError."""
+    return parse_hours(await http.get_text(forecast_url(place, latlon, start, end)), tz)
+
+
+DAY_HOURS = (9, 21)          # päivän sää ja tuuli viikkoennusteessa: heittoaika klo 9–21
+
+
+@dataclass
+class DayForecast:
+    """Yhden päivän ennuste viikko- ja viikonloppuennusteeseen.
+
+    Lämpötilat ja sademäärä koko vuorokaudelta (siltä osin kuin ennustetta on), tuuli ja sää
+    heittoajalta klo 9–21. Taso (level) lasketaan samoin kuin kelitervehdyksessä.
+    """
+
+    day: date
+    tmin: float | None
+    tmax: float | None
+    wind: float | None
+    precipitation: float
+    symbol: int | None
+    level: str | None
+    hours: int                     # montako tuntia ennustetta päivälle oli
+
+    @property
+    def weather_word(self) -> str:
+        """Sää sanana: "sadetta", "lunta", "räntää", "ukkosta" tai poutasää ("pilvistä" …)."""
+        s = self.symbol
+        if s is None:
+            return ""
+        if s in (1, 2, 3):
+            return ("selkeää", "puolipilvistä", "pilvistä")[s - 1]
+        if s in (91, 92):
+            return "sumua"
+        return {2: "sadetta", 3: "sadetta", 4: "lunta", 5: "lunta", 6: "ukkosta", 7: "räntää",
+                8: "räntää"}.get(s // 10, "")
+
+    @property
+    def wet(self) -> bool:
+        return self.symbol is not None and self.symbol not in DRY_SYMBOLS
+
+
+def day_forecasts(hours_by_day: dict[date, list[Hour]], days: list[date], place: str,
+                  limits: WeatherLimits | None = None) -> list[DayForecast]:
+    """Päivien ennusteet annetuille päiville (päivä jää pois, jos sille ei ole yhtään tuntia)."""
+    out: list[DayForecast] = []
+    start, end = DAY_HOURS
+    for d in days:
+        hours = hours_by_day.get(d) or []
+        if not hours:
+            continue
+        temps = [h.temperature for h in hours if h.temperature is not None]
+        play = [h for h in hours if start <= h.hour <= end] or hours
+        winds = [h.wind for h in play if h.wind is not None]
+        fc = _aggregate(place, hours, start, end) if any(start <= h.hour <= end for h in hours) else \
+            _aggregate(place, hours, 0, 23)
+        out.append(DayForecast(
+            day=d, tmin=min(temps) if temps else None, tmax=max(temps) if temps else None,
+            wind=max(winds) if winds else None, precipitation=sum(h.precipitation for h in hours),
+            symbol=_worst_symbol([h.symbol for h in play if h.symbol is not None]),
+            level=fc.level(limits), hours=len(hours)))
+    return out
+
+
+def parse_observation_hours(xml_text: str, tz: ZoneInfo) -> dict[datetime, dict[str, float]]:
+    """Tuntihavainnot: {paikallinen tasatunti: {suure: arvo}}. Puuttuvat (NaN) arvot jätetään pois."""
+    root = ET.fromstring(xml_text)
+    out: dict[datetime, dict[str, float]] = {}
+    for el in root.iter():
+        if _local_name(el.tag) != "BsWfsElement":
+            continue
+        fields = {_local_name(c.tag): (c.text or "").strip() for c in el}
+        try:
+            when = datetime.fromisoformat(fields["Time"].replace("Z", "+00:00")).astimezone(tz)
+            value = float(fields["ParameterValue"])
+        except (KeyError, ValueError):
+            continue
+        if not math.isnan(value):
+            out.setdefault(when, {})[fields.get("ParameterName", "")] = value
+    return out
+
+
+OBS_MAX_HOURS = 168          # Ilmatieteen laitoksen raja yhdelle tuntihavaintokyselylle
+
+
+async def fetch_observation_hours(http: HttpClient, place: str, start: datetime, end: datetime, tz: ZoneInfo,
+                                  parameters: str) -> dict[datetime, dict[str, float]]:
+    """Tuntihavainnot väliltä start–end (pilkotaan 168 tunnin paloihin)."""
+    out: dict[datetime, dict[str, float]] = {}
+    t = start
+    while t < end:
+        stop = min(t + timedelta(hours=OBS_MAX_HOURS - 1), end)
+        text = await http.get_text(observation_url(place, t, stop, parameters))
+        for when, vals in parse_observation_hours(text, tz).items():
+            out.setdefault(when, {}).update(vals)
+        t = stop + timedelta(hours=1)
+    return out

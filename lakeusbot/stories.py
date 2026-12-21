@@ -180,9 +180,11 @@ def _fit(draw: ImageDraw.ImageDraw, text: str, font, max_width: float) -> str:
 
 
 def _wrap(draw: ImageDraw.ImageDraw, text: str, font, max_width: float, max_lines: int = 3) -> list[str]:
-    """Rivittää tekstin sanojen kohdalta."""
+    """Rivittää tekstin sanojen kohdalta (sitova välilyönti U+00A0 pitää sanat samalla rivillä, esim. "4 h")."""
     lines: list[str] = []
-    for word in text.split():
+    for word in re.split(r"[ \t\r\n]+", text.strip()):
+        if not word:
+            continue
         if lines and draw.textlength(lines[-1] + " " + word, font=font) <= max_width:
             lines[-1] += " " + word
         else:
@@ -978,6 +980,7 @@ class Greeting:
     level: str = ""                             # kelin taso (services/weather.py: LEVELS)
     icon: str = ""                              # ison sääkuvakkeen tyyppi (weather_fx.icon_for_symbol), tyhjä = sky
     sun: tuple[str, str, str] = ()              # (nousu, lasku, aloita viimeistään) "HH.MM" (services/sun.py: sun_times)
+    note: str = ""                              # tilastorivi: vuoden ennätys tai kalenteripäivä (weather_stats.py)
 
 
 # Kelitervehdyksen tekstit kelin tason mukaan (services/weather.py: Forecast.level): (otsikko, alarivi).
@@ -1004,7 +1007,8 @@ MAX_NEARBY = 6       # lähiratoja kelitervehdyksessä (6. rata Mietaan Kierros,
 
 def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limits: "WeatherLimits | None",
                    nearby: list[str], next_comp: str = "", reason: str = "", footer: str = "",
-                   now: datetime | None = None, daylight: str = "", sun: tuple[str, str, str] = ()) -> Greeting:
+                   now: datetime | None = None, daylight: str = "", sun: tuple[str, str, str] = (),
+                   note: str = "") -> Greeting:
     """Tervehdyksen sisältö radan tilan ja kelin tason mukaan (OPEN_TEXTS).
 
     Kun rata on kiinni, videon lopussa näytetään lähiradat (ei enää "rata on kiinni" -riviä, Juho 8.12.2026).
@@ -1043,7 +1047,7 @@ def greeting_texts(course: str, is_open: bool, forecast: "Forecast | None", limi
     return Greeting(title, sub, weather, list_title, items, nice, sky, footer, hours, temperature=temp,
                     daylight=daylight if nice and not storm else "", day=day, level=level or "",
                     icon=icon_for_symbol(forecast.symbol) if forecast is not None else "",
-                    sun=tuple(sun) if nice and not storm and sun and all(sun) else ())
+                    sun=tuple(sun) if nice and not storm and sun and all(sun) else (), note=note)
 
 
 def _ease(t: float) -> float:
@@ -1088,6 +1092,9 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, list[tuple
     if g.day:
         layers.append((layer([(t, _font(34), MUTED) for t in _wrap(probe, g.day, _font(34), width, 2)]), y, 1.4))
         y += layers[-1][0].height + 40
+    if g.note:
+        layers.append((layer([(t, _font(34), brand.accent) for t in _wrap(probe, g.note, _font(34), width, 3)]), y, 1.5))
+        y += layers[-1][0].height + 30
     if g.items:
         lines = [(g.list_title, _font(38, True), TEXT)]
         lines += [(_fit(probe, n, _font(38), width), _font(38), TEXT) for n in g.items]
@@ -1461,6 +1468,7 @@ GREETING_SECONDS = VIDEO_SECONDS     # kaikki tarinat ovat yhtä pitkiä (15 s)
 G_PANEL_AT, G_CELL_AT, G_CELL_GAP = 4.0, 4.3, 0.16
 G_SHRINK_AT, G_SHRINK_FOR = 7.2, 0.9
 G_TITLE_AT, G_SUB_AT, G_DAYLIGHT_AT = 7.8, 8.1, 8.4
+G_NOTE_AT = 8.9                              # tilastorivi (vuoden ennätys tai kalenteripäivä) auringon rivin jälkeen
 G_SWAP_AT, G_SWAP_OUT, G_LIST_IN = 11.4, 0.5, 0.7
 G_LOGO_SWAP_AT = 5.6                      # seuran logo -> radan logo (ennusteen ollessa isona)
 G_LIST_FONT = 34
@@ -1688,12 +1696,18 @@ def _greeting_story_frames(brand: Brand, g: Greeting, photo: str, seconds: float
     sun_row = _SunRow(g.sun, accent) if g.sun else None
     sun_layer = sun_row.static if sun_row is not None else (
         _soft_text([(_fit(probe, g.daylight, _font(36), width), _font(36), WHITE)]) if g.daylight else None)
+    note_layer = (_soft_text([(t, _font(32, True), WHITE) for t in _wrap(probe, g.note, _font(32, True), width, 3)],
+                             gap=8) if g.note else None)
+    note_h = note_layer.height + 10 if note_layer is not None else 0
     sun_y = area_top + area_h + 24
-    used = sun_y + (sun_layer.height if sun_layer is not None else 0) - area_top
+    used = sun_y + (sun_layer.height if sun_layer is not None else 0) + note_h - area_top
     shift = max(0.0, (bottom - area_top - used) / 2 - 30)      # tekstit tyhjän tilan keskelle (vähän yläpuolelle)
     area_top, sun_y = area_top + shift, sun_y + shift
-    if sun_layer is not None and sun_y + sun_layer.height > bottom:      # ei mahdu: lista lyhyemmäksi
-        sun_y = max(area_top + case_h + 8, bottom - sun_layer.height)
+    if sun_layer is not None and sun_y + sun_layer.height + note_h > bottom:      # ei mahdu: lista lyhyemmäksi
+        sun_y = max(area_top + case_h + 8, bottom - sun_layer.height - note_h)
+    note_y = (sun_y + sun_layer.height + 10) if sun_layer is not None else sun_y
+    if note_layer is not None and note_y + note_layer.height > bottom:   # tilastorivi ei mahdu: ennen auringon riviä
+        note_y = max(area_top + case_h + 8, bottom - note_layer.height)
 
     foot = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
     if g.sources:
@@ -1755,6 +1769,10 @@ def _greeting_story_frames(brand: Brand, g: Greeting, photo: str, seconds: float
             if k > 0:
                 im = sun_row.layer(t) if sun_row is not None else sun_layer
                 paste_f(frame, _fade(im, k), 0, sun_y - 3 + 36 * (1 - k))
+        if note_layer is not None:
+            k = _ease((t - G_NOTE_AT) / 0.9)
+            if k > 0:
+                paste_f(frame, _fade(note_layer, k), 0, note_y - 3 + 36 * (1 - k))
         yield frame.convert("RGB")
 
 
@@ -2105,6 +2123,8 @@ def greeting_caption(brand: Brand, g: Greeting) -> str:
         lines.append(f"Sää tänään: {g.weather}")
     if g.day:
         lines.append(g.day)
+    if g.note:
+        lines.append(g.note)
     if g.items:
         lines += ["", g.list_title] + [f"🥏 {n}" for n in g.items]
     if g.footer:
@@ -2209,3 +2229,141 @@ def season_summary_stories(brand: Brand, summary: "Summary", animate: bool = Tru
                         None, names[v], caption(summary, brand.hashtag, video=v), animate, kind="tulokset",
                         still=True)
             for v in (1, 2, 3)]
+
+
+# ------------------------------------------------------------------ #
+# Viikkoennuste (maanantaisin) ja viikonloppuennuste (keskiviikkoisin)
+# ------------------------------------------------------------------ #
+WEEKDAY_NAMES = ("maanantai", "tiistai", "keskiviikko", "torstai", "perjantai", "lauantai", "sunnuntai")
+# Kelin tasot parhaasta huonoimpaan (services/weather.py: LEVELS). Nämä kelpaavat "parhaaksi heittopäiväksi".
+GOOD_LEVELS = ("taydellinen", "loistava", "helle", "pakkanen", "tuulinen", "sumu", "lumi")
+PLACE_IN = {"Seinäjoki": "Seinäjoella", "Ilmajoki": "Ilmajoella", "Kauhava": "Kauhavalla", "Lapua": "Lapualla",
+            "Kurikka": "Kurikassa", "Vaasa": "Vaasassa"}
+
+
+def _deg(v: float) -> str:
+    n = round(v) + 0
+    return f"−{abs(n)}" if n < 0 else (f"+{n}" if n > 0 else "0")
+
+
+def temp_range(lo: float | None, hi: float | None) -> str:
+    """"0…+3 °C", "−2…0 °C" tai "+1 °C", jos alin ja ylin pyöristyvät samaksi."""
+    if lo is None and hi is None:
+        return ""
+    if lo is None or hi is None or _deg(lo) == _deg(hi):
+        return f"{_deg(hi if hi is not None else lo)} °C"
+    return f"{_deg(lo)}…{_deg(hi)} °C"
+
+
+def day_weather(d) -> str:
+    """Päivän sää: "sadetta 10 mm", "räntää", "pilvistä". Määrä vain, kun sitä tulee vähintään 1 mm."""
+    word = d.weather_word
+    if d.wet and round(d.precipitation) >= 1:
+        return f"{word} {round(d.precipitation)} mm"
+    return word
+
+
+def day_line(d) -> str:
+    """Yksi päivä tekstinä: "Ma 21.12. 0…+3 °C, tuulta 4 m/s, sadetta 10 mm"."""
+    parts = [p for p in (temp_range(d.tmin, d.tmax),
+                         f"tuulta {round(d.wind)} m/s" if d.wind is not None else "", day_weather(d)) if p]
+    return f"{fmt_short(d.day).capitalize()} " + ", ".join(parts)
+
+
+def best_days(days: list) -> list:
+    """Paras heittopäivä (tai tasapelissä useampi): kelin taso, sitten heikoin tuuli ja vähin sade.
+
+    Tyhjä, jos yksikään päivä ei ole hyvä (GOOD_LEVELS)."""
+    good = [d for d in days if d.level in GOOD_LEVELS]
+    if not good:
+        return []
+    key = lambda d: (GOOD_LEVELS.index(d.level), round(d.wind or 0), round(d.precipitation))   # noqa: E731
+    top = min(key(d) for d in good)
+    return [d for d in good if key(d) == top]
+
+
+def best_text(days: list) -> str:
+    best = best_days(days)
+    if not best:
+        return ""
+    names = [WEEKDAY_NAMES[d.day.weekday()] for d in best]
+    if len(names) == 1:
+        return f"Paras heittopäivä: {names[0]}."
+    if len(names) == len(days):
+        return ""                                     # kaikki yhtä hyviä: ei kerrottavaa
+    return f"Parhaat heittopäivät: {', '.join(names[:-1])} ja {names[-1]}."
+
+
+def forecast_title(kind: str, place: str) -> str:
+    where = PLACE_IN.get(place, "")
+    base = "Viikon keli" if kind == "viikko" else "Viikonlopun keli"
+    return f"{base} {where}" if where else f"{base}: {place}"
+
+
+def forecast_caption(brand: Brand, title: str, days: list, best: str = "", saying: str = "") -> str:
+    lines = [title, ""] + [day_line(d) for d in days]
+    if best:
+        lines += ["", best]
+    if saying:
+        lines += ["", saying]
+    lines += ["", "Sää: Ilmatieteen laitos", "", f"#frisbeegolf #discgolf {brand.hashtag}"]
+    return "\n".join(lines)
+
+
+def render_forecast_days(brand: Brand, title: str, days: list, best: str = "", saying: str = "") -> bytes:
+    """Päivät allekkain korteilla: viikonpäivä, sääkuvake, lämpötilat, tuuli ja sade."""
+    from .weather_fx import icon_for_symbol, icon_frame
+
+    img = _canvas(brand).convert("RGBA")
+    d = ImageDraw.Draw(img)
+    width = WIDTH - 2 * MARGIN
+    y = _header_bottom(brand) + 10
+    for line in _wrap(d, title.upper(), _font(68, True), width, 2):
+        _center(d, y, line, _font(68, True), TEXT)
+        y += 82
+    y += 30
+    big = len(days) <= 3
+    extra = (90 if best else 0) + (60 + 46 * len(_wrap(d, saying, _font(36), width, 4)) if saying else 0)
+    room = FOOTER_Y - 40 - y - extra
+    gap = 18
+    row_h = min(190 if big else 140, (room - gap * (len(days) - 1)) // max(len(days), 1))
+    icon = min(row_h - 20, 130 if big else 100)
+    content = len(days) * (row_h + gap) + 20 + extra
+    y += max(0, (FOOTER_Y - 40 - y - content) // 2)          # lyhyt lista (viikonloppu) tyhjän tilan keskelle
+    for day in days:
+        d.rounded_rectangle([MARGIN, y, WIDTH - MARGIN, y + row_h], radius=26, fill=(20, 22, 26, 190))
+        mid = y + row_h / 2
+        x = MARGIN + 36
+        name = fmt_short(day.day)
+        wd, _, dm = name.partition(" ")
+        d.text((x, mid - 4), wd.capitalize(), font=_font(46 if big else 40, True), fill=brand.accent, anchor="ls")
+        d.text((x, mid + 6), dm, font=_font(30 if big else 26), fill=TEXT, anchor="lt")
+        ic = icon_frame(icon_for_symbol(day.symbol), 0.0, brand.accent, icon)
+        img.alpha_composite(ic, (int(MARGIN + 190), int(mid - icon / 2)))
+        tx = MARGIN + 190 + icon + 30
+        d.text((tx, mid), temp_range(day.tmin, day.tmax), font=_font(46 if big else 40, True), fill=TEXT, anchor="lm")
+        rx = WIDTH - MARGIN - 36
+        wind = f"{round(day.wind)} m/s" if day.wind is not None else ""
+        d.text((rx, mid - 4), wind, font=_font(32 if big else 28, True), fill=TEXT, anchor="rs")
+        d.text((rx, mid + 6), day_weather(day), font=_font(30 if big else 26), fill=TEXT, anchor="rt")
+        y += row_h + gap
+    y += 20
+    if best:
+        _center(d, y, _fit(d, best, _font(44, True), width), _font(44, True), brand.accent)
+        y += 90
+    if saying:
+        y += 20
+        for line in _wrap(d, saying, _font(36), width, 4):
+            _center(d, y, line, _font(36), TEXT)
+            y += 46
+    _source_row(img, (("fmi", "Sää: Ilmatieteen laitos"),), dict(brand.source_logos))
+    return _png(img.convert("RGB"))
+
+
+def forecast_days_story(brand: Brand, kind: str, place: str, days: list, saying: str = "") -> Story:
+    """Viikkoennuste (kind="viikko") tai viikonloppuennuste ("viikonloppu", paras heittopäivä ja sanonta)."""
+    title = forecast_title(kind, place)
+    best = best_text(days) if kind == "viikonloppu" else ""
+    filename = "viikon-keli.png" if kind == "viikko" else "viikonlopun-keli.png"
+    return Story(render_forecast_days(brand, title, days, best, saying), filename,
+                 forecast_caption(brand, title, days, best, saying))

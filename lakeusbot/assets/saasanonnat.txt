@@ -1,0 +1,56 @@
+# Sääsanonnat viikonloppuennusteeseen (keskiviikkoisin) ja kalenteririvit aamun kelitervehdykseen.
+# Muokkaa vapaasti: botti lukee tiedoston joka kerta, uudelleenkäynnistystä ei tarvita.
+# Yksi sanonta per rivi. #-alkuiset ja tyhjät rivit ohitetaan. Rivi saa olla enintään 200 merkkiä.
+# Botti arpoo rivin niin, ettei sama toistu ennen kuin kaikki on käytetty.
+# Paikkamerkit: {nimi} = meteorologin nimi, {partitiivi} = sama partitiivissa (Pekka Poutaa).
+# Virheellisestä rivistä tulee ilmoitus ylläpidon kanavalle, ja rivi ohitetaan.
+
+[meteorologit]
+# nimi | partitiivi
+Pekka Pouta | Pekka Poutaa
+Seija Paasonen | Seija Paasosta
+Kerttu Kotakorpi | Kerttu Kotakorpea
+Anniina Valtonen | Anniina Valtosta
+Matti Huutonen | Matti Huutosta
+Joonas Koskela | Joonas Koskelaa
+Markus Mäntykannas | Markus Mäntykannasta
+Juha Föhr | Juha Föhriä
+
+[pohjat]
+# Rivit, joissa on meteorologin nimi
+Emme takaa sääennusteen paikkansapitävyyttä. Emme pystyneet palkkaamaan {partitiivi} studioon.
+Ennuste ilman takuuta. {nimi} ei mahtunut budjettiimme.
+Ennuste on laadittu ilman {partitiivi}. Emme takaa sen paikkansapitävyyttä.
+Emme saaneet {partitiivi} puhelimen päähän, joten otimme sääennusteen Ilmatieteen laitokselta.
+Emme saaneet {partitiivi} kommentoimaan ennustetta.
+
+[sanonnat]
+# Rivit ilman nimeä
+Perinteinen hattuvakio pätee: joko sataa tai ei sada. Tällä kertaa ennuste saattaa jopa osua. Ehkä.
+Mitä kaikki kuuntelevat, mutta kukaan ei usko? Sääennustetta.
+Meteorologi on ainoa ammatti, jossa voi olla puolet ajasta väärässä ja saada silti palkkaa. Meillä ei ole varaa maksaa palkkaa oikeille ennustajille.
+Sadetodennäköisyys 50 % on meteorologin tapa sanoa "en tiedä".
+Vanha viisaus: jos heittoalusta on märkä, sataa tai on jo satanut. Jos sitä ei näy, on todella sumuista. Jos se on lähtenyt, on aika tuulista.
+Sadetodennäköisyys 20 %. Emme tiedä, mitä se tarkoittaa.
+Ilmasto on sitä, mitä odotamme. Sää on sitä, mitä saamme.
+Ei ole huonoa säätä, on vain väärä vaatetus.
+Tässä on tarpeeksi vaihtelevaa keliä, jota voi syyttää, jos heitto lipsahtaa.
+Älä kehu viikonloppua ennen sunnuntai-iltaa.
+
+[yhdistelmät]
+# Joka neljäs viikonloppuennuste on yhdistelmä: ensimmäinen rivi alkuun ja perään yksi muista (jatkot kiertävät).
+Perinteinen hattuvakio pätee: joko sataa tai ei sada.
+Ei ole huonoa säätä, on vain väärä vaatetus.
+Tässä on tarpeeksi vaihtelevaa keliä, jota voi syyttää, jos heitto lipsahtaa.
+Ilmasto on sitä, mitä odotamme. Sää on sitä, mitä saamme.
+
+[kalenteri]
+# Aamun kelitervehdykseen kalenteripäivinä. Avain = päivä, sen jälkeen teksti. {valoisaa} = päivän valoisan ajan pituus.
+lyhyin_paiva | Tänään on vuoden lyhyin päivä, valoisaa {valoisaa}. Glow-kiekot mukaan.
+pisin_paiva | Tänään on vuoden pisin päivä, valoisaa {valoisaa}.
+kevatpaivantasaus | Tänään on kevätpäiväntasaus. Tästä eteenpäin valoisaa on enemmän kuin pimeää.
+syyspaivantasaus | Tänään on syyspäiväntasaus. Tästä eteenpäin pimeää on enemmän kuin valoisaa.
+kesaaika_huomenna | Kellot siirtyvät ensi yönä tunnilla eteenpäin. Tunti vähemmän unta, tunti enemmän valoisaa iltaa.
+kesaaika_tanaan | Kellot siirtyivät yöllä tunnilla eteenpäin. Valoisaa iltaa on nyt tunnin enemmän kierrokselle.
+talviaika_huomenna | Kellot siirtyvät ensi yönä tunnilla taaksepäin. Tunti lisää unta, ja ilta pimenee tunnin aiemmin.
+talviaika_tanaan | Kellot siirtyivät yöllä tunnilla taaksepäin. Pimeä tulee tunnin aiemmin, glow-kiekot esiin.

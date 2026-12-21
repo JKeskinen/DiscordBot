@@ -37,10 +37,12 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/jobs.py` | Taustatehtävät (`tasks.loop`) ja automaattiset ilmoitukset |
 | `lakeusbot/scoring.py` | Seuran pistekisan säännöt (`points_for`), pistetaulukko ja jaksot (viikko, kuukausi, kausi) |
 | `lakeusbot/weather_fx.py` | Haaleat sääefektit videoon: aurinko, pilviharso, sade, lumi, sumu |
+| `lakeusbot/weather_stats.py` | Vuoden sääennätykset (tuulisin, kylmin, lämpimin, sateisin) kelitervehdykseen, säähistorian täydennys tauluun `weather_days`, päivänseisaukset, päiväntasaukset ja kellojen siirto |
+| `lakeusbot/sayings.py` · `assets/saasanonnat.txt` | Viikonloppuennusteen sanonnat ja meteorologikierto sekä kalenteririvien tekstit (muokattava `data/saasanonnat.txt`) |
 | `lakeusbot/stories.py` | Instagram-tarinat (1080×1920): tulevat kisat, tapahtumat ja animoitu kelitervehdys (MP4) |
 | `lakeusbot/cogs/competitions.py` | `/kisat` (aika, tyyppi, maakunta, luokka), `/haku`, `/ilmot` |
 | `lakeusbot/cogs/results.py` | `/tulokset`, `/seura` (myös pistekisa) |
-| `lakeusbot/cogs/social.py` | `/julkaisu`, `/rata` ja aamun kelitervehdys |
+| `lakeusbot/cogs/social.py` | `/julkaisu`, `/rata`, aamun kelitervehdys, viikkoennuste (ma) ja viikonloppuennuste (ke) |
 | `lakeusbot/calendar_sync.py` · `services/gcal.py` · `cogs/calendar.py` | Nettisivun kisakalenterit Google-kalenteriin (docs/KALENTERI.md) |
 | `lakeusbot/visitors.py` | Kotiradan kävijälaskuri: Google-taulukon luku (gviz), tilastot ja raporttien tekstit |
 | `lakeusbot/cogs/visitors.py` | Kävijälaskurin tila `/rata`-komentoon sekä viikko- ja kuukausiraportin automaattinen julkaisu |

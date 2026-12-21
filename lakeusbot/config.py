@@ -240,6 +240,10 @@ class Config:
     facebook_auto: bool = True           # automaattiset tarinat ja viikkariraportti myös Facebook-sivulle
     club_week_hour: int = 20             # viikon tulokset -tarina sunnuntaisin tähän aikaan, -1 = ei automaattista
     greeting_hour: int = 8               # kelitervehdyksen kellonaika, -1 = ei automaattista tervehdystä
+    week_forecast_hour: int = 9          # viikkoennuste maanantaisin tähän aikaan, -1 = ei automaattista
+    weekend_forecast_hour: int = 17      # viikonloppuennuste keskiviikkoisin tähän aikaan, -1 = ei automaattista
+    weather_rain_place: str = "Kauhava"  # sadetta mittaava sääasema sateisimman päivän tilastoon (ei näy teksteissä)
+    weather_sayings: str = "data/saasanonnat.txt"   # viikonloppuennusteen sanonnat ja kalenteririvit (muokattava)
     comp_morning_hour: int = 9           # kisapäivän "Onnea kisaan!" -tsemppi tähän aikaan, -1 = ei automaattista
     comp_instagram: bool = False         # kisapäivän automaattiset julkaisut myös Instagramiin (aluksi vain Discord)
     visitor_sheet_id: str = ""           # kävijälaskurin Google-taulukko (visitors.py), tyhjä = ei kävijäraportteja
@@ -349,6 +353,10 @@ class Config:
                             or os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()),
             facebook_auto=_bool("FACEBOOK_AUTO_PUBLISH", True),
             greeting_hour=_int("GREETING_HOUR", 8),
+            week_forecast_hour=_int("WEEK_FORECAST_HOUR", 9),
+            weekend_forecast_hour=_int("WEEKEND_FORECAST_HOUR", 17),
+            weather_rain_place=os.environ.get("WEATHER_RAIN_PLACE", "").strip() or "Kauhava",
+            weather_sayings=os.environ.get("WEATHER_SAYINGS", "").strip() or "data/saasanonnat.txt",
             club_week_hour=_int("CLUB_WEEK_HOUR", 20),
             comp_morning_hour=_int("COMP_MORNING_HOUR", 9),
             comp_evening_hour=_int("COMP_EVENING_HOUR", 21),
