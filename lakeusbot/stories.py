@@ -27,6 +27,7 @@ from __future__ import annotations
 import hashlib
 import io
 import logging
+import math
 import os
 import random
 import re
@@ -1093,7 +1094,7 @@ def _greeting_layers(brand: Brand, g: Greeting) -> tuple[Image.Image, list[tuple
         layers.append((layer([(t, _font(34), MUTED) for t in _wrap(probe, g.day, _font(34), width, 2)]), y, 1.4))
         y += layers[-1][0].height + 40
     if g.note:
-        layers.append((layer([(t, _font(34), brand.accent) for t in _wrap(probe, g.note, _font(34), width, 3)]), y, 1.5))
+        layers.append((layer([(t, _font(34), brand.accent) for t in _wrap(probe, g.note, _font(34), width, 5)]), y, 1.5))
         y += layers[-1][0].height + 30
     if g.items:
         lines = [(g.list_title, _font(38, True), TEXT)]
@@ -1696,7 +1697,7 @@ def _greeting_story_frames(brand: Brand, g: Greeting, photo: str, seconds: float
     sun_row = _SunRow(g.sun, accent) if g.sun else None
     sun_layer = sun_row.static if sun_row is not None else (
         _soft_text([(_fit(probe, g.daylight, _font(36), width), _font(36), WHITE)]) if g.daylight else None)
-    note_layer = (_soft_text([(t, _font(32, True), WHITE) for t in _wrap(probe, g.note, _font(32, True), width, 3)],
+    note_layer = (_soft_text([(t, _font(32, True), WHITE) for t in _wrap(probe, g.note, _font(32, True), width, 5)],
                              gap=8) if g.note else None)
     note_h = note_layer.height + 10 if note_layer is not None else 0
     sun_y = area_top + area_h + 24
@@ -2241,8 +2242,13 @@ PLACE_IN = {"Seinäjoki": "Seinäjoella", "Ilmajoki": "Ilmajoella", "Kauhava": "
             "Kurikka": "Kurikassa", "Vaasa": "Vaasassa"}
 
 
+def _round(v: float) -> int:
+    """Pyöristys puolikkaat nollasta poispäin (4,5 mm -> 5, −0,5 °C -> −1), ei Pythonin pankkiiripyöristystä."""
+    return int(math.copysign(math.floor(abs(v) + 0.5), v)) + 0
+
+
 def _deg(v: float) -> str:
-    n = round(v) + 0
+    n = _round(v)
     return f"−{abs(n)}" if n < 0 else (f"+{n}" if n > 0 else "0")
 
 
@@ -2258,15 +2264,15 @@ def temp_range(lo: float | None, hi: float | None) -> str:
 def day_weather(d) -> str:
     """Päivän sää: "sadetta 10 mm", "räntää", "pilvistä". Määrä vain, kun sitä tulee vähintään 1 mm."""
     word = d.weather_word
-    if d.wet and round(d.precipitation) >= 1:
-        return f"{word} {round(d.precipitation)} mm"
+    if d.wet and _round(d.precipitation) >= 1:
+        return f"{word} {_round(d.precipitation)} mm"
     return word
 
 
 def day_line(d) -> str:
     """Yksi päivä tekstinä: "Ma 21.12. 0…+3 °C, tuulta 4 m/s, sadetta 10 mm"."""
     parts = [p for p in (temp_range(d.tmin, d.tmax),
-                         f"tuulta {round(d.wind)} m/s" if d.wind is not None else "", day_weather(d)) if p]
+                         f"tuulta {_round(d.wind)} m/s" if d.wind is not None else "", day_weather(d)) if p]
     return f"{fmt_short(d.day).capitalize()} " + ", ".join(parts)
 
 
@@ -2277,7 +2283,7 @@ def best_days(days: list) -> list:
     good = [d for d in days if d.level in GOOD_LEVELS]
     if not good:
         return []
-    key = lambda d: (GOOD_LEVELS.index(d.level), round(d.wind or 0), round(d.precipitation))   # noqa: E731
+    key = lambda d: (GOOD_LEVELS.index(d.level), _round(d.wind or 0), _round(d.precipitation))   # noqa: E731
     top = min(key(d) for d in good)
     return [d for d in good if key(d) == top]
 
@@ -2343,7 +2349,7 @@ def render_forecast_days(brand: Brand, title: str, days: list, best: str = "", s
         tx = MARGIN + 190 + icon + 30
         d.text((tx, mid), temp_range(day.tmin, day.tmax), font=_font(46 if big else 40, True), fill=TEXT, anchor="lm")
         rx = WIDTH - MARGIN - 36
-        wind = f"{round(day.wind)} m/s" if day.wind is not None else ""
+        wind = f"{_round(day.wind)} m/s" if day.wind is not None else ""
         d.text((rx, mid - 4), wind, font=_font(32 if big else 28, True), fill=TEXT, anchor="rs")
         d.text((rx, mid + 6), day_weather(day), font=_font(30 if big else 26), fill=TEXT, anchor="rt")
         y += row_h + gap

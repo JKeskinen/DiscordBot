@@ -124,13 +124,24 @@ def load(path: str | Path) -> Sayings:
     return out
 
 
-def _next(pool: list[str], used: list[str], rng: random.Random) -> tuple[str, list[str]]:
-    """Arpoo käyttämättömän (kierto alkaa alusta, kun kaikki on käytetty). Palauttaa (valinta, uusi käytetyt)."""
+def _next(pool: list[str], used: list[str], rng: random.Random,
+          avoid: tuple[str, ...] = ()) -> tuple[str, list[str]]:
+    """Arpoo käyttämättömän (kierto alkaa alusta, kun kaikki on käytetty). Palauttaa (valinta, uusi käytetyt).
+
+    avoid = rivit, joita ei arvota juuri nyt (esim. viimeksi näytetty), jos muitakin on jäljellä."""
     used = [u for u in used if u in pool]
     left = [p for p in pool if p not in used]
     if not left:                              # kierros täynnä: alusta, mutta ei heti samaa kuin viimeksi
         last = used[-1:] if len(pool) > 1 else []
         used, left = [], [p for p in pool if p not in last]
+    rest = [p for p in left if p not in avoid]
+    if rest:
+        left = rest
+    elif avoid:                               # vain vältettäviä jäljellä: otetaan vanhin muu, vältettävä jää seuraavaksi
+        older = [u for u in used if u not in avoid] or [p for p in pool if p not in avoid]
+        if older:
+            pick = older[0] if older[0] in used else rng.choice(older)
+            return pick, [u for u in used if u != pick] + [pick]
     pick = rng.choice(left)
     return pick, used + [pick]
 
@@ -146,14 +157,22 @@ def weekend_line(s: Sayings, state_json: str | None, rng: random.Random | None =
     used_lines = list(state.get("lines", []))
     used_names = list(state.get("names", []))
     used_combos = list(state.get("combos", []))
+    last_tail = state.get("last_combo", "")       # viimeksi näytetty yhdistelmän jatko (ei toisteta peräkkäin)
+    last_line = state.get("last_line", "")        # viimeksi yksinään näytetty pohja/sanonta
     pool = s.templates + s.sayings
     if count % COMBO_EVERY == 0 and len(s.combos) >= 2:
-        tail, used_combos = _next(s.combos[1:], used_combos, rng)
+        tail, used_combos = _next(s.combos[1:], used_combos, rng, avoid=(last_tail, last_line))
         line = f"{s.combos[0]} {tail}"
+        last_tail = tail
         if tail in pool and tail not in used_lines:      # sama sanonta ei tule pian uudelleen yksinään
             used_lines.append(tail)
     elif pool:
-        line, used_lines = _next(pool, used_lines, rng)
+        avoid = [last_tail]
+        if len(s.combos) >= 2 and COMBO_EVERY in (count % COMBO_EVERY + 1, count % COMBO_EVERY - 1 + COMBO_EVERY):
+            # yhdistelmäviikon naapuriviikolla ei samalla avauksella alkavaa riviä (ei hattuvakiota kahdesti peräkkäin)
+            avoid += [p for p in pool if p.startswith(s.combos[0])]
+        line, used_lines = _next(pool, used_lines, rng, avoid=tuple(avoid))
+        last_line = line
         if line in s.combos[1:] and line not in used_combos:
             used_combos.append(line)
         if _fields(line):
@@ -161,12 +180,13 @@ def weekend_line(s: Sayings, state_json: str | None, rng: random.Random | None =
             part = dict(s.names)[name]
             line = line.replace("{nimi}", name).replace("{partitiivi}", part)
     elif len(s.combos) >= 2:
-        tail, used_combos = _next(s.combos[1:], used_combos, rng)
+        tail, used_combos = _next(s.combos[1:], used_combos, rng, avoid=(last_tail,))
         line = f"{s.combos[0]} {tail}"
+        last_tail = tail
     else:
         line = ""
-    return line, json.dumps({"count": count, "lines": used_lines, "names": used_names, "combos": used_combos},
-                            ensure_ascii=False)
+    return line, json.dumps({"count": count, "lines": used_lines, "names": used_names, "combos": used_combos,
+                             "last_combo": last_tail, "last_line": last_line}, ensure_ascii=False)
 
 
 def calendar_line(s: Sayings, keys: list[str], daylight: str = "") -> str:

@@ -157,6 +157,21 @@ def test_weekend_line_rotation_names_and_combos():
     assert json.loads(state)["count"] == 60
 
 
+def test_weekend_line_no_back_to_back_combos_or_hattuvakio():
+    s = sayings.load(sayings.DEFAULT_FILE)
+    opener = s.combos[0]
+    for seed in range(100):
+        rng, state, prev, prev_combo = random.Random(seed), None, "", ""
+        for i in range(1, 121):
+            line, state = sayings.weekend_line(s, state, rng)
+            assert line != prev
+            assert not (line.startswith(opener) and prev.startswith(opener)), (seed, i)   # ei hattuvakiota peräkkäin
+            if i % 4 == 0:
+                assert line != prev_combo, (seed, i)                    # sama yhdistelmä ei kahdesti peräkkäin
+                prev_combo = line
+            prev = line
+
+
 def test_calendar_line_fills_daylight():
     s = sayings.load(sayings.DEFAULT_FILE)
     assert sayings.calendar_line(s, ["lyhyin_paiva"], "4\u00a0h\u00a049\u00a0min") == \
@@ -220,6 +235,15 @@ def test_temp_range():
     assert stories.temp_range(0.2, 2.6) == "0…+3 °C"
     assert stories.temp_range(-2.4, -0.3) == "−2…0 °C"
     assert stories.temp_range(1.1, 1.4) == "+1 °C"
+    assert stories.temp_range(-0.5, 0.5) == "−1…+1 °C"                       # puolikkaat nollasta poispäin
+    assert stories.temp_range(-0.4, 0.4) == "0 °C"
+
+
+def test_rounding_half_up_in_day_line():
+    d = DayForecast(day=date(2026, 12, 26), tmin=-2.5, tmax=1.5, wind=3.5, precipitation=4.5,
+                    symbol=31, level="ok", hours=[])
+    line = stories.day_line(d)
+    assert "−3…+2 °C" in line and "tuulta 4 m/s" in line and "5 mm" in line
 
 
 @pytest.mark.parametrize("kind,count", [("viikko", 7), ("viikonloppu", 3)])
