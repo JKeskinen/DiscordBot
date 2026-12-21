@@ -1402,14 +1402,9 @@ class Social(commands.Cog):
         tz = cfg.timezone
         days = self.forecast_days_for(kind, now.date())
         end = datetime.combine(days[-1], datetime.min.time(), tz) + timedelta(hours=23)
-        place, latlon = cfg.weather_place, None
-        try:                            # kotiradan koordinaatit (kuten päivän kelitervehdyksessä), muuten paikkakunta
-            _status, course = await self.course_status()
-            if course is not None and course.lat and course.lng:
-                latlon = (course.lat, course.lng)
-                place = cfg.home_course.split()[0] if cfg.home_course else place
-        except Exception as exc:    # noqa: BLE001
-            log.warning("Kotiradan sijaintia ei saatu ennusteeseen: %s", exc)
+        # Kotiradan koordinaatit (HOME_LATLON, Ahonkylä Metrixin mukaan), otsikkoon radan kylä
+        latlon = cfg.home_latlon
+        place = cfg.home_course.split()[0] if cfg.home_course else cfg.weather_place
         try:
             hours = await fetch_hours(self.bot.http_client, cfg.weather_place, now, end, tz, latlon)
         except Exception as exc:    # noqa: BLE001

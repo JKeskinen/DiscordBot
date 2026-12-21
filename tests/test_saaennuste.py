@@ -413,7 +413,7 @@ async def test_forecast_uses_home_course_location(db, monkeypatch):
     seen = {}
 
     async def fake_hours(http, place, start, end, tz, latlon=None):
-        seen["place"], seen["latlon"] = place, latlon
+        seen["latlon"] = latlon
         day = date(2026, 12, 21)
         return {day + timedelta(days=i): [weather.Hour(h, 0.0, 3.0, 2) for h in range(24)] for i in range(7)}
 
@@ -424,22 +424,16 @@ async def test_forecast_uses_home_course_location(db, monkeypatch):
     monkeypatch.setattr(social.render, "run", fake_run)
     monkeypatch.setattr(social.Social, "brand", None)
     cog = social.Social.__new__(social.Social)
-    cfg = SimpleNamespace(timezone=TZ, weather_place="Ilmajoki", home_course="Ahonkylä Disc Golf", weather_limits=None)
+    cfg = SimpleNamespace(timezone=TZ, weather_place="Ilmajoki", home_course="Ahonkylä Disc Golf",
+                          home_latlon=(62.7568, 22.7086), weather_limits=None)
     cog.bot = SimpleNamespace(config=cfg, now=lambda: datetime(2026, 12, 21, 9, tzinfo=TZ), http_client=None)
     cog.db = db
-
-    async def status():
-        return None, SimpleNamespace(lat=62.70, lng=22.66)
-
-    cog.course_status = status
     args, reason, _ = await social.Social.build_forecast(cog, "viikko")
-    assert reason == "" and seen["latlon"] == (62.70, 22.66) and args[2] == "Ahonkylä"
+    assert reason == "" and seen["latlon"] == (62.7568, 22.7086) and args[2] == "Ahonkylä"
     assert stories.forecast_title("viikko", args[2]) == "Viikon keli Ahonkylässä"
 
-    async def no_course():
-        return None, None
 
-    cog.course_status = no_course
-    args, _, _ = await social.Social.build_forecast(cog, "viikko")
-    assert seen["latlon"] is None and args[2] == "Ilmajoki"
-    assert stories.forecast_title("viikko", args[2]) == "Viikon keli Ilmajoella"
+def test_default_home_is_ahonkyla(monkeypatch):
+    from lakeusbot import config
+    assert config.Config.__dataclass_fields__["home_latlon"].default == (62.7568, 22.7086)
+    assert config.Config.__dataclass_fields__["weather_place"].default == "Ilmajoki"

@@ -227,7 +227,7 @@ class Config:
     source_logos: str = ""               # lähteiden logot (pilkuilla eroteltu lista kuvatiedostoja)
     home_course: str = "Ahonkylä Disc Golf"  # kotirata, kuten Metrixissä (osa nimestä riittää)
     weather_place: str = "Ilmajoki"      # paikkakunta sääennusteelle (Ilmatieteen laitos)
-    home_latlon: tuple[float, float] = (62.73, 22.57)   # auringonlaskun paikka, jos radan sijaintia ei ole (Ilmajoki)
+    home_latlon: tuple[float, float] = (62.7568, 22.7086)   # kotirata (Ahonkylä, Metrix): viikkoennuste ja auringonlasku
     home_course_slug: str = "ahonkyla-discgolf"   # kotirata frisbeegolfradat.fi:ssä (radan tila)
     nearby_cities: tuple[str, ...] = ("ilmajoki", "seinajoki")  # kunnat, joiden radat ovat lähiratoja
     nearby_courses: tuple[str, ...] = () # lähiradat käsin (ohittaa haun frisbeegolfradat.fi:stä)
@@ -335,7 +335,7 @@ class Config:
             source_logos=os.environ.get("SOURCE_LOGOS", "").strip(),
             home_course=os.environ.get("HOME_COURSE", "Ahonkylä Disc Golf").strip(),
             weather_place=os.environ.get("WEATHER_PLACE", "Ilmajoki").strip(),
-            home_latlon=_latlon("HOME_LATLON", (62.73, 22.57)),
+            home_latlon=_latlon("HOME_LATLON", (62.7568, 22.7086)),
             home_course_slug=os.environ.get("HOME_COURSE_SLUG", "ahonkyla-discgolf").strip(),
             nearby_cities=_list("NEARBY_CITIES", ("ilmajoki", "seinajoki")),
             nearby_courses=_list("NEARBY_COURSES"),
