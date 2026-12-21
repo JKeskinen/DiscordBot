@@ -1,6 +1,6 @@
 {
   "kind": "viikonloppu",
-  "title": "Viikonlopun keli Ahonkylässä",
+  "title": "VIIKONLOPUN SÄÄ",
   "home": {"name": "Ahonkylä", "lat": 62.7568, "lon": 22.7086},
   "days": [
     {"label": "Pe 25.12.", "symbol": "puolipilvi", "temp": "−4…−1 °C", "wind": "tuulta 3 m/s", "weather": "poutaa"},

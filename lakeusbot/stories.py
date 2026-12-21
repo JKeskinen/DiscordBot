@@ -2314,10 +2314,16 @@ def best_text(days: list) -> str:
     return f"Parhaat heittopäivät: {', '.join(names[:-1])} ja {names[-1]}."
 
 
-def forecast_title(kind: str, place: str) -> str:
+def forecast_title(kind: str, place: str = "") -> str:
+    """Kuvan ja videon otsikko (Juho 21.12.2026: pelkkä "VIIKON SÄÄ"; paikka näkyy kartalla ja saatteessa)."""
+    return "VIIKON SÄÄ" if kind == "viikko" else "VIIKONLOPUN SÄÄ"
+
+
+def forecast_caption_title(kind: str, place: str) -> str:
+    """Saatteen ensimmäinen rivi: "Viikon sää Ahonkylässä"."""
     where = PLACE_IN.get(place, "")
-    base = "Viikon keli" if kind == "viikko" else "Viikonlopun keli"
-    return f"{base} {where}" if where else f"{base}: {place}"
+    base = "Viikon sää" if kind == "viikko" else "Viikonlopun sää"
+    return f"{base} {where}" if where else f"{base}: {place}" if place else base
 
 
 def forecast_caption(brand: Brand, title: str, days: list, best: str = "", saying: str = "") -> str:
@@ -2586,7 +2592,7 @@ def forecast_days_story(brand: Brand, kind: str, place: str, days: list, saying:
     title = forecast_title(kind, place)
     best = best_text(days) if kind == "viikonloppu" else ""
     name = "viikon-keli" if kind == "viikko" else "viikonlopun-keli"
-    caption = forecast_caption(brand, title, days, best, saying)
+    caption = forecast_caption(brand, forecast_caption_title(kind, place), days, best, saying)
     exe = saavideo_path(saavideo) if video else ""
     if exe:
         try:

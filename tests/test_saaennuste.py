@@ -254,14 +254,14 @@ def test_forecast_story_renders(kind, count):
                                      if kind == "viikonloppu" else "", latlon=(62.7568, 22.7086), video=False)
     im = Image.open(__import__("io").BytesIO(st.data))
     assert im.size == (1080, 1920)
-    assert st.caption.startswith("Viikon keli Ilmajoella" if kind == "viikko" else "Viikonlopun keli Ilmajoella")
+    assert st.caption.startswith("Viikon sää Ilmajoella" if kind == "viikko" else "Viikonlopun sää Ilmajoella")
     assert ("väärä vaatetus" in st.caption) == (kind == "viikonloppu")
     assert "Sää: Ilmatieteen laitos" in st.caption
 
 
 def test_forecast_json_for_saavideo():
     days = [_day(date(2026, 12, 21), "loistava", wind=3.4, sym=71), _day(date(2026, 12, 22), "ok", rain=11, sym=31)]
-    data = stories.forecast_json("viikko", "Viikon keli Ahonkylässä", "Ahonkylä", days, "", "", (62.7568, 22.7086))
+    data = stories.forecast_json("viikko", "VIIKON SÄÄ", "Ahonkylä", days, "", "", (62.7568, 22.7086))
     assert data["kind"] == "viikko" and data["home"] == {"name": "Ahonkylä", "lat": 62.7568, "lon": 22.7086}
     first = data["days"][0]
     assert first["label"] == "Ma 21.12." and first["symbol"] == "rantaa"          # räntä -> saavideon nimi
@@ -464,7 +464,9 @@ async def test_forecast_uses_home_course_location(db, monkeypatch):
     cog.db = db
     args, reason, _ = await social.Social.build_forecast(cog, "viikko")
     assert reason == "" and seen["latlon"] == (62.7568, 22.7086) and args[2] == "Ahonkylä"
-    assert stories.forecast_title("viikko", args[2]) == "Viikon keli Ahonkylässä"
+    assert stories.forecast_title("viikko", args[2]) == "VIIKON SÄÄ"
+    assert stories.forecast_caption_title("viikko", args[2]) == "Viikon sää Ahonkylässä"
+    assert stories.forecast_title("viikonloppu") == "VIIKONLOPUN SÄÄ"
 
 
 def test_default_home_is_ahonkyla(monkeypatch):
