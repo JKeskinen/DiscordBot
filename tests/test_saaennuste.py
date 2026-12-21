@@ -470,3 +470,14 @@ def test_forecast_video_frames_animate_and_end_complete():
         brand, title, days, latlon=(62.7568, 22.7086), place="Ahonkylä"))).convert("RGB")
     assert still.size == (1080, 1920)
     assert still.crop(box).getextrema() == last.crop(box).getextrema() or still.crop(box).getbbox()
+
+
+def test_square_logo_leaves_room_for_map(tmp_path):
+    logo = tmp_path / "logo.png"
+    Image.new("RGBA", (1000, 1000), (255, 205, 0, 255)).save(logo)
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", str(logo), "")
+    days = [_day(date(2026, 12, 21) + timedelta(days=i), "loistava") for i in range(7)]
+    for kind, dd, saying in (("viikko", days, ""), ("viikonloppu", days[4:], "x " * 70)):
+        lay = stories._forecast_layout(brand, stories.forecast_title(kind, "Ahonkylä"), dd, "Paras heittopäivä: la.",
+                                       saying)
+        assert lay.box[3] - lay.box[1] >= 400 and lay.box[3] < lay.cards[0][2]

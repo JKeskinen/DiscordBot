@@ -2319,6 +2319,28 @@ def forecast_caption(brand: Brand, title: str, days: list, best: str = "", sayin
 FORECAST_SECONDS = VIDEO_SECONDS           # sääkarttavideo (15 s kuten muut tarinat): kartta, nasta, päivät
 
 
+FORECAST_LOGO_MAX_H = 180                # neliömäinen logo ei saa viedä tilaa kartalta
+
+
+def _forecast_logo(brand: Brand) -> Image.Image | None:
+    logo = _header_logo(brand, 620)
+    if logo is not None and logo.height > FORECAST_LOGO_MAX_H:
+        w = max(1, round(logo.width * FORECAST_LOGO_MAX_H / logo.height))
+        logo = logo.resize((w, FORECAST_LOGO_MAX_H), Image.Resampling.LANCZOS)
+    return logo
+
+
+def _forecast_header(brand: Brand) -> tuple[Image.Image, int]:
+    """Logo (tai seuran nimi) läpinäkyvälle kerrokselle ja sen alareuna."""
+    img = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
+    logo = _forecast_logo(brand)
+    if logo is not None:
+        img.alpha_composite(logo.convert("RGBA"), ((WIDTH - logo.width) // 2, SAFE_TOP))
+        return img, SAFE_TOP + logo.height + 60
+    _center(ImageDraw.Draw(img), SAFE_TOP + 40, brand.club_name.upper(), _font(54, True), brand.accent)
+    return img, SAFE_TOP + 110 + 60
+
+
 @dataclass
 class _ForecastLayout:
     title: list[str]
@@ -2337,7 +2359,7 @@ def _forecast_layout(brand: Brand, title: str, days: list, best: str, saying: st
     width = WIDTH - 2 * MARGIN
     big = len(days) <= 3
     title_lines = _wrap(probe, title.upper(), _font(60, True), WIDTH - 80, 2)
-    title_y = _header_bottom(replace(brand, template="")) + 10
+    title_y = _forecast_header(brand)[1] + 10
     saying_lines = _wrap(probe, saying, _font(36), width, 4) if saying else []
     bottom = FOOTER_Y - 30
     saying_y = bottom - 46 * len(saying_lines)
@@ -2396,7 +2418,7 @@ def forecast_frames(brand: Brand, title: str, days: list, best: str = "", saying
     iso = fm.isobars(size, (lay.box[1] + lay.box[3]) / 2, extra=160)
     mapl = fm.map_layer(size, lay.box, accent)
     towns = fm.towns_layer(size, lay.box)
-    header = _decorate(Image.new("RGBA", size, (0, 0, 0, 0)), replace(brand, template=""))
+    header = _forecast_header(brand)[0]
     title_l = Image.new("RGBA", size, (0, 0, 0, 0))
     dt = ImageDraw.Draw(title_l)
     for i, line in enumerate(lay.title):

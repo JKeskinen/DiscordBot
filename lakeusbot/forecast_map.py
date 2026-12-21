@@ -29,12 +29,17 @@ BORDER = (110, 150, 200, 150)
 NEIGHBOUR = (28, 52, 88, 150)
 TOWN = (235, 240, 248)
 BIG_TOWNS = ("Seinäjoki",)
-LEFT_LABELS = ("Ilmajoki",)        # nimi pisteen vasemmalle, ettei osu kotiradan nastaan
+LEFT_LABELS = ("Ilmajoki", "Lappajärvi", "Alavus")   # nimi pisteen vasemmalle (ei osu nastaan eikä naapuriin)
 
 
 @lru_cache(maxsize=1)
 def load() -> dict:
     return json.loads(DATA_FILE.read_text(encoding="utf-8"))
+
+
+@lru_cache(maxsize=8)
+def projection(box: tuple[int, int, int, int]) -> "Projection":
+    return Projection(box)
 
 
 class Projection:
@@ -83,7 +88,7 @@ def isobars(size: tuple[int, int], center_y: float, extra: int = 0) -> Image.Ima
 @lru_cache(maxsize=4)
 def map_layer(size: tuple[int, int], box: tuple[int, int, int, int], accent: tuple[int, int, int]) -> Image.Image:
     """Läpinäkyvä karttakerros: naapurimaakunnat himmeinä, maakunnan hehku, kunnat, järvet ja rajat."""
-    data, proj = load(), Projection(box)
+    data, proj = load(), projection(box)
     w, h = size
     out = Image.new("RGBA", size, (0, 0, 0, 0))
 
@@ -127,7 +132,7 @@ def towns_layer(size: tuple[int, int], box: tuple[int, int, int, int]) -> Image.
     """Kuntakeskukset pisteinä nimineen."""
     from .stories import _font
 
-    proj = Projection(box)
+    proj = projection(box)
     img = Image.new("RGBA", size, (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     scale = (box[3] - box[1]) / 625              # nimien koko kartan koon mukaan (625 = viikkoennusteen kartta)
@@ -150,8 +155,7 @@ def pin_layer(size: tuple[int, int], box: tuple[int, int, int, int], latlon: tup
     """Kotiradan nasta. drop 0..1 = putoaminen paikalleen, pulse 0..1 = laajeneva rengas (negatiivinen = ei)."""
     from .stories import _font
 
-    proj = Projection(box)
-    x, y = proj(latlon[1], latlon[0])
+    x, y = projection(box)(latlon[1], latlon[0])
     img = Image.new("RGBA", size, (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     if pulse >= 0:
