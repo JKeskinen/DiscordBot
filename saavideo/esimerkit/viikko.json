@@ -1,0 +1,17 @@
+{
+  "kind": "viikko",
+  "title": "Viikon keli Ahonkylässä",
+  "home": {"name": "Ahonkylä", "lat": 62.7568, "lon": 22.7086},
+  "days": [
+    {"label": "Ma 21.12.", "symbol": "rantaa", "temp": "0…+2 °C", "wind": "tuulta 3 m/s", "weather": "räntää 11 mm"},
+    {"label": "Ti 22.12.", "symbol": "lumi", "temp": "0…+1 °C", "wind": "tuulta 2 m/s", "weather": "lunta 1 mm"},
+    {"label": "Ke 23.12.", "symbol": "pilvi", "temp": "−3…0 °C", "wind": "tuulta 4 m/s", "weather": "poutaa"},
+    {"label": "To 24.12.", "symbol": "puolipilvi", "temp": "−6…−2 °C", "wind": "tuulta 2 m/s", "weather": "poutaa"},
+    {"label": "Pe 25.12.", "symbol": "sumu", "temp": "−4…−1 °C", "wind": "tyyntä", "weather": "sumua"},
+    {"label": "La 26.12.", "symbol": "sade", "temp": "+1…+3 °C", "wind": "tuulta 6 m/s", "weather": "vettä 4 mm"},
+    {"label": "Su 27.12.", "symbol": "aurinko", "temp": "−8…−3 °C", "wind": "tuulta 1 m/s", "weather": "poutaa"}
+  ],
+  "best": "Paras heittopäivä: sunnuntai.",
+  "saying": "Perinteinen hattuvakio pätee: joko sataa tai ei sada.",
+  "sources": ["Sää: Ilmatieteen laitos", "Kartta: EuroGeographics, MML"]
+}

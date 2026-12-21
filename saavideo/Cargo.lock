@@ -2930,6 +2930,8 @@ dependencies = [
  "fframes-dylib",
  "fframes_native_player",
  "fframes_skia_renderer",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
