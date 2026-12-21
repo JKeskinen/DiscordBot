@@ -1417,7 +1417,8 @@ class Social(commands.Cog):
         if kind == "viikonloppu":
             saying, state = sayings_mod.weekend_line(await self.load_sayings(),
                                                      await self.db.get_setting(SAYINGS_STATE_KEY))
-        story = await render.run(forecast_days_story, self.brand, kind, place, forecast, saying, latlon)
+        story = await render.run(forecast_days_story, self.brand, kind, place, forecast, saying, latlon, True,
+                                 getattr(cfg, "saavideo", ""))
         return story, "", state
 
     async def post_forecast(self, kind: str, now: datetime) -> bool:

@@ -259,6 +259,40 @@ def test_forecast_story_renders(kind, count):
     assert "Sää: Ilmatieteen laitos" in st.caption
 
 
+def test_forecast_json_for_saavideo():
+    days = [_day(date(2026, 12, 21), "loistava", wind=3.4, sym=71), _day(date(2026, 12, 22), "ok", rain=11, sym=31)]
+    data = stories.forecast_json("viikko", "Viikon keli Ahonkylässä", "Ahonkylä", days, "", "", (62.7568, 22.7086))
+    assert data["kind"] == "viikko" and data["home"] == {"name": "Ahonkylä", "lat": 62.7568, "lon": 22.7086}
+    first = data["days"][0]
+    assert first["label"] == "Ma 21.12." and first["symbol"] == "rantaa"          # räntä -> saavideon nimi
+    assert first["temp"] == "−1…+2 °C" and first["wind"] == "tuulta 3 m/s"
+    assert data["days"][1]["weather"].endswith("11 mm") and data["sources"][0] == "Sää: Ilmatieteen laitos"
+
+
+def test_saavideo_off_or_missing_uses_python(tmp_path):
+    assert stories.saavideo_path("off") == ""
+    assert stories.saavideo_path(str(tmp_path / "puuttuu.exe")) == ""
+
+
+def test_saavideo_failure_falls_back(monkeypatch, tmp_path):
+    exe = tmp_path / "saavideo.exe"
+    exe.write_bytes(b"")
+    calls = []
+
+    def broken(exe_, data, name):
+        calls.append(data["kind"])
+        raise RuntimeError("testi")
+
+    monkeypatch.setattr(stories, "render_saavideo", broken)
+    monkeypatch.setattr(stories, "render_forecast_days", lambda *a, **k: b"png")
+    monkeypatch.setattr(stories, "encode_video", lambda frames, crf=0: (b"mp4", "mp4"))
+    monkeypatch.setattr(stories, "forecast_frames", lambda *a, **k: iter(()))
+    days = [_day(date(2026, 12, 25) + timedelta(days=i), "loistava") for i in range(3)]
+    st = stories.forecast_days_story(stories.Brand("Lakeus Disc Golf"), "viikonloppu", "Ahonkylä", days,
+                                     saavideo=str(exe))
+    assert calls == ["viikonloppu"] and st.data == b"mp4" and st.still == b"png"
+
+
 def test_forecast_days_for():
     from lakeusbot.cogs.social import Social
 

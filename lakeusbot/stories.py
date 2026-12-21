@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import logging
 import math
 import os
@@ -2501,15 +2502,85 @@ def render_forecast_days(brand: Brand, title: str, days: list, best: str = "", s
     return _png(next(forecast_frames(brand, title, days, best, saying, latlon, place, only_last=True)))
 
 
+# Sääennustevideo erillisellä saavideo-ohjelmalla (saavideo/, fframes). Ohjelma tekee videon ja
+# pysäytyskuvan JSON-syötteestä. Jos ohjelmaa ei ole tai se epäonnistuu, käytetään Python-piirtoa.
+SAAVIDEO_DEFAULT = Path(__file__).resolve().parent.parent / "saavideo" / "target" / "release" / (
+    "saavideo.exe" if os.name == "nt" else "saavideo")
+SAAVIDEO_TIMEOUT = 300                       # s; normaalisti noin 5 s GPU:lla, 15 s CPU:lla
+SAAVIDEO_SYMBOLS = {"räntä": "rantaa"}       # weather_fx.icon_for_symbol -> saavideon symboli
+
+
+def saavideo_path(setting: str = "") -> str:
+    """SAAVIDEO-asetuksen ohjelma, oletuksena repon käännetty saavideo. "off" tai puuttuva = ei käytössä."""
+    if setting.strip().lower() in ("off", "ei", "0", "false"):
+        return ""
+    path = Path(setting.strip()) if setting.strip() else SAAVIDEO_DEFAULT
+    return str(path) if path.is_file() else ""
+
+
+def forecast_json(kind: str, title: str, place: str, days: list, best: str = "", saying: str = "",
+                  latlon: tuple[float, float] | None = None) -> dict:
+    """saavideon syöte (saavideo/README.md). Tekstit muotoillaan tässä valmiiksi samoin kuin saatteessa."""
+    from . import forecast_map as fm
+    from .weather_fx import icon_for_symbol
+
+    lat, lon = latlon if latlon is not None else (62.7568, 22.7086)
+    rows = []
+    for d in days:
+        sym = icon_for_symbol(d.symbol)
+        rows.append({
+            "label": fmt_short(d.day).capitalize(),
+            "symbol": SAAVIDEO_SYMBOLS.get(sym, sym),
+            "temp": temp_range(d.tmin, d.tmax),
+            "wind": f"tuulta {_round(d.wind)} m/s" if d.wind is not None else "",
+            "weather": day_weather(d),
+        })
+    return {
+        "kind": "viikko" if kind == "viikko" else "viikonloppu",
+        "title": title,
+        "home": {"name": place, "lat": lat, "lon": lon},
+        "days": rows,
+        "best": best,
+        "saying": saying,
+        "sources": ["Sää: Ilmatieteen laitos", fm.SOURCE_TEXT],
+    }
+
+
+def render_saavideo(exe: str, data: dict, name: str) -> tuple[bytes, bytes]:
+    """Ajaa saavideon ja palauttaa (MP4, PNG). Virhe = RuntimeError, jossa ohjelman oma viesti."""
+    with tempfile.TemporaryDirectory(prefix="saavideo-") as tmp:
+        src, mp4, png = Path(tmp) / "ennuste.json", Path(tmp) / f"{name}.mp4", Path(tmp) / f"{name}.png"
+        src.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        try:
+            res = subprocess.run([exe, "--data", str(src), "--out", str(mp4), "--still", str(png)],
+                                 capture_output=True, timeout=SAAVIDEO_TIMEOUT, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError(f"saavideo ei käynnistynyt tai jumittui: {exc}") from exc
+        if res.returncode != 0 or not mp4.is_file() or not png.is_file():
+            err = res.stderr.decode("utf-8", "replace").strip().splitlines()
+            reason = next((ln for ln in reversed(err) if "error" in ln.lower()), err[-1] if err else "")
+            raise RuntimeError(f"saavideo päättyi koodiin {res.returncode}: {reason}")
+        return mp4.read_bytes(), png.read_bytes()
+
+
 def forecast_days_story(brand: Brand, kind: str, place: str, days: list, saying: str = "",
-                        latlon: tuple[float, float] | None = None, video: bool = True) -> Story:
+                        latlon: tuple[float, float] | None = None, video: bool = True,
+                        saavideo: str = "") -> Story:
     """Viikkoennuste (kind="viikko") tai viikonloppuennuste ("viikonloppu", paras heittopäivä ja sanonta).
 
-    Animoitu sääkarttavideo (MP4) ja pysäytyskuva; video=False tekee pelkän kuvan."""
+    Animoitu sääkarttavideo (MP4) ja pysäytyskuva; video=False tekee pelkän kuvan. Video tehdään
+    saavideo-ohjelmalla (saavideo = SAAVIDEO-asetus), jos se löytyy; muuten Python-piirrolla."""
     title = forecast_title(kind, place)
     best = best_text(days) if kind == "viikonloppu" else ""
     name = "viikon-keli" if kind == "viikko" else "viikonlopun-keli"
     caption = forecast_caption(brand, title, days, best, saying)
+    exe = saavideo_path(saavideo) if video else ""
+    if exe:
+        try:
+            data, still = render_saavideo(exe, forecast_json(kind, title, place, days, best, saying, latlon), name)
+            return Story(data, f"{name}.mp4", caption, still=still)
+        except RuntimeError as exc:
+            log.warning("Sääennustevideo Python-piirrolla, koska %s", exc)
     still = render_forecast_days(brand, title, days, best, saying, latlon, place)
     if not video:
         return Story(still, f"{name}.png", caption)
