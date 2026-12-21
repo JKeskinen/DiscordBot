@@ -461,3 +461,23 @@ async def test_partial_round2_is_not_final(db, monkeypatch):
     pending = [r.id for r in await db.needs_results(EVENING + timedelta(days=1), bot.config.watched_regions)]
     print("CR", cr, "PENDING", pending, "SENT", bot.sent, "TAGS", await db.bagtags(2026))
     assert cr == [] and await db.bagtags(2026) == [] and F.PARENT in pending
+
+
+async def test_3c_week_story_rows_by_class():
+    """Tarinan kuva samassa muodossa kuin teksti: luokka omana rivinään, pelaajarivit ilman luokkaa."""
+    from lakeusbot.stories import _week_lines, club_week_story
+    acts = parse_activity(F.FEED, TZ)
+    now = datetime(2026, 12, 19, 23, 0, tzinfo=TZ)
+    week = played_between(acts, now - timedelta(days=7), now)
+    http = F.FakeHttp()
+    results = {cid: await mr.fetch_results(http, cid) for cid in {a.competition_id for a in week}}
+    blocks = build_week(week, results)
+    assert _week_lines(blocks, winners(blocks)) == [
+        ("comp", "KINKKUKISA 2026", "la 19.12."),
+        ("class", "Avoin", ""), ("player", "5. Harri Paavola", "−7"), ("player", "8. Touko Sinisalmi", "E"),
+        ("gap", "", ""),
+        ("class", "Amatöörit Metrixrating =<900", ""), ("player", "4. Jukka Harjula", "+8"),
+        ("gap", "", ""), ("cheer", "Hienoa suorittamista!", ""),
+    ]
+    story = club_week_story(Brand("Lakeus Disc Golf"), blocks, winners(blocks), now.date(), animate=False)
+    assert story.data[:8] == b"\x89PNG\r\n\x1a\n"

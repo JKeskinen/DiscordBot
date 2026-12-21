@@ -562,14 +562,22 @@ def _week_lines(blocks: list["CompetitionBlock"], won: list[str]) -> list[tuple[
     lines: list[tuple[str, str, str]] = []
     for b in blocks:
         lines.append(("comp", b.name, b.date_text))
-        lines += [("player", p.label, par_label(p.to_par)) for p in b.players]
+        # Sama muoto kuin tekstissä (club_week_caption): luokka omana rivinään, pelaajarivit ilman luokkaa.
+        lines += [("player", _week_name(p), par_label(p.to_par)) for p in b.players if not p.class_name]
+        first = not any(not p.class_name for p in b.players)
+        for cls in dict.fromkeys(p.class_name for p in b.players if p.class_name):
+            if not first:
+                lines.append(("gap", "", ""))
+            first = False
+            lines.append(("class", cls, ""))
+            lines += [("player", _week_name(p), par_label(p.to_par)) for p in b.players if p.class_name == cls]
         lines.append(("gap", "", ""))
     lines.append(("cheer", WEEK_CHEER, ""))
     lines += [("win", text, "") for text in won]
     return lines
 
 
-WEEK_ROW_HEIGHTS = {"comp": 64, "info": 46, "player": 52, "gap": 24, "cheer": 70, "win": 56, "host": 70, "season": 42,
+WEEK_ROW_HEIGHTS = {"comp": 64, "class": 50, "info": 46, "player": 52, "gap": 24, "cheer": 70, "win": 56, "host": 70, "season": 42,
                     "logo": 230}
 SEASON_CHARS = 44                           # kauden isäntien lista rivitetään noin näin pitkiksi riveiksi
 SEASON_LINES = 4                            # ... enintään näin monelle riville
@@ -640,6 +648,7 @@ def _rows_layer(brand: Brand, title: str, subtitle: str, count: int, make_lines,
         lines = make_lines(count)
     fonts = {
         "comp": _font(round(42 * scale), True), "player": _font(round(38 * scale)), "info": _font(round(32 * scale)),
+        "class": _font(round(36 * scale), True),
         "cheer": _font(round(46 * scale), True), "win": _font(round(40 * scale), True),
         "host": _font(round(HOST_FONT * scale), True), "season": _font(round(32 * scale)),
     }
@@ -670,7 +679,7 @@ def _rows_layer(brand: Brand, title: str, subtitle: str, count: int, make_lines,
                 _center(d, y, part, f, TEXT)
                 y += round({"cheer": 54, "win": 56, "host": 68}[kind] * scale)
         else:
-            x = MARGIN + (0 if kind == "comp" else 40)
+            x = MARGIN + {"comp": 0, "class": 20}.get(kind, 40)
             right_w = d.textlength(right, font=f) if right else 0
             _text(d, (x, y), _fit(d, left, f, WIDTH - MARGIN - x - right_w - 30), font=f, fill=TEXT)
             if right:
@@ -765,10 +774,14 @@ def _week_background(brand: Brand, today: date | None) -> Image.Image:
     return _background(brand)
 
 
+def _week_name(p) -> str:
+    """"5. Harri Paavola" (luokka on otsikkorivillä)."""
+    return f"{p.place}. {p.name}" if p.place else p.name
+
+
 def _week_player(p) -> str:
     """"5. Harri Paavola −7" (luokka on otsikkorivillä)."""
-    name = f"{p.place}. {p.name}" if p.place else p.name
-    return f"{name} {par_label(p.to_par)}".rstrip()
+    return f"{_week_name(p)} {par_label(p.to_par)}".rstrip()
 
 
 def club_week_caption(brand: Brand, blocks: list["CompetitionBlock"], won: list[str]) -> str:
