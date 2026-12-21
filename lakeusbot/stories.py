@@ -2316,60 +2316,165 @@ def forecast_caption(brand: Brand, title: str, days: list, best: str = "", sayin
     return "\n".join(lines)
 
 
-def render_forecast_days(brand: Brand, title: str, days: list, best: str = "", saying: str = "") -> bytes:
-    """Päivät allekkain korteilla: viikonpäivä, sääkuvake, lämpötilat, tuuli ja sade."""
-    from .weather_fx import icon_for_symbol, icon_frame
+FORECAST_SECONDS = VIDEO_SECONDS           # sääkarttavideo (15 s kuten muut tarinat): kartta, nasta, päivät
 
-    img = _canvas(brand).convert("RGBA")
-    d = ImageDraw.Draw(img)
+
+@dataclass
+class _ForecastLayout:
+    title: list[str]
+    title_y: int
+    box: tuple[int, int, int, int]            # kartan laatikko
+    cards: list[tuple[object, int, int, int, int]]   # (päivä, x, y, leveys, korkeus)
+    big: bool
+    best_y: int
+    saying_lines: list[str]
+    saying_y: int
+
+
+def _forecast_layout(brand: Brand, title: str, days: list, best: str, saying: str) -> _ForecastLayout:
+    """Kortit alas (viikko 4 + 3, viikonloppu 3 isoa riviin), kartta otsikon ja korttien väliin."""
+    probe = ImageDraw.Draw(Image.new("RGB", (WIDTH, 10)))
     width = WIDTH - 2 * MARGIN
-    y = _header_bottom(brand) + 10
-    for line in _wrap(d, title.upper(), _font(68, True), width, 2):
-        _center(d, y, line, _font(68, True), TEXT)
-        y += 82
-    y += 30
     big = len(days) <= 3
-    extra = (90 if best else 0) + (60 + 46 * len(_wrap(d, saying, _font(36), width, 4)) if saying else 0)
-    room = FOOTER_Y - 40 - y - extra
-    gap = 18
-    row_h = min(190 if big else 140, (room - gap * (len(days) - 1)) // max(len(days), 1))
-    icon = min(row_h - 20, 130 if big else 100)
-    content = len(days) * (row_h + gap) + 20 + extra
-    y += max(0, (FOOTER_Y - 40 - y - content) // 2)          # lyhyt lista (viikonloppu) tyhjän tilan keskelle
-    for day in days:
-        d.rounded_rectangle([MARGIN, y, WIDTH - MARGIN, y + row_h], radius=26, fill=(20, 22, 26, 190))
-        mid = y + row_h / 2
-        x = MARGIN + 36
-        name = fmt_short(day.day)
-        wd, _, dm = name.partition(" ")
-        d.text((x, mid - 4), wd.capitalize(), font=_font(46 if big else 40, True), fill=brand.accent, anchor="ls")
-        d.text((x, mid + 6), dm, font=_font(30 if big else 26), fill=TEXT, anchor="lt")
-        ic = icon_frame(icon_for_symbol(day.symbol), 0.0, brand.accent, icon)
-        img.alpha_composite(ic, (int(MARGIN + 190), int(mid - icon / 2)))
-        tx = MARGIN + 190 + icon + 30
-        d.text((tx, mid), temp_range(day.tmin, day.tmax), font=_font(46 if big else 40, True), fill=TEXT, anchor="lm")
-        rx = WIDTH - MARGIN - 36
-        wind = f"{_round(day.wind)} m/s" if day.wind is not None else ""
-        d.text((rx, mid - 4), wind, font=_font(32 if big else 28, True), fill=TEXT, anchor="rs")
-        d.text((rx, mid + 6), day_weather(day), font=_font(30 if big else 26), fill=TEXT, anchor="rt")
-        y += row_h + gap
-    y += 20
+    title_lines = _wrap(probe, title.upper(), _font(60, True), WIDTH - 80, 2)
+    title_y = _header_bottom(replace(brand, template="")) + 10
+    saying_lines = _wrap(probe, saying, _font(36), width, 4) if saying else []
+    bottom = FOOTER_Y - 30
+    saying_y = bottom - 46 * len(saying_lines)
+    if saying_lines:
+        bottom = saying_y - 24
+    best_y = bottom - 56
     if best:
-        _center(d, y, _fit(d, best, _font(44, True), width), _font(44, True), brand.accent)
-        y += 90
-    if saying:
-        y += 20
-        for line in _wrap(d, saying, _font(36), width, 4):
-            _center(d, y, line, _font(36), TEXT)
-            y += 46
-    _source_row(img, (("fmi", "Sää: Ilmatieteen laitos"),), dict(brand.source_logos))
-    return _png(img.convert("RGB"))
+        bottom = best_y - 20
+    cw, ch, gap = (300, 330, 18) if big else (228, 272, 14)
+    rows = [days] if big else [days[i:i + 4] for i in range(0, len(days), 4)]
+    top = bottom - len(rows) * ch - (len(rows) - 1) * gap
+    cards = []
+    for r, row in enumerate(rows):
+        x0 = (WIDTH - (len(row) * cw + (len(row) - 1) * gap)) // 2
+        for i, day in enumerate(row):
+            cards.append((day, x0 + i * (cw + gap), top + r * (ch + gap), cw, ch))
+    map_top = title_y + 74 * len(title_lines) + 20
+    box = (40, map_top, WIDTH - 40, max(map_top + 200, top - 25))
+    return _ForecastLayout(title_lines, title_y, box, cards, big, best_y, saying_lines, saying_y)
 
 
-def forecast_days_story(brand: Brand, kind: str, place: str, days: list, saying: str = "") -> Story:
-    """Viikkoennuste (kind="viikko") tai viikonloppuennuste ("viikonloppu", paras heittopäivä ja sanonta)."""
+def _forecast_card(day, cw: int, ch: int, big: bool, accent: RGB) -> Image.Image:
+    """Päiväkortti ilman sääkuvaketta (kuvake animoidaan erikseen)."""
+    img = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([0, 0, cw - 1, ch - 1], radius=22, fill=(12, 26, 50, 225), outline=accent + (140,), width=2)
+    wd, _, dm = fmt_short(day.day).partition(" ")
+    z = 1.2 if big else 1.0
+    k = ch / 272
+    d.text((cw / 2, 34 * k), f"{wd.capitalize()} {dm}", font=_font(round(30 * z), True), fill=accent, anchor="mm")
+    d.text((cw / 2, 168 * k), temp_range(day.tmin, day.tmax), font=_font(round(30 * z), True), fill=TEXT,
+           anchor="mm")
+    wind = f"tuulta {_round(day.wind)} m/s" if day.wind is not None else ""
+    d.text((cw / 2, 206 * k), wind, font=_font(round(24 * z)), fill=TEXT, anchor="mm")
+    d.text((cw / 2, 238 * k), _fit(d, day_weather(day), _font(round(24 * z)), cw - 16), font=_font(round(24 * z)),
+           fill=TEXT, anchor="mm")
+    return img
+
+
+def forecast_frames(brand: Brand, title: str, days: list, best: str = "", saying: str = "",
+                    latlon: tuple[float, float] | None = None, place: str = "",
+                    seconds: float = 0, fps: int = VIDEO_FPS, only_last: bool = False):
+    """Sääkarttavideon ruudut: kartta esiin, kotiradan nasta putoaa, päivät tulevat yksi kerrallaan.
+
+    Aikajana: 0–0,9 s kartta, 0,2 s logo, 0,5 s otsikko, 1,0 s kunnat, 1,5–2,1 s nasta (sitten sykkivä
+    rengas), 2,2 s alkaen päiväkortit 0,22 s välein, sen jälkeen paras päivä ja sanonta. only_last tuottaa
+    vain viimeisen ruudun (pysäytyskuva)."""
+    from . import forecast_map as fm
+    from .weather_fx import icon_for_symbol, icon_frame, paste_f
+
+    seconds = seconds or FORECAST_SECONDS
+    size = (WIDTH, HEIGHT)
+    lay = _forecast_layout(brand, title, days, best, saying)
+    accent = brand.accent
+    bg = fm.background(size)
+    iso = fm.isobars(size, (lay.box[1] + lay.box[3]) / 2, extra=160)
+    mapl = fm.map_layer(size, lay.box, accent)
+    towns = fm.towns_layer(size, lay.box)
+    header = _decorate(Image.new("RGBA", size, (0, 0, 0, 0)), replace(brand, template=""))
+    title_l = Image.new("RGBA", size, (0, 0, 0, 0))
+    dt = ImageDraw.Draw(title_l)
+    for i, line in enumerate(lay.title):
+        _center(dt, lay.title_y + 74 * i, line, _font(60, True), TEXT)
+    cards = [(_forecast_card(day, cw, ch, lay.big, accent), day, x, y, cw, ch) for day, x, y, cw, ch in lay.cards]
+    icon = 110 if lay.big else 90
+    best_l = Image.new("RGBA", size, (0, 0, 0, 0))
+    if best:
+        db = ImageDraw.Draw(best_l)
+        _center(db, lay.best_y, _fit(db, best, _font(44, True), WIDTH - 2 * MARGIN), _font(44, True), accent)
+    saying_l = Image.new("RGBA", size, (0, 0, 0, 0))
+    ds = ImageDraw.Draw(saying_l)
+    for i, line in enumerate(lay.saying_lines):
+        _center(ds, lay.saying_y + 46 * i, line, _font(36), TEXT)
+    src = Image.new("RGBA", size, (0, 0, 0, 0))
+    _source_row(src, (("fmi", "Sää: Ilmatieteen laitos"), ("kartta", fm.SOURCE_TEXT)), dict(brand.source_logos))
+    cards_end = 2.2 + 0.22 * len(cards) + 0.5
+
+    total = max(1, int(seconds * fps))
+    for n in range(total - 1 if only_last else 0, total):
+        t = n / fps
+        frame = bg.copy()
+        ox = int(t * 10) % 160
+        frame.alpha_composite(iso, (0, 0), (ox, 0, ox + WIDTH, HEIGHT))
+        frame.alpha_composite(_fade(mapl, _ease(t / 0.9)))
+        k = _ease((t - 1.0) / 0.6)
+        if k > 0:
+            frame.alpha_composite(_fade(towns, k))
+        if latlon is not None and t >= 1.5:
+            p = min(1.0, (t - 1.5) / 0.6)
+            drop = 1 - (1 - p) ** 2 * abs(math.cos(p * math.pi * 1.5))      # putoaa ja pomppaa kevyesti
+            pulse = ((t - 2.1) % 1.6) / 1.6 if t >= 2.1 and not only_last else -1.0
+            frame.alpha_composite(fm.pin_layer(size, lay.box, latlon, place, accent, drop, pulse))
+        k = _ease((t - 0.2) / 0.7)
+        if k > 0:
+            frame.alpha_composite(_fade(header, k))
+        k = _ease((t - 0.5) / 0.7)
+        if k > 0:
+            paste_f(frame, _fade(title_l, k), 0, 30 * (1 - k))
+        k = _ease((t - 2.0) / 0.6)
+        if k > 0:
+            frame.alpha_composite(_fade(src, k))
+        for i, (card, day, x, y, cw, ch) in enumerate(cards):
+            k = _ease((t - 2.2 - 0.22 * i) / 0.5)
+            if k <= 0:
+                continue
+            oy = 40 * (1 - k)
+            paste_f(frame, _fade(card, k), x, y + oy)
+            ic = icon_frame(icon_for_symbol(day.symbol), 0.0 if only_last else max(0.0, t - 2.2), accent, icon)
+            paste_f(frame, _fade(ic, k), x + (cw - icon) / 2, y + oy + 55 * ch / 272)
+        if best:
+            k = _ease((t - cards_end - 0.1) / 0.6)
+            if k > 0:
+                paste_f(frame, _fade(best_l, k), 0, 20 * (1 - k))
+        if saying:
+            k = _ease((t - cards_end - 0.5) / 0.7)
+            if k > 0:
+                paste_f(frame, _fade(saying_l, k), 0, 20 * (1 - k))
+        yield frame.convert("RGB")
+
+
+def render_forecast_days(brand: Brand, title: str, days: list, best: str = "", saying: str = "",
+                         latlon: tuple[float, float] | None = None, place: str = "") -> bytes:
+    """Sääkartta pysäytyskuvana (videon viimeinen ruutu)."""
+    return _png(next(forecast_frames(brand, title, days, best, saying, latlon, place, only_last=True)))
+
+
+def forecast_days_story(brand: Brand, kind: str, place: str, days: list, saying: str = "",
+                        latlon: tuple[float, float] | None = None, video: bool = True) -> Story:
+    """Viikkoennuste (kind="viikko") tai viikonloppuennuste ("viikonloppu", paras heittopäivä ja sanonta).
+
+    Animoitu sääkarttavideo (MP4) ja pysäytyskuva; video=False tekee pelkän kuvan."""
     title = forecast_title(kind, place)
     best = best_text(days) if kind == "viikonloppu" else ""
-    filename = "viikon-keli.png" if kind == "viikko" else "viikonlopun-keli.png"
-    return Story(render_forecast_days(brand, title, days, best, saying), filename,
-                 forecast_caption(brand, title, days, best, saying))
+    name = "viikon-keli" if kind == "viikko" else "viikonlopun-keli"
+    caption = forecast_caption(brand, title, days, best, saying)
+    still = render_forecast_days(brand, title, days, best, saying, latlon, place)
+    if not video:
+        return Story(still, f"{name}.png", caption)
+    data, ext = encode_video(forecast_frames(brand, title, days, best, saying, latlon, place), crf=VIDEO_CRF)
+    return Story(data, f"{name}.{ext}", caption, still=still)

@@ -125,7 +125,7 @@ saatetekstin kanssa. Botti voi julkaista tarinat suoraan seuran Instagramiin Met
   Videoon ja saatteeseen tulee lisäksi tilastorivi, kun se pitää paikkansa: ennusteen mukaan vuoden
   tuulisin, kylmin, lämpimin tai sateisin päivä (verrattuna kuluvan vuoden aiempiin päiviin, `weather_stats.py`)
   sekä vuoden lyhyin ja pisin päivä, päiväntasaukset ja kellojen siirto (tekstit sanontatiedostossa).
-- **viikkoennuste** – seuraavat 7 päivää kuvana: kuvake, alin…ylin lämpötila, tuuli ja sade.
+- **viikkoennuste** – seuraavat 7 päivää animoituna sääkarttavideona (15 s): Etelä-Pohjanmaan kartta, kotiradan nasta (`HOME_LATLON`, Ahonkylä) ja päiväkortit (kuvake, alin…ylin lämpötila, tuuli ja sade). Ennuste haetaan kotiradan pisteeseen.
 - **viikonloppuennuste** – pe–su, paras heittopäivä ja sanonta (meteorologi vaihtuu). Sanonnat, meteorologit
   ja kalenteririvit ovat muokattavassa tiedostossa `data/saasanonnat.txt` (`WEATHER_SAYINGS`), joka
   luodaan oletussisällöllä ensimmäisellä kerralla. Botti lukee sen joka kerta.
@@ -169,8 +169,8 @@ komennolla `/asetukset` → *Keli ja rata*.
 | Uuden jäsenen tervehdys yksityisviestinä (Metrix-linkitys ja /ohje) | yksityisviesti | kun käyttäjä liittyy, jos `WELCOME_NEW_MEMBERS=true` (vaatii Server Members Intentin) |
 | Kelitervehdys (video ja saateteksti) | Keli ja rata | aamulla klo 8 hyvän kelin päivinä (`GREETING_HOUR`) |
 | Tilastorivi pelkkänä viestinä (vuoden ennätys tai kalenteripäivä), kun tervehdystä ei tehdä pakkasen takia tai päivä on juhlapäivä | Keli ja rata | kelitervehdyksen yhteydessä, kerran päivässä |
-| Viikkoennuste (kuva, myös Instagram- ja Facebook-tarinaksi) | Keli ja rata | maanantaina klo 9 (`WEEK_FORECAST_HOUR`); jos botti oli kiinni, kerran tunnissa 3 h ajan |
-| Viikonloppuennuste ja sanonta (kuva, myös tarinaksi) | Keli ja rata | keskiviikkona klo 17 (`WEEKEND_FORECAST_HOUR`) |
+| Viikkoennuste (sääkarttavideo, myös Instagram- ja Facebook-tarinaksi) | Keli ja rata | maanantaina klo 9 (`WEEK_FORECAST_HOUR`); jos botti oli kiinni, kerran tunnissa 3 h ajan |
+| Viikonloppuennuste ja sanonta (sääkarttavideo, myös tarinaksi) | Keli ja rata | keskiviikkona klo 17 (`WEEKEND_FORECAST_HOUR`) |
 | "Onnea kisaan!": tänään alkavat kisat, joihin seuran jäseniä on ilmoittautunut, ja sää (Instagramiin, kun `COMP_INSTAGRAM=true`) | Tulokset ja kisat | kisapäivän aamuna klo 9 (`COMP_MORNING_HOUR`) |
 | Päivän tulokset (PDGA ja viikkarit): kierros ja tsempit huomiseen, tai lopputulos ja sijoitus (Instagramiin, kun `COMP_INSTAGRAM=true`). Kotiradan viikkari ei ole mukana, koska siitä tulee oma raportti | Tulokset ja kisat | illalla klo 21–23, kun kierros on pelattu (`COMP_EVENING_HOUR`) |
 

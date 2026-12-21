@@ -251,7 +251,7 @@ def test_forecast_story_renders(kind, count):
     brand = stories.Brand("Lakeus Disc Golf")
     days = [_day(date(2026, 12, 21) + timedelta(days=i), "loistava") for i in range(count)]
     st = stories.forecast_days_story(brand, kind, "Ilmajoki", days, "Ei ole huonoa säätä, on vain väärä vaatetus."
-                                     if kind == "viikonloppu" else "")
+                                     if kind == "viikonloppu" else "", latlon=(62.7568, 22.7086), video=False)
     im = Image.open(__import__("io").BytesIO(st.data))
     assert im.size == (1080, 1920)
     assert st.caption.startswith("Viikon keli Ilmajoella" if kind == "viikko" else "Viikonlopun keli Ilmajoella")
@@ -437,3 +437,36 @@ def test_default_home_is_ahonkyla(monkeypatch):
     from lakeusbot import config
     assert config.Config.__dataclass_fields__["home_latlon"].default == (62.7568, 22.7086)
     assert config.Config.__dataclass_fields__["weather_place"].default == "Ilmajoki"
+
+
+def test_map_data_and_home_pin_position():
+    from lakeusbot import forecast_map as fm
+    data = fm.load()
+    assert len(data["municipalities"]) == 18 and len(data["towns"]) == 18
+    proj = fm.Projection((40, 500, 1040, 1100))
+    sx, sy = proj(*data["towns"]["Seinäjoki"])
+    ix, iy = proj(*data["towns"]["Ilmajoki"])
+    ax, ay = proj(22.7086, 62.7568)                         # Ahonkylä (Metrix)
+    assert ix < ax < sx and sy < ay < iy                      # Seinäjoen ja Ilmajoen välissä
+    assert ((ax - sx) ** 2 + (ay - sy) ** 2) < ((ax - ix) ** 2 + (ay - iy) ** 2)   # lähempänä Seinäjokea
+    for lon, lat in data["towns"].values():
+        x, y = proj(lon, lat)
+        assert 40 <= x <= 1040 and 500 <= y <= 1100
+
+
+def test_forecast_video_frames_animate_and_end_complete():
+    brand = stories.Brand("Lakeus Disc Golf")
+    days = [_day(date(2026, 12, 21) + timedelta(days=i), "loistava") for i in range(7)]
+    title = stories.forecast_title("viikko", "Ahonkylä")
+    frames = list(stories.forecast_frames(brand, title, days, latlon=(62.7568, 22.7086), place="Ahonkylä", fps=2))
+    assert len(frames) == stories.FORECAST_SECONDS * 2
+    assert all(f.size == (1080, 1920) for f in frames)
+    first, last = frames[0], frames[-1]
+    lay = stories._forecast_layout(brand, title, days, "", "")
+    _day_, x, y, cw, ch = lay.cards[-1]
+    box = (x + 10, y + 10, x + cw - 10, y + ch - 10)
+    assert first.crop(box).getextrema() != last.crop(box).getextrema()       # viimeinen kortti tulee esiin
+    still = Image.open(__import__("io").BytesIO(stories.render_forecast_days(
+        brand, title, days, latlon=(62.7568, 22.7086), place="Ahonkylä"))).convert("RGB")
+    assert still.size == (1080, 1920)
+    assert still.crop(box).getextrema() == last.crop(box).getextrema() or still.crop(box).getbbox()
