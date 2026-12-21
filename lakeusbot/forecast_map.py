@@ -130,7 +130,7 @@ def _label(d: ImageDraw.ImageDraw, xy, text: str, font, fill, anchor: str) -> No
 @lru_cache(maxsize=4)
 def towns_layer(size: tuple[int, int], box: tuple[int, int, int, int]) -> Image.Image:
     """Kuntakeskukset pisteinä nimineen."""
-    from .stories import _font
+    from .stories import _bfont
 
     proj = projection(box)
     img = Image.new("RGBA", size, (0, 0, 0, 0))
@@ -142,18 +142,18 @@ def towns_layer(size: tuple[int, int], box: tuple[int, int, int, int]) -> Image.
         r = 7 if big else 5
         d.ellipse([x - r, y - r, x + r, y + r], fill=TOWN)
         if big:
-            _label(d, (x + 4, y + 14), name, _font(round(32 * scale), True), TOWN, "lt")
+            _label(d, (x + 4, y + 14), name, _bfont("korostus", round(32 * scale)), TOWN, "lt")
         elif name in LEFT_LABELS:
-            _label(d, (x - 12, y), name, _font(round(24 * scale)), TOWN, "rm")
+            _label(d, (x - 12, y), name, _bfont("teksti", round(24 * scale)), TOWN, "rm")
         else:
-            _label(d, (x + 12, y), name, _font(round(24 * scale)), TOWN, "lm")
+            _label(d, (x + 12, y), name, _bfont("teksti", round(24 * scale)), TOWN, "lm")
     return img
 
 
 def pin_layer(size: tuple[int, int], box: tuple[int, int, int, int], latlon: tuple[float, float], text: str,
               accent: tuple[int, int, int], drop: float = 1.0, pulse: float = -1.0) -> Image.Image:
     """Kotiradan nasta. drop 0..1 = putoaminen paikalleen, pulse 0..1 = laajeneva rengas (negatiivinen = ei)."""
-    from .stories import _font
+    from .stories import _bfont
 
     x, y = projection(box)(latlon[1], latlon[0])
     img = Image.new("RGBA", size, (0, 0, 0, 0))
@@ -177,5 +177,5 @@ def pin_layer(size: tuple[int, int], box: tuple[int, int, int, int], latlon: tup
     d.ellipse([x - 8, top + r - 8, x + 8, top + r + 8], fill=NAVY + (alpha,))
     if text:
         scale = (box[3] - box[1]) / 625
-        _label(d, (x - 30, top + r - 4), text, _font(round(40 * scale), True), accent + (alpha,), "rm")
+        _label(d, (x - 30, top + r - 4), text, _bfont("otsikko", round(44 * scale)), accent + (alpha,), "rm")
     return img

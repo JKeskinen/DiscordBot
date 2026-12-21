@@ -2320,10 +2320,25 @@ FORECAST_SECONDS = VIDEO_SECONDS           # sääkarttavideo (15 s kuten muut t
 
 
 FORECAST_LOGO_MAX_H = 180                # neliömäinen logo ei saa viedä tilaa kartalta
+BRAND_FONTS = {                          # Ahonkylän brändifontit (Google Fonts, OFL), mukana assets/fonts
+    "otsikko": "JosefinSans-Bold.ttf",
+    "korostus": "Lexend-SemiBold.ttf",
+    "teksti": "Lexend-Regular.ttf",
+}
+
+
+@lru_cache(maxsize=64)
+def _bfont(kind: str, size: int) -> ImageFont.FreeTypeFont:
+    """Brändifontti (otsikko = Josefin Sans, korostus/teksti = Lexend); puuttuessa botin oma fontti."""
+    try:
+        return ImageFont.truetype(str(Path(__file__).parent / "assets" / "fonts" / BRAND_FONTS[kind]), size)
+    except OSError:
+        return _font(size, kind != "teksti")
 
 
 def _forecast_logo(brand: Brand) -> Image.Image | None:
-    logo = _header_logo(brand, 620)
+    """Kotiradan (Ahonkylä, COURSE_LOGO) logo sellaisenaan, muuten seuran logo."""
+    logo = _course_logo(brand, 620) or _header_logo(brand, 620)
     if logo is not None and logo.height > FORECAST_LOGO_MAX_H:
         w = max(1, round(logo.width * FORECAST_LOGO_MAX_H / logo.height))
         logo = logo.resize((w, FORECAST_LOGO_MAX_H), Image.Resampling.LANCZOS)
@@ -2337,7 +2352,7 @@ def _forecast_header(brand: Brand) -> tuple[Image.Image, int]:
     if logo is not None:
         img.alpha_composite(logo.convert("RGBA"), ((WIDTH - logo.width) // 2, SAFE_TOP))
         return img, SAFE_TOP + logo.height + 60
-    _center(ImageDraw.Draw(img), SAFE_TOP + 40, brand.club_name.upper(), _font(54, True), brand.accent)
+    _center(ImageDraw.Draw(img), SAFE_TOP + 40, brand.club_name.upper(), _bfont("otsikko", 58), brand.accent)
     return img, SAFE_TOP + 110 + 60
 
 
@@ -2358,9 +2373,9 @@ def _forecast_layout(brand: Brand, title: str, days: list, best: str, saying: st
     probe = ImageDraw.Draw(Image.new("RGB", (WIDTH, 10)))
     width = WIDTH - 2 * MARGIN
     big = len(days) <= 3
-    title_lines = _wrap(probe, title.upper(), _font(60, True), WIDTH - 80, 2)
+    title_lines = _wrap(probe, title.upper(), _bfont("otsikko", 64), WIDTH - 80, 2)
     title_y = _forecast_header(brand)[1] + 10
-    saying_lines = _wrap(probe, saying, _font(36), width, 4) if saying else []
+    saying_lines = _wrap(probe, saying, _bfont("teksti", 34), width, 4) if saying else []
     bottom = FOOTER_Y - 30
     saying_y = bottom - 46 * len(saying_lines)
     if saying_lines:
@@ -2389,12 +2404,12 @@ def _forecast_card(day, cw: int, ch: int, big: bool, accent: RGB) -> Image.Image
     wd, _, dm = fmt_short(day.day).partition(" ")
     z = 1.2 if big else 1.0
     k = ch / 272
-    d.text((cw / 2, 34 * k), f"{wd.capitalize()} {dm}", font=_font(round(30 * z), True), fill=accent, anchor="mm")
-    d.text((cw / 2, 168 * k), temp_range(day.tmin, day.tmax), font=_font(round(30 * z), True), fill=TEXT,
+    d.text((cw / 2, 34 * k), f"{wd.capitalize()} {dm}", font=_bfont("otsikko", round(34 * z)), fill=accent, anchor="mm")
+    d.text((cw / 2, 168 * k), temp_range(day.tmin, day.tmax), font=_bfont("korostus", round(30 * z)), fill=TEXT,
            anchor="mm")
     wind = f"tuulta {_round(day.wind)} m/s" if day.wind is not None else ""
-    d.text((cw / 2, 206 * k), wind, font=_font(round(24 * z)), fill=TEXT, anchor="mm")
-    d.text((cw / 2, 238 * k), _fit(d, day_weather(day), _font(round(24 * z)), cw - 16), font=_font(round(24 * z)),
+    d.text((cw / 2, 206 * k), wind, font=_bfont("teksti", round(23 * z)), fill=TEXT, anchor="mm")
+    d.text((cw / 2, 238 * k), _fit(d, day_weather(day), _bfont("teksti", round(23 * z)), cw - 16), font=_bfont("teksti", round(23 * z)),
            fill=TEXT, anchor="mm")
     return img
 
@@ -2422,17 +2437,17 @@ def forecast_frames(brand: Brand, title: str, days: list, best: str = "", saying
     title_l = Image.new("RGBA", size, (0, 0, 0, 0))
     dt = ImageDraw.Draw(title_l)
     for i, line in enumerate(lay.title):
-        _center(dt, lay.title_y + 74 * i, line, _font(60, True), TEXT)
+        _center(dt, lay.title_y + 74 * i, line, _bfont("otsikko", 64), TEXT)
     cards = [(_forecast_card(day, cw, ch, lay.big, accent), day, x, y, cw, ch) for day, x, y, cw, ch in lay.cards]
     icon = 110 if lay.big else 90
     best_l = Image.new("RGBA", size, (0, 0, 0, 0))
     if best:
         db = ImageDraw.Draw(best_l)
-        _center(db, lay.best_y, _fit(db, best, _font(44, True), WIDTH - 2 * MARGIN), _font(44, True), accent)
+        _center(db, lay.best_y, _fit(db, best, _bfont("korostus", 42), WIDTH - 2 * MARGIN), _bfont("korostus", 42), accent)
     saying_l = Image.new("RGBA", size, (0, 0, 0, 0))
     ds = ImageDraw.Draw(saying_l)
     for i, line in enumerate(lay.saying_lines):
-        _center(ds, lay.saying_y + 46 * i, line, _font(36), TEXT)
+        _center(ds, lay.saying_y + 46 * i, line, _bfont("teksti", 34), TEXT)
     src = Image.new("RGBA", size, (0, 0, 0, 0))
     _source_row(src, (("fmi", "Sää: Ilmatieteen laitos"), ("kartta", fm.SOURCE_TEXT)), dict(brand.source_logos))
     cards_end = 2.2 + 0.22 * len(cards) + 0.5

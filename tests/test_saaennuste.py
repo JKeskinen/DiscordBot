@@ -481,3 +481,12 @@ def test_square_logo_leaves_room_for_map(tmp_path):
         lay = stories._forecast_layout(brand, stories.forecast_title(kind, "Ahonkylä"), dd, "Paras heittopäivä: la.",
                                        saying)
         assert lay.box[3] - lay.box[1] >= 400 and lay.box[3] < lay.cards[0][2]
+
+
+def test_forecast_uses_course_logo_and_brand_fonts(tmp_path):
+    logo = tmp_path / "ahonkyla.png"
+    Image.new("RGBA", (780, 235), (255, 205, 0, 255)).save(logo)
+    brand = stories.Brand.from_config("Lakeus Disc Golf", "#ffcd00", "", "", course_logo=str(logo))
+    assert stories._forecast_logo(brand).size == (597, 180)            # kotiradan logo, korkeus rajattu
+    assert "Josefin" in stories._bfont("otsikko", 40).getname()[0]
+    assert "Lexend" in stories._bfont("teksti", 30).getname()[0]
