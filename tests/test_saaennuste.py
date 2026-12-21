@@ -463,7 +463,7 @@ def test_forecast_video_frames_animate_and_end_complete():
     assert all(f.size == (1080, 1920) for f in frames)
     first, last = frames[0], frames[-1]
     lay = stories._forecast_layout(brand, title, days, "", "")
-    _day_, x, y, cw, ch = lay.cards[-1]
+    _, x, y, cw, ch = lay.cards[-1]
     box = (x + 10, y + 10, x + cw - 10, y + ch - 10)
     assert first.crop(box).getextrema() != last.crop(box).getextrema()       # viimeinen kortti tulee esiin
     still = Image.open(__import__("io").BytesIO(stories.render_forecast_days(
