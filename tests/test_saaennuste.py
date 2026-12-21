@@ -250,11 +250,11 @@ def test_rounding_half_up_in_day_line():
 def test_forecast_story_renders(kind, count):
     brand = stories.Brand("Lakeus Disc Golf")
     days = [_day(date(2026, 12, 21) + timedelta(days=i), "loistava") for i in range(count)]
-    st = stories.forecast_days_story(brand, kind, "Seinäjoki", days, "Ei ole huonoa säätä, on vain väärä vaatetus."
+    st = stories.forecast_days_story(brand, kind, "Ilmajoki", days, "Ei ole huonoa säätä, on vain väärä vaatetus."
                                      if kind == "viikonloppu" else "")
     im = Image.open(__import__("io").BytesIO(st.data))
     assert im.size == (1080, 1920)
-    assert st.caption.startswith("Viikon keli Seinäjoella" if kind == "viikko" else "Viikonlopun keli Seinäjoella")
+    assert st.caption.startswith("Viikon keli Ilmajoella" if kind == "viikko" else "Viikonlopun keli Ilmajoella")
     assert ("väärä vaatetus" in st.caption) == (kind == "viikonloppu")
     assert "Sää: Ilmatieteen laitos" in st.caption
 
@@ -405,3 +405,41 @@ def test_schedule_lists_forecasts():
     entries = dict(cog.schedule(datetime(2026, 12, 21, 10, tzinfo=TZ)))
     assert entries["Viikkoennuste (ma)"] == datetime(2026, 12, 28, 9, tzinfo=TZ)
     assert entries["Viikonloppuennuste (ke)"] == datetime(2026, 12, 23, 17, tzinfo=TZ)
+
+
+async def test_forecast_uses_home_course_location(db, monkeypatch):
+    from lakeusbot.cogs import social
+
+    seen = {}
+
+    async def fake_hours(http, place, start, end, tz, latlon=None):
+        seen["place"], seen["latlon"] = place, latlon
+        day = date(2026, 12, 21)
+        return {day + timedelta(days=i): [weather.Hour(h, 0.0, 3.0, 2) for h in range(24)] for i in range(7)}
+
+    async def fake_run(fn, *args):
+        return args
+
+    monkeypatch.setattr(social, "fetch_hours", fake_hours)
+    monkeypatch.setattr(social.render, "run", fake_run)
+    monkeypatch.setattr(social.Social, "brand", None)
+    cog = social.Social.__new__(social.Social)
+    cfg = SimpleNamespace(timezone=TZ, weather_place="Ilmajoki", home_course="Ahonkylä Disc Golf", weather_limits=None)
+    cog.bot = SimpleNamespace(config=cfg, now=lambda: datetime(2026, 12, 21, 9, tzinfo=TZ), http_client=None)
+    cog.db = db
+
+    async def status():
+        return None, SimpleNamespace(lat=62.70, lng=22.66)
+
+    cog.course_status = status
+    args, reason, _ = await social.Social.build_forecast(cog, "viikko")
+    assert reason == "" and seen["latlon"] == (62.70, 22.66) and args[2] == "Ahonkylä"
+    assert stories.forecast_title("viikko", args[2]) == "Viikon keli Ahonkylässä"
+
+    async def no_course():
+        return None, None
+
+    cog.course_status = no_course
+    args, _, _ = await social.Social.build_forecast(cog, "viikko")
+    assert seen["latlon"] is None and args[2] == "Ilmajoki"
+    assert stories.forecast_title("viikko", args[2]) == "Viikon keli Ilmajoella"

@@ -1402,19 +1402,27 @@ class Social(commands.Cog):
         tz = cfg.timezone
         days = self.forecast_days_for(kind, now.date())
         end = datetime.combine(days[-1], datetime.min.time(), tz) + timedelta(hours=23)
+        place, latlon = cfg.weather_place, None
+        try:                            # kotiradan koordinaatit (kuten päivän kelitervehdyksessä), muuten paikkakunta
+            _status, course = await self.course_status()
+            if course is not None and course.lat and course.lng:
+                latlon = (course.lat, course.lng)
+                place = cfg.home_course.split()[0] if cfg.home_course else place
+        except Exception as exc:    # noqa: BLE001
+            log.warning("Kotiradan sijaintia ei saatu ennusteeseen: %s", exc)
         try:
-            hours = await fetch_hours(self.bot.http_client, cfg.weather_place, now, end, tz)
+            hours = await fetch_hours(self.bot.http_client, cfg.weather_place, now, end, tz, latlon)
         except Exception as exc:    # noqa: BLE001
             log.warning("Monen päivän ennustetta ei saatu: %s", exc)
             return None, f"Ilmatieteen laitokselta ei saatu ennustetta: {exc}", ""
-        forecast = day_forecasts(hours, days, cfg.weather_place, cfg.weather_limits)
+        forecast = day_forecasts(hours, days, place, cfg.weather_limits)
         if not forecast:
             return None, "Ilmatieteen laitoksen ennusteessa ei ollut näitä päiviä.", ""
         saying, state = "", ""
         if kind == "viikonloppu":
             saying, state = sayings_mod.weekend_line(await self.load_sayings(),
                                                      await self.db.get_setting(SAYINGS_STATE_KEY))
-        story = await render.run(forecast_days_story, self.brand, kind, cfg.weather_place, forecast, saying)
+        story = await render.run(forecast_days_story, self.brand, kind, place, forecast, saying)
         return story, "", state
 
     async def post_forecast(self, kind: str, now: datetime) -> bool:

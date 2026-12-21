@@ -13,7 +13,7 @@ Tämän päivän arvo = aamun havainnot + loppupäivän ennuste. Historia tallen
 (weather_days) ja täydennetään Ilmatieteen laitoksen tuntihavainnoista (fill_history): ensimmäisellä
 kerralla koko vuosi, sen jälkeen puuttuvat päivät, joten botin katkot eivät jätä aukkoja.
 
-Lämpötila ja tuuli tulevat WEATHER_PLACE-paikkakunnan asemalta (Seinäjoki), sade WEATHER_RAIN_PLACE-
+Lämpötila ja tuuli tulevat WEATHER_PLACE-paikkakunnan lähimmältä asemalta (Ilmajoki -> Seinäjoki Pelmaa), sade WEATHER_RAIN_PLACE-
 asemalta (Kauhava), koska Seinäjoen asema ei mittaa sadetta. Asemia ei mainita teksteissä.
 
 Kalenteripäivät (vuoden lyhyin ja pisin päivä, päiväntasaukset, kellojen siirto) lasketaan

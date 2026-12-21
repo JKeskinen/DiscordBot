@@ -2238,7 +2238,7 @@ def season_summary_stories(brand: Brand, summary: "Summary", animate: bool = Tru
 WEEKDAY_NAMES = ("maanantai", "tiistai", "keskiviikko", "torstai", "perjantai", "lauantai", "sunnuntai")
 # Kelin tasot parhaasta huonoimpaan (services/weather.py: LEVELS). Nämä kelpaavat "parhaaksi heittopäiväksi".
 GOOD_LEVELS = ("taydellinen", "loistava", "helle", "pakkanen", "tuulinen", "sumu", "lumi")
-PLACE_IN = {"Seinäjoki": "Seinäjoella", "Ilmajoki": "Ilmajoella", "Kauhava": "Kauhavalla", "Lapua": "Lapualla",
+PLACE_IN = {"Ahonkylä": "Ahonkylässä", "Seinäjoki": "Seinäjoella", "Ilmajoki": "Ilmajoella", "Kauhava": "Kauhavalla", "Lapua": "Lapualla",
             "Kurikka": "Kurikassa", "Vaasa": "Vaasassa"}
 
 
