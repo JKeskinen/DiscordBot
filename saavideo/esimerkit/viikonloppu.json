@@ -1,0 +1,13 @@
+{
+  "kind": "viikonloppu",
+  "title": "Viikonlopun keli Ahonkylässä",
+  "home": {"name": "Ahonkylä", "lat": 62.7568, "lon": 22.7086},
+  "days": [
+    {"label": "Pe 25.12.", "symbol": "puolipilvi", "temp": "−4…−1 °C", "wind": "tuulta 3 m/s", "weather": "poutaa"},
+    {"label": "La 26.12.", "symbol": "lumi", "temp": "−2…0 °C", "wind": "tuulta 5 m/s", "weather": "lunta 3 mm"},
+    {"label": "Su 27.12.", "symbol": "aurinko", "temp": "−8…−3 °C", "wind": "tuulta 1 m/s", "weather": "poutaa"}
+  ],
+  "best": "Paras heittopäivä: sunnuntai.",
+  "saying": "Pakkasella kiekko lentää pitkälle, kunhan sormet pysyvät lämpiminä.",
+  "sources": ["Sää: Ilmatieteen laitos", "Kartta: EuroGeographics, MML"]
+}

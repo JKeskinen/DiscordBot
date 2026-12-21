@@ -226,8 +226,9 @@ class Config:
     club_video: str = ""                 # taustavideo kelitervehdykseen (MP4), ohittaa taustakuvat
     source_logos: str = ""               # lähteiden logot (pilkuilla eroteltu lista kuvatiedostoja)
     home_course: str = "Ahonkylä Disc Golf"  # kotirata, kuten Metrixissä (osa nimestä riittää)
-    weather_place: str = "Seinäjoki"     # paikkakunta sääennusteelle (Ilmatieteen laitos)
-    home_latlon: tuple[float, float] = (62.79, 22.84)   # auringonlaskun paikka, jos radan sijaintia ei ole (Seinäjoki)
+    weather_place: str = "Ilmajoki"      # paikkakunta sääennusteelle (Ilmatieteen laitos)
+    home_latlon: tuple[float, float] = (62.7568, 22.7086)   # kotirata (Ahonkylä, Metrix): viikkoennuste ja auringonlasku
+    saavideo: str = ""                   # sääennustevideon ohjelma (saavideo/); tyhjä = repon käännös, "off" = Python-piirto
     home_course_slug: str = "ahonkyla-discgolf"   # kotirata frisbeegolfradat.fi:ssä (radan tila)
     nearby_cities: tuple[str, ...] = ("ilmajoki", "seinajoki")  # kunnat, joiden radat ovat lähiratoja
     nearby_courses: tuple[str, ...] = () # lähiradat käsin (ohittaa haun frisbeegolfradat.fi:stä)
@@ -240,6 +241,10 @@ class Config:
     facebook_auto: bool = True           # automaattiset tarinat ja viikkariraportti myös Facebook-sivulle
     club_week_hour: int = 20             # viikon tulokset -tarina sunnuntaisin tähän aikaan, -1 = ei automaattista
     greeting_hour: int = 8               # kelitervehdyksen kellonaika, -1 = ei automaattista tervehdystä
+    week_forecast_hour: int = 9          # viikkoennuste maanantaisin tähän aikaan, -1 = ei automaattista
+    weekend_forecast_hour: int = 17      # viikonloppuennuste keskiviikkoisin tähän aikaan, -1 = ei automaattista
+    weather_rain_place: str = "Kauhava"  # sadetta mittaava sääasema sateisimman päivän tilastoon (ei näy teksteissä)
+    weather_sayings: str = "data/saasanonnat.txt"   # viikonloppuennusteen sanonnat ja kalenteririvit (muokattava)
     comp_morning_hour: int = 9           # kisapäivän "Onnea kisaan!" -tsemppi tähän aikaan, -1 = ei automaattista
     comp_instagram: bool = False         # kisapäivän automaattiset julkaisut myös Instagramiin (aluksi vain Discord)
     visitor_sheet_id: str = ""           # kävijälaskurin Google-taulukko (visitors.py), tyhjä = ei kävijäraportteja
@@ -330,8 +335,9 @@ class Config:
             club_video=os.environ.get("CLUB_VIDEO", "").strip(),
             source_logos=os.environ.get("SOURCE_LOGOS", "").strip(),
             home_course=os.environ.get("HOME_COURSE", "Ahonkylä Disc Golf").strip(),
-            weather_place=os.environ.get("WEATHER_PLACE", "Seinäjoki").strip(),
-            home_latlon=_latlon("HOME_LATLON", (62.79, 22.84)),
+            weather_place=os.environ.get("WEATHER_PLACE", "Ilmajoki").strip(),
+            home_latlon=_latlon("HOME_LATLON", (62.7568, 22.7086)),
+            saavideo=os.environ.get("SAAVIDEO", "").strip(),
             home_course_slug=os.environ.get("HOME_COURSE_SLUG", "ahonkyla-discgolf").strip(),
             nearby_cities=_list("NEARBY_CITIES", ("ilmajoki", "seinajoki")),
             nearby_courses=_list("NEARBY_COURSES"),
@@ -349,6 +355,10 @@ class Config:
                             or os.environ.get("INSTAGRAM_ACCESS_TOKEN", "").strip()),
             facebook_auto=_bool("FACEBOOK_AUTO_PUBLISH", True),
             greeting_hour=_int("GREETING_HOUR", 8),
+            week_forecast_hour=_int("WEEK_FORECAST_HOUR", 9),
+            weekend_forecast_hour=_int("WEEKEND_FORECAST_HOUR", 17),
+            weather_rain_place=os.environ.get("WEATHER_RAIN_PLACE", "").strip() or "Kauhava",
+            weather_sayings=os.environ.get("WEATHER_SAYINGS", "").strip() or "data/saasanonnat.txt",
             club_week_hour=_int("CLUB_WEEK_HOUR", 20),
             comp_morning_hour=_int("COMP_MORNING_HOUR", 9),
             comp_evening_hour=_int("COMP_EVENING_HOUR", 21),

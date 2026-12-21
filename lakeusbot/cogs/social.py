@@ -7,6 +7,8 @@
         viikkari      kotiradan viikkarin tulokset (luokittain top 3), [kisa], oletus viimeisin
         kisat         tulevat kisat kotiradalla, [paivia]
         keli          animoitu kelitervehdys (video)
+        viikkoennuste       seuraavat 7 päivää kuvana (maanantaisin automaattisesti, WEEK_FORECAST_HOUR)
+        viikonloppuennuste  pe–su, paras heittopäivä ja sanonta (keskiviikkoisin, WEEKEND_FORECAST_HOUR)
         juhla         juhlapäivän tervehdys (tänään, tai esikatseluna seuraava juhlapäivä)
         tapahtuma     seuran oma tapahtuma, esim. talkoot: otsikko, aika, [paikka], [kuvaus]
         kavijat_viikko / kavijat_kk / kavijat_kausi   kotiradan kävijäraportti (cogs/visitors.py):
@@ -67,6 +69,14 @@ kansiosta HOLIDAY_PHOTOS (oletus data/juhlat), esim. data/juhlat/itsenaisyyspaiv
 Viikon tulokset -tarina tehdään automaattisesti sunnuntaisin klo CLUB_WEEK_HOUR
 (oletus 20) ja julkaistaan samoin kuin kelitervehdys, jos viikolla on tuloksia.
 
+Kelitervehdyksessä on tilastorivi, kun se pitää paikkansa (weather_stats.py): ennusteen mukaan vuoden
+tuulisin, kylmin, lämpimin tai sateisin päivä, sekä kalenteripäivät (lyhyin ja pisin päivä, päiväntasaukset,
+kellojen siirto; tekstit sanontatiedostossa, sayings.py). Jos tervehdystä ei tehdä (pakkanen) tai päivä on
+juhlapäivä, rivi lähetetään pelkkänä viestinä kelikanavalle. Säähistoria täydennetään kuuden tunnin välein.
+
+Viikkoennuste julkaistaan maanantaisin ja viikonloppuennuste keskiviikkoisin samoin kuin kelitervehdys
+(tarina ja kelikanava). Viikonloppuennusteen sanonta ja meteorologi kiertävät ilman toistoa.
+
 Tiedot: sää Ilmatieteen laitokselta (services/weather.py), radan tila ja
 lähiradat frisbeegolfradat.fi:stä (services/fgr.py), kuvat stories.py:ssä.
 """
@@ -78,7 +88,7 @@ import io
 import logging
 import re
 from types import SimpleNamespace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -101,7 +111,10 @@ from ..services.metrix_results import fetch_results
 from ..holidays import caption as holiday_caption, holiday_for, holiday_photos, next_holiday
 from ..models import Kind
 from ..services.sun import daylight_note, sun_times, sunset
-from ..services.weather import Forecast, Observation, fetch_forecast, fetch_observation, forecast_url
+from ..services.weather import (Forecast, Observation, day_forecasts, fetch_forecast, fetch_hours, fetch_observation,
+                                forecast_url)
+from .. import sayings as sayings_mod
+from ..weather_stats import (DayValues, calendar_keys, daylight_text, fill_history, record_line, today_values)
 from ..visitors import VisitorError
 from .. import records
 from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
@@ -135,6 +148,7 @@ from ..stories import (
     Story,
     club_week_story,
     event_story,
+    forecast_days_story,
     weekly_results_story,
     greeting_texts,
     greeting_video,
@@ -198,6 +212,12 @@ CLUB_WEEK_TRY_KEY = "club_week.try"                  # "päivä:tunti", yksi yri
 SPONSOR_LAST_KEY = "sponsor.last_hole"      # esittelyvuoro: viimeksi julkaistu isäntä ("väylä:nimi")
 SPONSOR_DATE_KEY = "sponsor.last_date"      # automaattisen esittelyn päivä (kerran päivässä)
 SPONSOR_KNOWN_KEY = "sponsor.known"         # kansion isännät ("väylä|nimi"), joista on jo muistutettu
+FORECAST_LAST_KEYS = {"viikko": "forecast.week.last_date", "viikonloppu": "forecast.weekend.last_date"}
+FORECAST_TRY_KEY = "forecast.try"           # "laji:päivä:tunti", yksi yritys tunnissa
+FORECAST_WINDOW_HOURS = 3                   # viikko-/viikonloppuennuste klo X … X+3, jos botti oli kiinni
+SAYINGS_STATE_KEY = "weather.sayings.state"  # sanontojen ja meteorologien kierto (sayings.py, JSON)
+SAYINGS_ERRORS_KEY = "weather.sayings.errors"   # viimeksi ilmoitetut sanontatiedoston virheet
+WEATHER_NOTE_KEY = "weather.note_date"      # tilastorivi lähetetty Discordiin erikseen (juhla- tai pakkaspäivä)
 DRIVE_SYNC_MINUTES = 10                     # Drive-kansio kopioidaan enintään näin usein
 CAPTION_LIMIT = 1900                    # Discordin viestin raja on 2000 merkkiä
 FORMAT_CHOICES = [
@@ -207,6 +227,9 @@ FORMAT_CHOICES = [
     app_commands.Choice(name="Viikkari: kotiradan viikkarin tulokset (luokittain top 3)", value="viikkari"),
     app_commands.Choice(name="Kisat: tulevat kisat kotiradalla", value="kisat"),
     app_commands.Choice(name="Keli: animoitu kelitervehdys", value="keli"),
+    app_commands.Choice(name="Viikkoennuste: seuraavat 7 päivää (maanantaisin automaattisesti)", value="viikkoennuste"),
+    app_commands.Choice(name="Viikonloppuennuste: pe–su ja sanonta (keskiviikkoisin automaattisesti)",
+                        value="viikonloppuennuste"),
     app_commands.Choice(name="Juhla: juhlapäivän tervehdys (tänään tai seuraava juhlapäivä)", value="juhla"),
     app_commands.Choice(name="Tapahtuma: seuran oma tapahtuma (talkoot, kisailta)", value="tapahtuma"),
     app_commands.Choice(name="Kausikooste: kotiradan kausi, rataennätys, seuranmestarit ja kauden pelaajat", value="kausi"),
@@ -257,6 +280,9 @@ class Social(commands.Cog):
         if 0 <= cfg.sponsor_hour <= 23:
             self.sponsor_feature.start()
         self.sponsor_new_check.start()
+        if any(h is not None and 0 <= h <= 23 for h in (cfg.week_forecast_hour, cfg.weekend_forecast_hour)):
+            self.forecast_posts.start()
+        self.weather_history.start()
 
     def schedule(self, now: datetime) -> list[sched.Entry]:
         cfg = self.bot.config
@@ -265,6 +291,8 @@ class Social(commands.Cog):
             ("Viikon tulokset -tarina (su)", sched.next_at(now, cfg.club_week_hour, day_ok=sched.weekdays(6))),
             ("Väyläisännän esittely (viikkarikaudella)",
              sched.next_at(now, cfg.sponsor_hour, day_ok=sched.weekdays(*cfg.sponsor_days))),
+            ("Viikkoennuste (ma)", sched.next_at(now, cfg.week_forecast_hour, day_ok=sched.weekdays(0))),
+            ("Viikonloppuennuste (ke)", sched.next_at(now, cfg.weekend_forecast_hour, day_ok=sched.weekdays(2))),
         ]
 
     async def cog_unload(self) -> None:
@@ -272,6 +300,8 @@ class Social(commands.Cog):
         self.weekly_results.cancel()
         self.sponsor_feature.cancel()
         self.sponsor_new_check.cancel()
+        self.forecast_posts.cancel()
+        self.weather_history.cancel()
 
     @property
     def brand(self) -> Brand:
@@ -386,6 +416,7 @@ class Social(commands.Cog):
             reason="" if status.reason in ("", "suljettu") else status.reason, footer=" · ".join(t for _, t in sources),
             now=now, daylight=daylight_note(now.date(), lat, lng, cfg.timezone) if lat and lng else "",
             sun=sun_times(now.date(), lat, lng, cfg.timezone) if lat and lng else (),
+            note=await self.weather_note(now),
         )
         g = dataclasses.replace(g, sources=tuple(sources))
         story = await render.run(greeting_video, self.brand, g)
@@ -953,12 +984,14 @@ class Social(commands.Cog):
             await interaction.followup.send("Tapahtumaan tarvitaan otsikko ja aika.", ephemeral=True)
             return
         stories, error = await self.build_format(fmt_, paivia=paivia, kisa=kisa, otsikko=otsikko or "", aika=aika or "",
-                                                 paikka=paikka, kuvaus=kuvaus, isanta=isanta or "")
+                                                 paikka=paikka, kuvaus=kuvaus, isanta=isanta or "",
+                                                 publish=target != "esikatselu")
         if not stories:
             await interaction.followup.send(error, ephemeral=True)
             return
         # tervehdykset ja kävijäraportit kelikanavalle, muut tuloskanavalle
-        channel = "social" if fmt_ in ("keli", "juhla", "kavijat_viikko", "kavijat_kk", "kavijat_kausi") else "results"   # kausi: tuloskanava
+        channel = "social" if fmt_ in ("keli", "juhla", "kavijat_viikko", "kavijat_kk", "kavijat_kausi", "viikkoennuste",
+                                       "viikonloppuennuste") else "results"   # kausi: tuloskanava
         feed = fmt_ in ("viikkari", "kavijat_kk", "kavijat_kausi", "yhteistyo", "yhteistyo_vuosi", "yhteistyo_haku")   # ennakko: vain tarina
         if fmt_ in ("yhteistyo_video", "yhteistyo_netti"):
             target = "esikatselu"     # ladataan käsin (Instagram omalla musiikilla, nettisivu Google Sitesiin)
@@ -979,8 +1012,11 @@ class Social(commands.Cog):
         await interaction.followup.send("\n".join(lines), ephemeral=True)
 
     async def build_format(self, fmt_: str, paivia: int = 14, kisa: str | None = None, otsikko: str = "", aika: str = "",
-                           paikka: str | None = None, kuvaus: str = "", isanta: str = "") -> tuple[list[Story], str]:
-        """Tarinat formaatin mukaan. Palauttaa (tarinat, virheteksti, jos tarinoita ei tullut)."""
+                           paikka: str | None = None, kuvaus: str = "", isanta: str = "",
+                           publish: bool = False) -> tuple[list[Story], str]:
+        """Tarinat formaatin mukaan. Palauttaa (tarinat, virheteksti, jos tarinoita ei tullut).
+
+        `publish` = julkaistaan (ei esikatselu): viikonloppuennusteen sanontakierto etenee."""
         if fmt_ == "yhteistyo":
             return await self.build_sponsor_feature(isanta)
         if fmt_ == "yhteistyo_vuosi":
@@ -1011,6 +1047,11 @@ class Social(commands.Cog):
         if fmt_ == "keli":
             story, _ = await self.build_greeting()
             return [story], ""
+        if fmt_ in ("viikkoennuste", "viikonloppuennuste"):
+            story, reason, state = await self.build_forecast("viikko" if fmt_ == "viikkoennuste" else "viikonloppu")
+            if story is not None and publish and state:
+                await self.db.set_setting(SAYINGS_STATE_KEY, state)
+            return ([story], "") if story else ([], reason)
         if fmt_ == "juhla":
             return [await self.build_holiday(upcoming=True)], ""
         if fmt_ == "viikko":
@@ -1246,9 +1287,12 @@ class Social(commands.Cog):
         # Juhlapäivänä juhlatervehdys kelitervehdyksen sijaan, kelistä riippumatta.
         holiday = await self.build_holiday(now.date())
         story, nice = (holiday, True) if holiday is not None else await self.build_greeting()
+        if holiday is not None:
+            await self.post_weather_note(now)          # juhlatervehdyksessä ei ole tilastoriviä: erikseen Discordiin
         if not nice:
             log.info("Kelitervehdys ohitettu tänään: liian kylmä, ukkosta tai kova tuuli")
             await self.db.set_setting(SKIPPED_GREETING_KEY, today)
+            await self.post_weather_note(now)          # esim. vuoden kylmin päivä: tervehdystä ei tehdä, rivi silti
             return False
         # Yrityksen alkuhetki talteen ennen julkaisua: seuraava yritys tarkistaa Instagramista,
         # onko tämän hetken jälkeen tullut tarina (eli menikö tämä yritys sittenkin läpi).
@@ -1294,6 +1338,143 @@ class Social(commands.Cog):
             await self.bot.send_to("admin", content=text)
         except Exception:
             log.warning("Ylläpidon ilmoitus epäonnistui: %s", text)
+
+    # -------------------------------------------------------------- #
+    # Säätilastot, viikko- ja viikonloppuennuste (weather_stats.py, sayings.py)
+    # -------------------------------------------------------------- #
+    async def load_sayings(self) -> "sayings_mod.Sayings":
+        """Sanontatiedosto (WEATHER_SAYINGS). Uusista virheistä kerrotaan ylläpidolle kerran."""
+        s = await asyncio.to_thread(sayings_mod.load, self.bot.config.weather_sayings)
+        errors = "; ".join(s.errors)
+        if errors != (await self.db.get_setting(SAYINGS_ERRORS_KEY) or ""):
+            await self.db.set_setting(SAYINGS_ERRORS_KEY, errors)
+            if errors:
+                await self._tell_admin(f"Sanontatiedostossa {self.bot.config.weather_sayings} on virheitä "
+                                       f"(rivit ohitettiin): {errors[:1500]}")
+        return s
+
+    async def weather_note(self, now: datetime | None = None) -> str:
+        """Kelitervehdyksen tilastorivi: vuoden ennätys (ennusteen mukaan) ja/tai kalenteripäivä. Tyhjä, jos ei ole."""
+        cfg = self.bot.config
+        now = now or self.bot.now()
+        tz = cfg.timezone
+        parts = []
+        try:
+            first, yesterday = date(now.year, 1, 1), now.date() - timedelta(days=1)
+            rows = await self.db.weather_days(first.isoformat(), yesterday.isoformat())
+            if len(rows) >= (yesterday - first).days + 1:      # historia täydennetty: muuten väärä "ennätys"
+                today = await today_values(self.bot.http_client, cfg.weather_place, cfg.weather_rain_place, now, tz)
+                parts.append(record_line(today, [DayValues.from_row(r) for r in rows]))
+            elif rows or yesterday >= first:
+                log.info("Säähistoria vielä vajaa (%d päivää): ei ennätysriviä tänään", len(rows))
+        except Exception as exc:     # noqa: BLE001 - tilastorivi ei saa estää tervehdystä
+            log.warning("Säätilastoa ei saatu: %s", exc)
+        keys = calendar_keys(now.date(), tz)
+        if keys:
+            lat, lng = cfg.home_latlon
+            parts.append(sayings_mod.calendar_line(await self.load_sayings(), keys,
+                                                   daylight_text(now.date(), lat, lng, tz)))
+        return " ".join(p for p in parts if p)
+
+    async def post_weather_note(self, now: datetime) -> None:
+        """Tilastorivi pelkkänä viestinä Discordin kelikanavalle (kerran päivässä), kun tervehdyksessä sitä ei ole."""
+        today = now.date().isoformat()
+        try:
+            if await self.db.get_setting(WEATHER_NOTE_KEY) == today:
+                return
+            note = await self.weather_note(now)
+            if note and await self.bot.send_to("social", content=note):
+                await self.db.set_setting(WEATHER_NOTE_KEY, today)
+        except Exception as exc:     # noqa: BLE001 - ei saa estää tervehdystä
+            log.warning("Tilastoriviä ei lähetetty: %s", exc)
+
+    def forecast_days_for(self, kind: str, today: date) -> list[date]:
+        """Viikko: tänään ja 6 seuraavaa päivää. Viikonloppu: tuleva pe–su (pe–su aikana loput siitä)."""
+        if kind == "viikko":
+            return [today + timedelta(days=i) for i in range(7)]
+        start = today if today.weekday() >= 4 else today + timedelta(days=4 - today.weekday())
+        return [start + timedelta(days=i) for i in range(7 - start.weekday())]
+
+    async def build_forecast(self, kind: str) -> tuple[Story | None, str, str]:
+        """Viikko- tai viikonloppuennusteen tarina. Palauttaa (tarina, syy jos ei tullut, sanontakierron uusi tila)."""
+        cfg = self.bot.config
+        now = self.bot.now()
+        tz = cfg.timezone
+        days = self.forecast_days_for(kind, now.date())
+        end = datetime.combine(days[-1], datetime.min.time(), tz) + timedelta(hours=23)
+        # Kotiradan koordinaatit (HOME_LATLON, Ahonkylä Metrixin mukaan), otsikkoon radan kylä
+        latlon = cfg.home_latlon
+        place = cfg.home_course.split()[0] if cfg.home_course else cfg.weather_place
+        try:
+            hours = await fetch_hours(self.bot.http_client, cfg.weather_place, now, end, tz, latlon)
+        except Exception as exc:    # noqa: BLE001
+            log.warning("Monen päivän ennustetta ei saatu: %s", exc)
+            return None, f"Ilmatieteen laitokselta ei saatu ennustetta: {exc}", ""
+        forecast = day_forecasts(hours, days, place, cfg.weather_limits)
+        if not forecast:
+            return None, "Ilmatieteen laitoksen ennusteessa ei ollut näitä päiviä.", ""
+        saying, state = "", ""
+        if kind == "viikonloppu":
+            saying, state = sayings_mod.weekend_line(await self.load_sayings(),
+                                                     await self.db.get_setting(SAYINGS_STATE_KEY))
+        story = await render.run(forecast_days_story, self.brand, kind, place, forecast, saying, latlon, True,
+                                 getattr(cfg, "saavideo", ""))
+        return story, "", state
+
+    async def post_forecast(self, kind: str, now: datetime) -> bool:
+        """Julkaisee viikko- tai viikonloppuennusteen tarinana ja Discordin kelikanavalle (kerran päivässä)."""
+        key = FORECAST_LAST_KEYS[kind]
+        today = now.date().isoformat()
+        if await self.db.get_setting(key) == today:
+            return False
+        story, reason, state = await self.build_forecast(kind)
+        if story is None:
+            await self._tell_admin(f"{'Viikko' if kind == 'viikko' else 'Viikonloppu'}ennuste jäi tekemättä: {reason}")
+            return False
+        done = False
+        if self.can_publish():
+            done, _ = await self.publish_story(story)
+        content, file = self._public_message(story)
+        if await self.bot.send_to("social", content=content, files=[file]):
+            done = True
+        if done:
+            await self.db.set_setting(key, today)
+            if state:
+                await self.db.set_setting(SAYINGS_STATE_KEY, state)
+        return done
+
+    # Maanantaina klo WEEK_FORECAST_HOUR viikkoennuste, keskiviikkona klo WEEKEND_FORECAST_HOUR viikonloppuennuste.
+    # Jos botti oli kiinni tai julkaisu epäonnistui, yritetään kerran tunnissa kolmen tunnin ajan.
+    @tasks.loop(minutes=15)
+    async def forecast_posts(self) -> None:
+        cfg = self.bot.config
+        now = self.bot.now()
+        for kind, weekday, hour in (("viikko", 0, cfg.week_forecast_hour),
+                                    ("viikonloppu", 2, cfg.weekend_forecast_hour)):
+            try:
+                if hour is None or not 0 <= hour <= 23 or now.weekday() != weekday:
+                    continue
+                if not hour <= now.hour < hour + FORECAST_WINDOW_HOURS:
+                    continue
+                if await self.db.get_setting(FORECAST_LAST_KEYS[kind]) == now.date().isoformat():
+                    continue
+                slot = f"{kind}:{now.date().isoformat()}:{now.hour}"
+                if await self.db.get_setting(FORECAST_TRY_KEY) == slot:
+                    continue
+                await self.db.set_setting(FORECAST_TRY_KEY, slot)
+                await self.post_forecast(kind, now)
+            except Exception:
+                log.exception("%s epäonnistui", "Viikkoennuste" if kind == "viikko" else "Viikonloppuennuste")
+
+    # Säähistoria vuoden ennätyksiin: puuttuvat päivät eiliseen asti, käynnistyessä ja kuuden tunnin välein.
+    @tasks.loop(hours=6)
+    async def weather_history(self) -> None:
+        cfg = self.bot.config
+        try:
+            await fill_history(self.bot.http_client, self.db, cfg.weather_place, cfg.weather_rain_place,
+                               self.bot.now(), cfg.timezone)
+        except Exception as exc:     # noqa: BLE001 - yritetään uudelleen seuraavalla kierroksella
+            log.warning("Säähistorian täydennys epäonnistui: %s", exc)
 
     # -------------------------------------------------------------- #
     # Viikon tulokset sunnuntai-iltana
@@ -1343,6 +1524,8 @@ class Social(commands.Cog):
     @weekly_results.before_loop
     @sponsor_feature.before_loop
     @sponsor_new_check.before_loop
+    @forecast_posts.before_loop
+    @weather_history.before_loop
     async def _wait_ready(self) -> None:
         await self.bot.wait_until_ready()
 

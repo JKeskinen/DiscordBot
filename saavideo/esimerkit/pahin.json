@@ -1,0 +1,15 @@
+{
+  "kind": "viikko",
+  "title": "Viikon keli Ahonkylässä",
+  "home": {"name": "Ahonkylä", "lat": 62.7568, "lon": 22.7086},
+  "days": [
+    {"label": "Ma 21.12.", "symbol": "ukkonen", "temp": "−25…−12 °C", "wind": "tuulta 14 m/s", "weather": "ukkosta 25 mm"},
+    {"label": "Ti 22.12.", "symbol": "ukkonen", "temp": "−25…−12 °C", "wind": "tuulta 14 m/s", "weather": "ukkosta 25 mm"},
+    {"label": "Ke 23.12.", "symbol": "rantaa", "temp": "−25…−12 °C", "wind": "tuulta 14 m/s", "weather": "ukkosta 25 mm"},
+    {"label": "To 24.12.", "symbol": "lumi", "temp": "−25…−12 °C", "wind": "tuulta 14 m/s", "weather": "ukkosta 25 mm"},
+    {"label": "Pe 25.12.", "symbol": "sade", "temp": "−25…−12 °C", "wind": "tuulta 14 m/s", "weather": "ukkosta 25 mm"}
+  ],
+  "best": "Paras heittopäivä: perjantai, jos sataa vähemmän.",
+  "saying": "Kun pakkanen paukkuu ja ukkonen jyrisee samana päivänä, kiekko kannattaa pitää lämpimässä taskussa ja heittää vain lyhyitä puttiharjoituksia kotiradan suojassa.",
+  "sources": ["Sää: Ilmatieteen laitos", "Kartta: EuroGeographics, MML"]
+}
