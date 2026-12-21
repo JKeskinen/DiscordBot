@@ -19,7 +19,7 @@ ja kartta käännetään ohjelman sisään, joten ohjelma ei tarvitse ajon aikan
 ```json
 {
   "kind": "viikko",
-  "title": "Viikon keli Ahonkylässä",
+  "title": "VIIKON SÄÄ",
   "home": {"name": "Ahonkylä", "lat": 62.7568, "lon": 22.7086},
   "days": [
     {"label": "Ma 21.12.", "symbol": "rantaa", "temp": "0…+2 °C", "wind": "tuulta 3 m/s", "weather": "räntää 11 mm"}
