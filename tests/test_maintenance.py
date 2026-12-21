@@ -1,4 +1,5 @@
 """/botti-komennon apuneuvot: git pull, uuden koodin tarkistus ja uudelleenkäynnistys."""
+import os
 import subprocess
 import sys
 import threading
@@ -174,3 +175,19 @@ async def test_ensure_requirements_nothing_to_do(repos, monkeypatch):
     calls = fake_pip(monkeypatch)
     assert await maintenance.ensure_requirements() == (True, None)
     assert not calls
+
+
+def test_successor_does_not_inherit_settings_read_from_files(monkeypatch, tmp_path):
+    """Uusi kopio lukee asetukset itse: vanhan asetustiedoston DB_PATH ei saa jäädä voimaan (20.12.2026).
+
+    Myös silloin, kun tämä botti peri vanhat arvot jo omalta edeltäjältään (vanhan version uudelleenkäynnistys).
+    """
+    (tmp_path / "asetukset.env").write_text("DB_PATH=data/lakeusbot.sqlite3\nCLUB_WEEK_HOUR=20\n")
+    monkeypatch.setattr(maintenance, "REPO_DIR", tmp_path)
+    monkeypatch.setenv("DB_PATH", "data/test2.sqlite3")      # peritty edeltäjältä
+    monkeypatch.setenv("MUU_MUUTTUJA", "pysyy")
+    maintenance.remember_start_env()
+    monkeypatch.setenv("CLUB_WEEK_HOUR", "20")               # kuten load_dotenv tässä prosessissa
+    env = maintenance.successor_env()
+    assert "DB_PATH" not in env and "CLUB_WEEK_HOUR" not in env
+    assert env["MUU_MUUTTUJA"] == "pysyy" and env.get("PATH") == os.environ.get("PATH")

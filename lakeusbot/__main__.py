@@ -102,6 +102,7 @@ def main() -> None:
     parser.add_argument(maintenance.WAIT_FLAG, dest="wait_lock", action="store_true",
                         help="odota (enintään 2 min), että edellinen botti sammuu")
     args = parser.parse_args()
+    maintenance.remember_start_env()   # ennen .env-tiedostojen lukua: uusi kopio lukee asetukset itse
 
     install_missing_requirements()
     from .bot import LakeusBot
@@ -112,24 +113,29 @@ def main() -> None:
     from . import render
     render.configure(config.db_path.parent / "logs")   # videoprosessin loki: data/logs/videot.log
 
-    from .dbfiles import migrate_legacy_name
-    try:   # data/test2.sqlite3 -> data/lakeusbot.sqlite3 (kerran, vanhan botin sammuttua)
+    from .dbfiles import LEGACY_NAME, migrate_legacy_name
+    wait = 120 if args.wait_lock else 0
+    lock = None
+    try:
+        if not args.scrape_only:
+            # Yksi botti kerrallaan: kiinteä lukko data/botti.lock tietokannan nimestä riippumatta.
+            lock = instance_lock.InstanceLock([instance_lock.acquire_instance(wait)])
+        # data/test2.sqlite3 -> data/lakeusbot.sqlite3 (kerran, vanhan botin sammuttua)
         migrate_legacy_name(config.db_path, wait=args.wait_lock)
+        if lock is not None:
+            # Myös tietokantojen omat lukot: vanhan version botti lukitsee vain test2.sqlite3.lock:n.
+            lock.handles += instance_lock.acquire_databases(
+                [config.db_path] + ([config.db_path.with_name(LEGACY_NAME)]
+                                    if str(config.db_path) != ":memory:" else []), wait)
     except instance_lock.AlreadyRunning as exc:
+        if lock is not None:
+            lock.close()
         logging.getLogger("lakeusbot").error("%s", exc)
         raise SystemExit(str(exc)) from None
 
     if args.scrape_only:
         asyncio.run(scrape_only(config))
         return
-    try:
-        if args.wait_lock:
-            lock = instance_lock.acquire_wait(config.db_path, timeout=120)
-        else:
-            lock = instance_lock.acquire(config.db_path)
-    except instance_lock.AlreadyRunning as exc:
-        logging.getLogger("lakeusbot").error("%s", exc)
-        raise SystemExit(str(exc)) from None
     bot = LakeusBot(config)
     bot.instance_lock = lock  # lukko pysyy voimassa niin kauan kuin botti on käynnissä
     bot.run(config.token, log_handler=None)  # lokitus on jo asetettu yllä
