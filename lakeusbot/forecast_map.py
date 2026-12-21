@@ -38,7 +38,7 @@ def load() -> dict:
 
 
 @lru_cache(maxsize=8)
-def projection(box: tuple[int, int, int, int]) -> "Projection":
+def projection(box: tuple[int, int, int, int]) -> Projection:
     return Projection(box)
 
 
