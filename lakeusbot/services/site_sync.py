@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import quote
 
@@ -152,9 +153,13 @@ class SiteSheet:
                     "sheetId": p.get("sheetId", 0), "dimension": "ROWS", "length": needed - have}}]})
 
     async def table(self, tab: str) -> tuple[list[str], list[list]]:
-        """(sarakkeet, datarivit). Heittää SiteSyncErrorin, jos vaadittu sarake puuttuu."""
+        """(sarakkeet, datarivit). Heittää SiteSyncErrorin, jos vaadittu sarake puuttuu tai otsikko on kahdesti."""
         values = await self.read(tab)
-        header = [str(h).strip() for h in values[0]] if values else []
+        # Otsikoton sarake saa nimen numerostaan, jotta sen tiedot pysyvät oikealla rivillä.
+        width = max(map(len, values), default=0)
+        header = [str(_at(values[0], i)).strip() or f"#{i}" for i in range(width)]
+        if double := sorted({h for h in header if header.count(h) > 1}):
+            raise SiteSyncError(f"Välilehdellä {tab} on sama otsikko kahdesti: {', '.join(double)}")
         missing = [c for c in COLUMNS[tab] if c not in header]
         if missing:
             raise SiteSyncError(f"Välilehdeltä {tab} puuttuu sarakkeita: {', '.join(missing)}")
@@ -163,9 +168,14 @@ class SiteSheet:
     # ------------------------------------------------------------------ #
     # Välilehdet
     # ------------------------------------------------------------------ #
-    async def replace(self, tab: str, rows: list[dict]) -> bool:
-        """Korvaa välilehden rivit 2…N. Palauttaa False, jos sisältö oli jo sama (ei kirjoitusta)."""
+    async def replace(self, tab: str, rows: list[dict], merge: Callable[[list[dict]], list[dict]] | None = None) -> bool:
+        """Korvaa välilehden rivit 2…N. Palauttaa False, jos sisältö oli jo sama (ei kirjoitusta).
+
+        `merge` saa välilehden nykyiset rivit ja palauttaa kaikki kirjoitettavat rivit (hallituksen rivit mukana).
+        """
         header, old = await self.table(tab)
+        if merge is not None:
+            rows = merge([{name: _at(r, i) for i, name in enumerate(header)} for r in old])
         new = [[_cell(row.get(name)) for name in header] for row in rows]
         blank = [""] * len(header)
         new += [blank] * (len(old) - len(new))          # vanhat ylijäävät rivit tyhjiksi samalla kirjoituksella

@@ -338,6 +338,47 @@ async def test_empty_database_does_not_clear_competitions(cog, sheets):
     assert sheets.dicts(site_sync.COMPETITIONS) == []
 
 
+async def test_manual_competitions_are_kept_until_played(cog, sheets):
+    tab = site_sync.COMPETITIONS
+    sheets.tabs[tab] = [[*site_sync.COLUMNS[tab], "oma"],
+                        ["", 46511, "", 0.75, "Viikkarien avaus", "koti", "Ahonkylä", "", 72, "", "", "muistio"],  # 4.5.2027 klo 18
+                        ["sm-2027", "2027-06-05", "2027-06-06", "", "SM-osakilpailu", "isot"],
+                        ["suunnitelma", "2026-12-22", "2026-12-23", "", "Vielä käynnissä", "isot"],
+                        ["", "22.12.2026", "", "", "Mennyt", "koti"],
+                        ["", "kesällä", "", "", "Päivä auki", "koti"],
+                        [111, "2027-01-01", "", "", "Vanha Metrix-kisa", "koti"], ["222", "2027-01-01", "", "", "Toinen", "koti"]]
+    await cog.db.upsert_competitions([Competition(
+        id="9", name="Ahonkylän viikkarit", url="https://discgolfmetrix.com/9", kind=Kind.VIIKKOKISA, tier="Weekly",
+        start_at=NOW + timedelta(days=1), course="Ahonkylä Disc Golf", region="Etelä-Pohjanmaa")], NOW)
+    await cog.sync("kisat")
+    rows = sheets.dicts(tab)
+    assert [r["nimi"] for r in rows] == ["Vielä käynnissä", "Ahonkylän viikkarit", "Viikkarien avaus", "SM-osakilpailu", "Päivä auki"]
+    assert (rows[2]["pvm"], rows[2]["kello"], rows[2]["maksimi"], rows[2]["oma"]) == ("2027-05-04", "18:00", 72, "muistio")
+    assert "ei muutoksia" in (await cog.sync("kisat"))["kisat"] and len(sheets.writes) == 1
+
+
+def test_manual_competition_with_odd_dates_is_kept():
+    def merge(pvm, loppu_pvm="", kello=""):
+        return site_data.merge_competitions([], [{"metrix_id": "", "nimi": "Kisa", "pvm": pvm, "loppu_pvm": loppu_pvm,
+                                                  "kello": kello, "paivitetty": ""}], NOW.date())
+    assert merge(2027)[0]["pvm"] == "2027" and merge(20270504)[0]["pvm"] == "20270504"
+    assert merge("2027-05-04", kello=18)[0]["kello"] == "18"
+    assert merge("2027-06-05", "2026-06-06")                 # loppupäivän kirjoitusvirhe ei poista kisaa
+    assert merge("2026-12-22", "24.12.")                     # loppupäivää ei tunnisteta
+    assert merge("2026-12-23") and not merge("2026-12-22")
+
+
+async def test_header_twice_is_an_error_and_unnamed_column_moves_with_row(sheets):
+    tab = site_sync.DISCS
+    sheets.tabs[tab][0].append("")
+    sheets.tabs[tab].append(["b"] + [""] * 5 + ["muistio b"])
+    await sheets.client.replace(tab, [{"kiekko_id": "a"}], merge=lambda old: [{"kiekko_id": "a"}, *old])
+    assert [r[6] for r in sheets.tabs[tab][1:]] == ["", "muistio b"]
+    sheets.tabs[tab][0] += ["vari"]
+    with pytest.raises(site_sync.SiteSyncError, match="kahdesti: vari"):
+        await sheets.client.replace(tab, [])
+
+
 async def test_report_waits_in_queue_until_google_answers(cog, sheets):
     sheets.fail = 503
     await cog.add_report(comp("2"), results(), "Otsikko\n\nKiitos kaikille!", [])

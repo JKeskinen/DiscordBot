@@ -7,7 +7,7 @@ päivä: vapaassa kuvauksessa voi olla omistajan nimi (Juhon päätös 23.12.202
 from __future__ import annotations
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -83,6 +83,48 @@ def competition_rows(groups: dict[str, list["CompRow"]], checked: dict[str, date
                 "metrix_url": c.url,
             }))
     return [row for _, _, row in sorted(found, key=lambda x: x[:2])]
+
+
+def _sheet_text(value, fmt: str) -> str:
+    """Käsin kirjoitettu päivä tai kellonaika tekstinä. Google antaa päivämääräsolun lukuna: päiviä 30.12.1899:stä.
+
+    Muu luku (esim. vuosi 2027 tai tunti 18) jää sellaisenaan tekstiksi.
+    """
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if number and (0 <= value < 1 if fmt == "%H:%M" else 40000 <= value < 60000):      # 40000 = 2009, 60000 = 2064
+        return f"{datetime(1899, 12, 30) + timedelta(minutes=round(value * 1440)):{fmt}}"
+    return str("" if value is None else value).strip()
+
+
+def _sheet_date(text: str) -> date | None:
+    for fmt in ("%Y-%m-%d", "%d.%m.%Y"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def merge_competitions(rows: list[dict], old: list[dict], today: date) -> list[dict]:
+    """Botin kisat ja käsin lisätyt tulevat kisat alkamisjärjestyksessä.
+
+    Käsin lisätty = metrix_id on tyhjä tai muu kuin pelkkä numero (Juhon päätös 23.12.2026). Rivi säilyy
+    sellaisenaan ja poistuu, kun kisapäivä on mennyt. Jos päivää ei voi tulkita, rivi säilyy, kunnes se poistetaan käsin.
+    """
+    kept = []
+    for row in old:
+        comp_id = row.get("metrix_id")
+        if isinstance(comp_id, (int, float)) or str(comp_id or "").strip().isdigit():
+            continue                                    # botin rivi
+        if not any(str(v).strip() for v in row.values()):
+            continue
+        row = {**row, "pvm": _sheet_text(row.get("pvm"), "%Y-%m-%d"),
+               "loppu_pvm": _sheet_text(row.get("loppu_pvm"), "%Y-%m-%d"), "kello": _sheet_text(row.get("kello"), "%H:%M"),
+               "paivitetty": _sheet_text(row.get("paivitetty"), "%Y-%m-%d %H:%M")}
+        dates = [_sheet_date(row[name]) for name in ("pvm", "loppu_pvm") if row[name]]
+        if not dates or None in dates or max(dates) >= today:
+            kept.append(row)
+    return sorted(rows + kept, key=lambda r: (_sheet_date(r["pvm"]) or date.max, r["kello"].zfill(5)))
 
 
 # ------------------------------------------------------------------ #

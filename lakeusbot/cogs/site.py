@@ -99,7 +99,9 @@ class Site(commands.Cog):
             return "ei tulevia kisoja tietokannassa, taulukkoa ei muutettu."
         groups, _ = await load_groups(self.db, self.bot.config, now - timedelta(days=RUNNING_DAYS), now)
         rows = site_data.competition_rows(groups, await self.db.signups_checked(), now.date())
-        return self._done(await self.sheet.replace(site_sync.COMPETITIONS, rows), f"{len(rows)} kisaa")
+        changed = await self.sheet.replace(site_sync.COMPETITIONS, rows,
+                                           merge=lambda old: site_data.merge_competitions(rows, old, now.date()))
+        return self._done(changed, f"{len(rows)} kisaa Metrixistä")
 
     async def _kiekot(self, force: bool) -> str:
         rows = site_data.disc_rows(await self.db.found_discs(limit=100_000), self.bot.config.timezone)

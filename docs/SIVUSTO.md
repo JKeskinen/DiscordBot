@@ -31,16 +31,17 @@ Jos vastaus on 403, kohta 1 tai 2 puuttuu.
 - `Tila_ja_Asetukset`: rivit, joiden `lahde` on jokin muu kuin `bot`. Jos hallitus haluaa kirjoittaa esimerkiksi säätekstin itse, rivin `lahde` vaihdetaan arvoksi `hallitus`.
 - `Raportit`: hallituksen omat rivit. Botin raportista säilyvät sarakkeet `julkaistu` ja `kuvat`, joten raportin voi piilottaa arvolla `FALSE` ja siihen voi lisätä kuvia.
 - `Vaylat`: muut sarakkeet.
+- `Kisat`: käsin lisätyt kisat, joiden `metrix_id` on tyhjä tai muu kuin pelkkä numero (esim. `suunnitelma-1`). Ne säilyvät, kunnes kisapäivä on mennyt. Kirjoita päivä muodossa `2027-05-04` tai `4.5.2027`: jos botti ei tunnista päivää, rivi pysyy, kunnes poistat sen. Kaavat muuttuvat arvoiksi. Kun kisa on lisätty Metrixiin, poista käsin lisätty rivi, ettei kisa näy kahdesti.
 
-`Kisat`, `Loytokiekot` ja `Kavijat` ovat kokonaan botin välilehtiä. Käsin tehdyt muutokset korvautuvat niissä.
+`Loytokiekot` ja `Kavijat` ovat kokonaan botin välilehtiä, samoin `Kisat`-välilehden Metrix-kisat. Käsin tehdyt muutokset korvautuvat niissä.
 
-Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä botti etsii sarakkeet otsikkorivin nimillä. Otsikoita ei saa nimetä uudelleen eikä poistaa. Omiin sarakkeisiin kirjoitetut tiedot säilyvät vain välilehdillä `Tila_ja_Asetukset`, `Raportit` ja `Vaylat`.
+Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä botti etsii sarakkeet otsikkorivin nimillä. Otsikoita ei saa nimetä uudelleen eikä poistaa, eikä samaa otsikkoa saa olla kahdessa sarakkeessa. Omiin sarakkeisiin kirjoitetut tiedot säilyvät vain välilehdillä `Tila_ja_Asetukset`, `Raportit` ja `Vaylat` sekä käsin lisätyillä kisoilla.
 
 ## Kun jokin ei vastaa
 
 - **Google ei vastaa:** muu botti toimii normaalisti. Viikkariraportti jää jonoon, ja botti yrittää uudelleen 3 tunnin välein.
 - **frisbeegolfradat.fi ei vastaa:** radan tilaa ei muuteta, vaan edellinen tieto jää näkyviin.
-- **Metrixin haku ei ole tuottanut yhtään kisaa:** `Kisat`-välilehteä ei tyhjennetä. Jos muualla Suomessa on kisoja mutta näissä neljässä ryhmässä ei, välilehti on tyhjä.
+- **Metrixin haku ei ole tuottanut yhtään kisaa:** `Kisat`-välilehteä ei tyhjennetä. Jos muualla Suomessa on kisoja mutta näissä neljässä ryhmässä ei, välilehdellä ovat vain käsin lisätyt kisat.
 - **Ennustetta ei ole (esim. illalla):** sääkentät tyhjennetään, jotta sivu ei näytä vanhaa säätä.
 
 - **Kisa poistetaan Metrixistä:** kisa jää sivulle ja kalentereihin alkamispäiväänsä asti.
