@@ -282,7 +282,7 @@ async def test_errors_are_clear(sheets):
 # Cog
 # ------------------------------------------------------------------ #
 class FakeSocial:
-    status, course = CourseStatus(False, "talvikausi", "talvi"), object()
+    status, course = CourseStatus(False, "talvikausi", "talvi"), SimpleNamespace(slug="ahonkyla-discgolf")
 
     async def course_status(self):
         return self.status, self.course
@@ -319,6 +319,8 @@ async def test_unknown_course_status_is_not_published(cog, sheets):
     assert "ei saatu" in (await cog.sync("tila"))["tila"]
     rows = {r["avain"]: r["arvo"] for r in sheets.dicts(site_sync.STATUS)}
     assert rows["rata_tila"] == "kiinni"
+    social.course = SimpleNamespace(slug="")                     # vastaus tuli, mutta ilman radan tietoja
+    assert "ei saatu" in (await cog.sync("tila"))["tila"]
     social.status = CourseStatus(True, source="ylläpitäjä")
     await cog.sync("tila")
     assert {r["avain"]: r["arvo"] for r in sheets.dicts(site_sync.STATUS)}["rata_tila"] == "auki"
@@ -344,6 +346,15 @@ async def test_report_waits_in_queue_until_google_answers(cog, sheets):
     sheets.fail = 0
     assert "lisätty" in (await cog.sync("raportit"))["raportit"]
     assert await cog._pending() == [] and sheets.dicts(site_sync.REPORTS)[0]["id"] == "metrix_2"
+
+
+async def test_report_is_queued_when_key_is_missing(cog, sheets):
+    key, cog.sheet.key_file = cog.sheet.key_file, "puuttuu.json"
+    await cog.add_report(comp("2"), results(), "Otsikko\n\nKiitos kaikille!", [])
+    assert len(await cog._pending()) == 1 and not cog._tasks
+    cog.sheet.key_file = key
+    await cog.sync("raportit")
+    assert sheets.dicts(site_sync.REPORTS)[0]["id"] == "metrix_2"
 
 
 async def test_found_disc_goes_to_site_and_leaves_when_returned(cog, sheets):
@@ -376,12 +387,13 @@ async def test_visitors_once_a_day_and_once_in_winter(cog, sheets):
     old = cog.bot.get_cog
     cog.bot.get_cog = lambda name: visitors if name == "Visitors" else old(name)
     for now in (datetime(2026, 10, 31, 9, tzinfo=TZ), datetime(2026, 10, 31, 12, tzinfo=TZ), datetime(2026, 11, 1, 9, tzinfo=TZ),
-                datetime(2026, 11, 2, 9, tzinfo=TZ), datetime(2027, 1, 5, 9, tzinfo=TZ), datetime(2027, 4, 1, 9, tzinfo=TZ)):
+                datetime(2026, 11, 7, 9, tzinfo=TZ), datetime(2026, 11, 8, 9, tzinfo=TZ),
+                datetime(2027, 1, 5, 9, tzinfo=TZ), datetime(2027, 4, 1, 9, tzinfo=TZ)):
         cog.bot.now = lambda now=now: now
         await cog.sync("kavijat")
-    assert len(reads) == 3                                        # 31.10., 1.11. ja 1.4.
+    assert len(reads) == 4                                        # 31.10., 1.11., 7.11. ja 1.4.
     await cog.sync("kavijat", force=True)
-    assert len(reads) == 4
+    assert len(reads) == 5
 
 
 async def test_not_configured_is_silent(cog):

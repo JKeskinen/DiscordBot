@@ -97,12 +97,13 @@ def split(rows: list["CompRow"], home_course: str, home_region: str,
     return out
 
 
-async def load_groups(db, cfg, start: datetime, now: datetime) -> dict[str, list["CompRow"]]:
-    """Kisat tietokannasta ryhmittäin: Google-kalenterit ja nettisivun taulukko käyttävät samaa listaa."""
+async def load_groups(db, cfg, start: datetime, now: datetime) -> tuple[dict[str, list["CompRow"]], int]:
+    """(kisat ryhmittäin, aikavälin kisoja tietokannassa yhteensä). Google-kalenterit ja nettisivun taulukko
+    käyttävät samaa listaa. Yhteismäärä 0 = haku ei ole tuottanut mitään: silloin ei poisteta mitään."""
     # Kaikki aikavälin kisat ilman rajaa: kesällä niitä on yli tuhat, ja raja tyhjensi kalenterit.
     rows = await db.upcoming(start, now + timedelta(days=cfg.calendar_days), limit=100_000)
     # Kierrokset pois, kun pääkisa on listalla.
-    return split(drop_event_rounds(rows), cfg.home_course, cfg.home_region, tuple(cfg.big_names))
+    return split(drop_event_rounds(rows), cfg.home_course, cfg.home_region, tuple(cfg.big_names)), len(rows)
 
 
 def parse_calendars(spec: str) -> dict[str, str]:

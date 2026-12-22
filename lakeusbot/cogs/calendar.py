@@ -56,13 +56,12 @@ class Calendar(commands.Cog):
         """Päivittää kalenterit. Palauttaa {kalenteri: (kisoja, lisättyjä/päivitettyjä, poistettuja)}."""
         cfg = self.bot.config
         now = self.bot.now()
-        groups = await load_groups(self.bot.db, cfg, now - timedelta(days=1), now)
-        rows = [r for group in groups.values() for r in group]
+        groups, total = await load_groups(self.bot.db, cfg, now - timedelta(days=1), now)
         out = {}
         for key, cal in self.calendars().items():
             existing = await cal.bot_events()
             upserts, deletes = plan(groups[key], existing, now, cfg.timezone.key)
-            if not rows:
+            if not total:
                 # Tyhjä tietokanta tai haku ei tuottanut mitään: ei poisteta kalentereista mitään.
                 log.warning("Kalenteri %s: ei kisoja tietokannassa, poistoja ei tehdä", key)
                 deletes = []

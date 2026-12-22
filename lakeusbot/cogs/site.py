@@ -5,7 +5,7 @@ Botti päivittää Google-taulukon LakeusSiteData (SITE_SHEET_ID) 3 tunnin väle
     kisat       tulevat kisat samoista neljästä ryhmästä kuin Google-kalenterit
     kiekot      palauttamattomat löytökiekot (vain malli, väri, väylä ja päivä)
     isannat     väyläisännät ja logotiedostot
-    kavijat     kävijälaskurin kooste kerran päivässä (talvitauolla vain kerran)
+    kavijat     kävijälaskurin kooste kerran päivässä (talvitauolla vain marraskuun alussa)
     raportit    raportit, joiden vienti ei ole vielä onnistunut
 
 Lisäksi heti, kun jokin muuttuu: /rata aseta, /rataennatys aseta ja poista, uusi tai palautettu löytökiekko,
@@ -80,7 +80,8 @@ class Site(commands.Cog):
         social = self.bot.get_cog("Social")
         if social is not None:
             status, course = await social.course_status()
-            if course is not None or status.source == "ylläpitäjä":
+            known = course is not None and course.slug     # tyhjä vastaus ei ole tieto avoimesta radasta
+            if known or status.source == "ylläpitäjä":
                 values |= site_data.course_values(status)
             else:                         # frisbeegolfradat.fi ei vastannut: tilaa ei tiedetä, vanha tieto jää
                 note = " Radan tilaa ei saatu, joten sitä ei muutettu."
@@ -96,7 +97,7 @@ class Site(commands.Cog):
         # onnistunut, eikä sivua tyhjennetä. Jos muualla on kisoja mutta näissä ryhmissä ei, lista on oikeasti tyhjä.
         if not await self.db.upcoming(now, now + timedelta(days=self.bot.config.calendar_days), limit=1):
             return "ei tulevia kisoja tietokannassa, taulukkoa ei muutettu."
-        groups = await load_groups(self.db, self.bot.config, now - timedelta(days=RUNNING_DAYS), now)
+        groups, _ = await load_groups(self.db, self.bot.config, now - timedelta(days=RUNNING_DAYS), now)
         rows = site_data.competition_rows(groups, await self.db.signups_checked(), now.date())
         return self._done(await self.sheet.replace(site_sync.COMPETITIONS, rows), f"{len(rows)} kisaa")
 
@@ -118,7 +119,9 @@ class Site(commands.Cog):
             return "kävijälaskuria ei ole asetettu."
         today = self.bot.now().date()
         last = await self.db.get_setting(VISITORS_KEY) or ""
-        winter_done = today.month in WINTER_MONTHS and bool(last) and int(last[5:7]) in WINTER_MONTHS
+        # Marraskuun alku viedään vielä päivittäin: lokakuun viimeinen päivä voi tulla laskurista myöhässä.
+        winter = today.month in WINTER_MONTHS and not (today.month == 11 and today.day <= 7)
+        winter_done = winter and bool(last) and int(last[5:7]) in WINTER_MONTHS
         if not force and (last == today.isoformat() or winter_done):
             return "jo viety."            # kerran päivässä, talvitauolla (laskuri pois) kerran talvessa
         rows = site_data.visitor_rows(await visitors.days(), today)
@@ -179,7 +182,7 @@ class Site(commands.Cog):
 
     async def add_report(self, row, results, report: str, hosts) -> None:
         """Viikkariraportti jonoon ja vienti taustalla. Uusi raportti voi muuttaa myös rataennätystä."""
-        if not self.sheet.configured:
+        if not self.sheet.sheet_id:       # jonoon myös, kun avain puuttuu: raportti menee sivulle, kun avain on kunnossa
             return
         item = site_data.report_row(row, results, report, hosts)
         async with self._queue:

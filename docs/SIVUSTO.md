@@ -24,7 +24,7 @@ Jos vastaus on 403, kohta 1 tai 2 puuttuu.
 | `Loytokiekot` | Palauttamattomat kiekot: malli, väri, väylä ja löytöpäivä | Heti, kun kiekko ilmoitetaan tai palautetaan |
 | `Raportit` | Kotiradan viikkariraportti ja luokkien kolme parasta | Heti, kun botti julkaisee raportin |
 | `Vaylat` | Vain sarakkeet `isanta` ja `logo_tiedosto` väyläisäntien kansiosta | 3 h välein |
-| `Kavijat` | Kauden kävijät, ennätykset ja viikot (laskurin luku jaettuna kahdella) | Kerran päivässä, talvitauolla kerran |
+| `Kavijat` | Kauden kävijät, ennätykset ja viikot (laskurin luku jaettuna kahdella) | Kerran päivässä 7.11. asti, sen jälkeen talvitauolla (marras–maaliskuu) vain, jos kävijöitä ei ole vielä viety |
 
 ## Mihin botti ei koske
 
@@ -42,6 +42,8 @@ Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä bo
 - **frisbeegolfradat.fi ei vastaa:** radan tilaa ei muuteta, vaan edellinen tieto jää näkyviin.
 - **Metrixin haku ei ole tuottanut yhtään kisaa:** `Kisat`-välilehteä ei tyhjennetä. Jos muualla Suomessa on kisoja mutta näissä neljässä ryhmässä ei, välilehti on tyhjä.
 - **Ennustetta ei ole (esim. illalla):** sääkentät tyhjennetään, jotta sivu ei näytä vanhaa säätä.
+
+- **Kisa poistetaan Metrixistä:** kisa jää sivulle ja kalentereihin alkamispäiväänsä asti.
 
 ## Kenttien muoto
 

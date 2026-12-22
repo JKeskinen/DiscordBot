@@ -49,8 +49,9 @@ Tiedot kulkevat nettisivuille seuran Google-taulukon kautta. Vain julkaistavat t
 
 Botti tekee seuran Instagram-tiliä varten kuvia ja videoita tulevista kisoista,
 seuran tapahtumista, säästä, kävijämääristä ja väyläisännistä (`/julkaisu`). Osa niistä julkaistaan myös
-seuran Facebook-sivulla. Kotiradan viikkarin tuloksissa ja kausikoosteessa näkyy parhaiten sijoittuneiden
-pelaajien nimiä ja tuloksia. Seuran pistekisa ja viestit voitoista ja holareista näkyvät vain Discord-palvelimella.
+seuran Facebook-sivulla. Pelaajien nimiä ja tuloksia näkyy kotiradan viikkarin tuloksissa, kausikoosteessa,
+seuran jäsenten viikon tuloksissa (myös voitot) ja kisapäivän julkaisuissa. Tiedot ovat samat kuin julkisissa
+Metrix-tuloksissa.
 
 ## Säilytys ja luovutus
 
