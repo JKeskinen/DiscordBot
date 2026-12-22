@@ -2,8 +2,8 @@
 # Käyttö: python googleSites/vaylaisannat_logot/gen_logot.py   -> kirjoittaa upotuskoodi.html samaan kansioon
 # Logot: logot/vayla_N_Nimi.png, järjestys väylänumeron mukaan. Logoja ei muokata: ne asetetaan sellaisinaan
 # valkoiselle pohjalle ja vain tyhjät reunat rajataan pois.
-# Kaksi logoa rinnakkain, kaikki mitat vw-yksiköissä: Google Sites säilyttää upotuksen kuvasuhteen mobiilissa,
-# joten korkeus on aina noin 1,35 × leveys.
+# Vaakamuoto: viisi logoa rinnakkain kahdella rivillä. Kaikki mitat vw-yksiköissä: Google Sites säilyttää upotuksen
+# kuvasuhteen mobiilissa, joten korkeus on aina noin 0,25 × leveys.
 import base64, glob, html, io, os, re
 import numpy as np
 from PIL import Image
@@ -30,10 +30,10 @@ def kuva(p):
 
 CSS = """*{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:#111;overflow:hidden}
-ul{list-style:none;margin:0;padding:3vw;display:grid;grid-template-columns:1fr 1fr;gap:3vw}
-li{height:22.75vw;background:#fff;border-radius:2vw;display:flex;align-items:center;justify-content:center;padding:3.5vw 5vw;box-shadow:0 1vw 3vw rgb(0 0 0/.45)}
+ul{list-style:none;margin:0;padding:2.5vw;display:grid;grid-template-columns:repeat(5,1fr);gap:1.8vw}
+li{height:9vw;background:#fff;border-radius:1.2vw;display:flex;align-items:center;justify-content:center;padding:1.3vw 1.8vw;box-shadow:0 .6vw 1.8vw rgb(0 0 0/.45)}
 img{max-width:100%;max-height:100%;display:block}
-.js li{opacity:0;transform:translateY(4vw) scale(.96);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+.js li{opacity:0;transform:translateY(2vw) scale(.96);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1);transition-delay:calc(var(--i)*70ms)}
 .js li.esiin{opacity:1;transform:none}
 @media(prefers-reduced-motion:reduce){.js li{opacity:1;transform:none;transition:none}}"""
 JS = """{const d=document.documentElement,k=[...document.querySelectorAll('li')];
@@ -41,7 +41,7 @@ if('IntersectionObserver' in window){d.classList.add('js');let kuuli=false;
 const io=new IntersectionObserver(es=>{kuuli=true;for(const e of es)if(e.isIntersecting){e.target.classList.add('esiin');io.unobserve(e.target)}},{rootMargin:'0px 0px -8% 0px',threshold:.2});
 k.forEach(x=>io.observe(x));setTimeout(()=>{if(!kuuli)k.forEach(x=>x.classList.add('esiin'))},2500)}}"""
 
-rivit = [f'<li><img src="{kuva(p)}" alt="{html.escape(nimi)}"></li>' for _, nimi, p in logot()]
+rivit = [f'<li style="--i:{i}"><img src="{kuva(p)}" alt="{html.escape(nimi)}"></li>' for i, (_, nimi, p) in enumerate(logot())]
 out = f"""<!DOCTYPE html>
 <html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>{CSS}</style></head><body>
