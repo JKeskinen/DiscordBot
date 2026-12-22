@@ -275,7 +275,7 @@ def month_report(days: list[Day], year: int, month: int, course: str = "Ahonkyl�
     if visitors < MIN_VISITORS:
         return None
     genitive, inside = place_forms(course)
-    # Pylväät viikoittain (kuun sisällä), esim. "vk 27"
+    # Pylväät viikoittain (kuun sisällä), esim. "vko 27"
     bars: dict[date, float] = {}
     for d in period:
         bars[week_start(d.day)] = bars.get(week_start(d.day), 0) + d.visitors
@@ -301,7 +301,7 @@ def month_report(days: list[Day], year: int, month: int, course: str = "Ahonkyl�
     if earlier and visitors > max(earlier):
         lines.append("Uusi kuukausiennätys!")
     return Report(f"{genitive} rata, {MONTHS[month - 1]} {year}", visitors,
-                  [(f"vk {w.isocalendar()[1]}", v) for w, v in sorted(bars.items())], lines,
+                  [(f"vko {w.isocalendar()[1]}", v) for w, v in sorted(bars.items())], lines,
                   f"Kiitos, että pelaatte {inside}!", f"kavijat-{year}-{month:02d}.png",
                   headline=f"Kuukauden aikana radalla kävi {num(visitors)} kävijää, keskimäärin {average} päivässä.",
                   sub=f"kävijää, keskimäärin {average} päivässä")
@@ -325,7 +325,7 @@ def season_lines(days: list[Day], year: int) -> list[str]:
     weeks = weekly_totals(season)
     if weeks:
         w, v = max(weeks.items(), key=lambda kv: kv[1])
-        lines.append(f"Vilkkain viikko: vk {w.isocalendar()[1]}, {num(v)} kävijää.")
+        lines.append(f"Vilkkain viikko: vko {w.isocalendar()[1]}, {num(v)} kävijää.")
     top = busiest_day(season)
     if top:
         lines.append(f"Ennätyspäivä: {WEEKDAY_NAMES[top.day.weekday()]} {day_month(top.day)}, {num(top.visitors)} kävijää.")
@@ -345,7 +345,7 @@ def season_report(days: list[Day], year: int, course: str = "Ahonkylä", ended: 
         Ahonkylän radan kausi 2026
         Kaudella radalla kävi 9 222 kävijää (13.6.–30.9.).
         Vilkkain kuukausi: heinäkuu, 3 323 kävijää.
-        Vilkkain viikko: vk 25, 1 068 kävijää.
+        Vilkkain viikko: vko 25, 1 068 kävijää.
         Ennätyspäivä: lauantai 4.7., 195 kävijää.
         Suosituin viikonpäivä: keskiviikko.
         Vilkkain kellonaika: klo 20–21.

@@ -97,7 +97,7 @@ def test_month_report(days):
         "Uusi kuukausiennätys!",
         "Kiitos, että pelaatte Ahonkylässä!",
     ]
-    assert report.bars[0][0] == "vk 27"
+    assert report.bars[0][0] == "vko 27"
     # Kesäkuu on kauden ensimmäinen kuukausi: ei edellistä kuukautta eikä kauden summaa erikseen
     june = month_report(days, 2026, 6, COURSE).text
     assert "Toukokuussa" not in june and "Kaudella" not in june
@@ -191,7 +191,7 @@ def test_season_summary_when_counter_is_off(days):
         "Kausi 2026: 9 222 kävijää (13.6.–30.9.), keskimäärin 90 päivässä.",
         "Vilkkain kuukausi: heinäkuu, 3 323 kävijää.",
     ]
-    assert "Vilkkain viikko: vk 25, 1 068 kävijää." in text
+    assert "Vilkkain viikko: vko 25, 1 068 kävijää." in text
     assert status_text(days, COURSE, date(2026, 10, 5)).startswith("Ahonkylän kävijälaskuri, viimeisin tieto")
     report = season_report(days, 2026, COURSE)
     assert report.text.startswith("Ahonkylän radan kausi 2026\nKaudella radalla kävi 9 222 kävijää (13.6.–30.9.).")

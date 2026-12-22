@@ -171,7 +171,7 @@ def visitor_rows(days: list[Day], today: date) -> list[dict]:
         (f"{WEEKDAY_SHORT[top.day.weekday()].capitalize()} {top.day.day}.{top.day.month}.{top.day.year}", top.visitors, True),
     ]
     rows = [("kpi", *k) for k in kpi]
-    rows += [("viikko", f"vk {w.isocalendar()[1]}", v, w == best_week) for w, v in sorted(weekly_totals(season).items())]
+    rows += [("viikko", f"vko {w.isocalendar()[1]}", v, w == best_week) for w, v in sorted(weekly_totals(season).items())]
     return [{"jakso": kind, "label": label, "kavijat": count(value), "ennatys": record, "paivitetty": today.isoformat()}
             for kind, label, value, record in rows]
 
