@@ -58,3 +58,45 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+
+# --- Banneri: sama logorivistö metsätaustalla ja Lakeus Disc Golfin logolla -> banneri.html ---
+def data_uri(p, muoto='WEBP', q=85, maxw=None):
+    im = Image.open(p)
+    im = im.convert('RGBA' if muoto == 'PNG' or im.mode in ('RGBA', 'LA', 'P') else 'RGB')
+    if maxw and im.width > maxw:
+        im = im.resize((maxw, round(im.height * maxw / im.width)), Image.LANCZOS)
+    b = io.BytesIO(); im.save(b, muoto, quality=q, method=6)
+    return f'data:image/{muoto.lower()};base64,' + base64.b64encode(b.getvalue()).decode()
+
+BCSS = CSS.replace('html,body{margin:0;background:#111;overflow:hidden}', '') + """
+html,body{margin:0;background:#0d0e0d;overflow:hidden}
+.banneri{position:relative;padding:3.2vw 2.5vw 2.8vw;background:linear-gradient(180deg,rgb(10 11 10/.55),rgb(10 11 10/.35) 45%,rgb(10 11 10/.8)),url(TAUSTA) center 30%/cover no-repeat}
+.yla{display:flex;flex-direction:column;align-items:center;gap:1.4vw;margin-bottom:2.6vw}
+.yla img{width:40vw;display:block}
+.yla h1{margin:0;font:800 3.2vw/1 'League Spartan',sans-serif;color:#fff;letter-spacing:.08em}
+.yla h1 b{color:#f5c500}
+.banneri ul{padding:0}"""
+
+def banneri():
+    lakeus = os.path.join(D, 'kuvat', 'Lakeus_DG_gradient_nega_vaaka_taustaton.png')
+    tausta = os.path.join(D, 'kuvat', 'tausta_metsa.jpg')
+    css = BCSS.replace('TAUSTA', data_uri(tausta, 'WEBP', 80, 1400))
+    return f"""<!DOCTYPE html>
+<html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=League+Spartan:wght@800&display=swap" rel="stylesheet">
+<style>{css}</style></head><body><div class="banneri">
+<div class="yla"><img src="{data_uri(lakeus, 'WEBP', 92, 1400)}" alt="Lakeus Disc Golf"><h1>VÄYLÄ<b>ISÄNNÄT</b></h1></div>
+<ul aria-label="Ahonkylän radan väyläisännät">
+{chr(10).join(rivit)}
+</ul></div>
+<script>{JS}</script></body></html>
+"""
+
+def main_banneri():
+    p = os.path.join(D, 'banneri.html')
+    open(p, 'w', encoding='utf-8').write(banneri())
+    print(p, os.path.getsize(p) // 1024, 'kt')
+
+if __name__ == '__main__':
+    main_banneri()
