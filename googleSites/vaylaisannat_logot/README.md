@@ -17,4 +17,4 @@ Lisää → Upota → Upota koodi → liitä koodi. Kaikki mitat skaalautuvat la
 
 ## Banneri
 
-Sama skripti tekee myös `banneri.html`:n: Lakeus Disc Golfin logo (`kuvat/Lakeus_DG_gradient_nega_vaaka_taustaton.png`, LOGOMATERIAALIT), otsikko VÄYLÄISÄNNÄT ja logorivistö metsätaustalla (`kuvat/tausta_metsa.jpg`, sama metsä kuin väyläisäntäkorteissa). Korkeus on noin 0,41 × leveys (esim. 1000 px leveä → noin 410 px).
+Sama skripti tekee myös `banneri.html`:n: vain seuran ja radan logot (Lakeus Disc Golf ja Ahonkylä Disc Golf, negatiiviversiot LOGOMATERIAALIT-kansiosta) ja otsikko YHTEISTYÖKUMPPANIT metsätaustalla (`kuvat/tausta_metsa.jpg`, sama metsä kuin väyläisäntäkorteissa). Korkeus on noin 0,26 × leveys (esim. 1000 px leveä → noin 260 px).

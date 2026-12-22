@@ -60,37 +60,44 @@ if __name__ == '__main__':
     main()
 
 
-# --- Banneri: sama logorivistö metsätaustalla ja Lakeus Disc Golfin logolla -> banneri.html ---
+# --- Banneri: vain seuran ja radan logot (Lakeus Disc Golf + Ahonkylä Disc Golf) metsätaustalla -> banneri.html ---
 def data_uri(p, muoto='WEBP', q=85, maxw=None):
     im = Image.open(p)
-    im = im.convert('RGBA' if muoto == 'PNG' or im.mode in ('RGBA', 'LA', 'P') else 'RGB')
+    im = im.convert('RGBA' if im.mode in ('RGBA', 'LA', 'P') else 'RGB')
     if maxw and im.width > maxw:
         im = im.resize((maxw, round(im.height * maxw / im.width)), Image.LANCZOS)
     b = io.BytesIO(); im.save(b, muoto, quality=q, method=6)
     return f'data:image/{muoto.lower()};base64,' + base64.b64encode(b.getvalue()).decode()
 
-BCSS = CSS.replace('html,body{margin:0;background:#111;overflow:hidden}', '') + """
+BCSS = """*{box-sizing:border-box}
 html,body{margin:0;background:#0d0e0d;overflow:hidden}
-.banneri{position:relative;padding:3.2vw 2.5vw 2.8vw;background:linear-gradient(180deg,rgb(10 11 10/.55),rgb(10 11 10/.35) 45%,rgb(10 11 10/.8)),url(TAUSTA) center 30%/cover no-repeat}
-.yla{display:flex;flex-direction:column;align-items:center;gap:1.4vw;margin-bottom:2.6vw}
-.yla img{width:40vw;display:block}
-.yla h1{margin:0;font:800 3.2vw/1 'League Spartan',sans-serif;color:#fff;letter-spacing:.08em}
-.yla h1 b{color:#f5c500}
-.banneri ul{padding:0}"""
+.banneri{height:26vw;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.6vw;background:linear-gradient(180deg,rgb(10 11 10/.5),rgb(10 11 10/.3) 50%,rgb(10 11 10/.75)),url(TAUSTA) center 30%/cover no-repeat}
+.logot{display:flex;align-items:center;gap:4.5vw}
+.logot img{display:block;height:7.5vw;width:auto}
+.logot .ahonkyla{height:8.5vw}
+.viiva{width:.25vw;height:9vw;background:rgb(245 197 0/.8)}
+h1{margin:0;font:800 3vw/1 'League Spartan',sans-serif;color:#fff;letter-spacing:.12em}
+h1 b{color:#f5c500}
+.js .logot,.js h1{opacity:0;transform:translateY(2vw);transition:opacity .9s ease,transform .9s cubic-bezier(.2,.7,.2,1)}
+.js h1{transition-delay:.25s}
+.js .esiin .logot,.js .esiin h1{opacity:1;transform:none}
+@media(prefers-reduced-motion:reduce){.js .logot,.js h1{opacity:1;transform:none;transition:none}}"""
+BJS = """{const d=document.documentElement,b=document.querySelector('.banneri');
+if('IntersectionObserver' in window){d.classList.add('js');let kuuli=false;
+const io=new IntersectionObserver(es=>{kuuli=true;if(es.some(e=>e.isIntersecting)){b.classList.add('esiin');io.disconnect()}},{threshold:.3});
+io.observe(b);setTimeout(()=>{if(!kuuli)b.classList.add('esiin')},2500)}}"""
 
 def banneri():
-    lakeus = os.path.join(D, 'kuvat', 'Lakeus_DG_gradient_nega_vaaka_taustaton.png')
-    tausta = os.path.join(D, 'kuvat', 'tausta_metsa.jpg')
-    css = BCSS.replace('TAUSTA', data_uri(tausta, 'WEBP', 80, 1400))
+    k = lambda n: os.path.join(D, 'kuvat', n)
+    css = BCSS.replace('TAUSTA', data_uri(k('tausta_metsa.jpg'), 'WEBP', 80, 1400))
     return f"""<!DOCTYPE html>
 <html lang="fi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link href="https://fonts.googleapis.com/css2?family=League+Spartan:wght@800&display=swap" rel="stylesheet">
 <style>{css}</style></head><body><div class="banneri">
-<div class="yla"><img src="{data_uri(lakeus, 'WEBP', 92, 1400)}" alt="Lakeus Disc Golf"><h1>VÄYLÄ<b>ISÄNNÄT</b></h1></div>
-<ul aria-label="Ahonkylän radan väyläisännät">
-{chr(10).join(rivit)}
-</ul></div>
-<script>{JS}</script></body></html>
+<div class="logot"><img src="{data_uri(k('Lakeus_DG_gradient_nega_vaaka_taustaton.png'), 'WEBP', 92, 1400)}" alt="Lakeus Disc Golf"><span class="viiva"></span><img class="ahonkyla" src="{data_uri(k('ahonkyla-DG-logo-negatiivi-vaaka.png'), 'WEBP', 92, 1400)}" alt="Ahonkylä Disc Golf"></div>
+<h1>YHTEISTYÖ<b>KUMPPANIT</b></h1>
+</div>
+<script>{BJS}</script></body></html>
 """
 
 def main_banneri():
