@@ -2163,10 +2163,24 @@ def still_video(png: bytes, seconds: int = VIDEO_SECONDS, fps: int = VIDEO_FPS) 
     return data
 
 
-def greeting_video(brand: Brand, g: Greeting) -> Story:
-    """Animoitu kelitervehdys MP4-videona (tai GIF, jos ffmpeg puuttuu)."""
+def greeting_video(brand: Brand, g: Greeting, saavideo: str = "") -> Story:
+    """Animoitu kelitervehdys MP4-videona (tai GIF, jos ffmpeg puuttuu).
+
+    Seuran kuvalla video tehdään saavideo-ohjelmalla (saavideo = SAAVIDEO-asetus), jos se löytyy:
+    noin 5 s Python-piirron puolentoista minuutin sijaan. Virheessä tehdään Python-piirrolla."""
+    caption = greeting_caption(brand, g)
+    exe = saavideo_path(saavideo)
+    photos = _season_photos(brand) if exe and not brand.template and not brand.video else ()
+    if photos:
+        photo = random.choice(photos)
+        try:
+            data, _ = render_saavideo(exe, {"kind": "keli"}, "keli",
+                                      media=lambda folder: greeting_json(brand, g, photo, folder))
+            return Story(data, "keli.mp4", caption)
+        except (RuntimeError, OSError) as exc:
+            log.warning("Kelitervehdys Python-piirrolla, koska %s", exc)
     data, ext = encode_video(greeting_frames(brand, g), crf=VIDEO_CRF)
-    return Story(data, f"keli.{ext}", greeting_caption(brand, g))
+    return Story(data, f"keli.{ext}", caption)
 
 
 # ------------------------------------------------------------------ #
@@ -2565,9 +2579,15 @@ def forecast_json(kind: str, title: str, place: str, days: list, best: str = "",
     }
 
 
-def render_saavideo(exe: str, data: dict, name: str) -> tuple[bytes, bytes]:
-    """Ajaa saavideon ja palauttaa (MP4, PNG). Virhe = RuntimeError, jossa ohjelman oma viesti."""
+def render_saavideo(exe: str, data: dict, name: str, media=None) -> tuple[bytes, bytes]:
+    """Ajaa saavideon ja palauttaa (MP4, PNG). Virhe = RuntimeError, jossa ohjelman oma viesti.
+
+    `media(kansio) -> dict`: kirjoittaa kuvat kansioon (kelitervehdys) ja palauttaa JSONin lisäkentät."""
     with tempfile.TemporaryDirectory(prefix="saavideo-") as tmp:
+        if media is not None:
+            folder = Path(tmp) / "kuvat"
+            folder.mkdir()
+            data = {**data, **media(folder), "media": folder.name}
         src, mp4, png = Path(tmp) / "ennuste.json", Path(tmp) / f"{name}.mp4", Path(tmp) / f"{name}.png"
         src.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         try:
@@ -2580,6 +2600,65 @@ def render_saavideo(exe: str, data: dict, name: str) -> tuple[bytes, bytes]:
             reason = next((ln for ln in reversed(err) if "error" in ln.lower()), err[-1] if err else "")
             raise RuntimeError(f"saavideo päättyi koodiin {res.returncode}: {reason}")
         return mp4.read_bytes(), png.read_bytes()
+
+
+def _saavideo_logo(path: str, folder: Path, name: str) -> dict | None:
+    """Logo saavideolle PNG:nä sellaisenaan (ei rajausta eikä värimuutoksia) ja sen näkyvä alue."""
+    if not path or not Path(path).is_file():
+        return None
+    try:
+        with Image.open(path) as im:
+            im = im.convert("RGBA")
+            box = im.getchannel("A").getbbox() or (0, 0, im.width, im.height)
+            im.save(folder / f"{name}.png")
+    except OSError:
+        return None
+    return {"file": f"{name}.png", "bbox": list(box)}
+
+
+def greeting_json(brand: Brand, g: Greeting, photo: str, folder: Path) -> dict:
+    """Kelitervehdyksen syöte saavideolle (kind "keli"); kuvat kirjoitetaan kansioon `folder`.
+
+    Kuva rajataan tarinan kokoon ja sävytetään sään mukaan valmiiksi (weather_fx.grade), ja
+    taivaan maski kertoo, mihin pilvet piirretään (puiden taakse). Muun animoinnin tekee saavideo."""
+    from .weather_fx import grade, icon_for_symbol, sky_mask
+
+    sky = g.sky or "puolipilvi"
+    base = _photo(photo)
+    sun_rel = brand.sun_for(photo)
+    sun = _photo_point(photo, sun_rel) if sun_rel else None
+    base.save(folder / "kuva.jpg", quality=92)
+    grade(base, sky, sun).save(folder / "kuva-savy.jpg", quality=92)
+    sky_mask(base).save(folder / "taivas.png")
+    temp = _temp_text(g.temperature)
+    weather = g.weather
+    if temp and weather[:1] in "+-−" and ", " in weather:
+        weather = weather.split(", ", 1)[1]
+    hours = []
+    for hr in g.hours:
+        rain = getattr(hr, "precipitation", 0.0) or 0.0
+        extra = f"{rain:.1f} mm".replace(".", ",") if rain >= 0.1 else (f"{hr.wind:.0f} m/s" if hr.wind is not None else "")
+        symbol = icon_for_symbol(hr.symbol)
+        hours.append({"label": f"klo {hr.hour}", "symbol": SAAVIDEO_SYMBOLS.get(symbol, symbol),
+                      "temp": _temp_text(hr.temperature) or "–", "extra": extra})
+    icon = (g.icon or g.sky) if g.sky else ""
+    logos = dict(brand.source_logos)
+    sources = [{"text": text, "logo": _saavideo_logo(logos.get(key, ""), folder, f"lahde-{i}")}
+               for i, (key, text) in enumerate(g.sources)]
+    return {
+        "kind": "keli",
+        "photo": "kuva.jpg", "graded": "kuva-savy.jpg", "sky_mask": "taivas.png",
+        "sun": [round(sun[0], 1), round(sun[1], 1)] if sun else None,
+        "sky": sky, "icon": SAAVIDEO_SYMBOLS.get(icon, icon),
+        "accent": "#{:02X}{:02X}{:02X}".format(*brand.accent),
+        "temperature": temp, "weather": weather, "day": g.day, "hours": hours,
+        "title": g.title, "sub": g.sub, "list_title": g.list_title, "items": list(g.items),
+        "sun_times": list(g.sun), "daylight": g.daylight, "note": g.note,
+        "club_name": brand.club_name,
+        "logo": _saavideo_logo(brand.logo_path, folder, "logo-seura"),
+        "course_logo": _saavideo_logo(brand.course_logo, folder, "logo-rata"),
+        "sources": sources, "footer": "" if g.sources else g.footer,
+    }
 
 
 def forecast_days_story(brand: Brand, kind: str, place: str, days: list, saying: str = "",
