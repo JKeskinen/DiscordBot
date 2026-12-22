@@ -54,7 +54,7 @@ from ..services.metrix_lists import classify
 from ..records import is_round
 from ..services.metrix_results import combine_rounds, fetch_results, in_progress
 from ..services.weather import fetch_forecast
-from ..stories import Story, warm_backgrounds, competition_evening_story, competition_morning_story, competition_upcoming_story
+from ..stories import GREETING_WARM_PER_NIGHT, Story, saavideo_path, warm_backgrounds, competition_evening_story, competition_morning_story, competition_upcoming_story
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -390,12 +390,16 @@ class CompetitionDay(commands.Cog):
             log.exception("Taustavideoiden esilaskenta epäonnistui")
 
     async def warm_backgrounds(self) -> int:
-        """Kerran yössä: kauden kuvien taustavideot valmiiksi, jotta päivän julkaisut valmistuvat nopeasti."""
+        """Kerran yössä: kauden kuvien taustavideot valmiiksi, jotta päivän julkaisut valmistuvat nopeasti.
+
+        Kun saavideo on käytössä, kelitervehdyksen taustoja ei lasketa: saavideo ei tarvitse niitä.
+        Muiden tarinoiden taustat lasketaan edelleen."""
         now = self.bot.now()
         if now.hour < POINTS_HOUR or self.brand is None or await self.db.get_setting(WARM_KEY) == now.date().isoformat():
             return 0
         await self.db.set_setting(WARM_KEY, now.date().isoformat())
-        made = await render.run(warm_backgrounds, self.brand, now.date())
+        greeting_limit = 0 if saavideo_path(getattr(self.bot.config, "saavideo", "")) else GREETING_WARM_PER_NIGHT
+        made = await render.run(warm_backgrounds, self.brand, now.date(), ("puolipilvi",), greeting_limit)
         if made:
             log.info("Taustavideoita laskettu valmiiksi: %d", made)
         return made
