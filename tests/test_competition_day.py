@@ -296,3 +296,40 @@ def test_discord_text_drops_emojis_and_hashtags():
     from lakeusbot.cogs.competition_day import discord_text
     caption = "☀️ Loistava keli tänään!\n🌅 Aurinko laskee 15.02\n\n\n🥏\n#frisbeegolf #lakeus"
     assert discord_text(caption) == "Loistava keli tänään!\nAurinko laskee 15.02"
+
+
+async def test_warm_backgrounds_skips_greeting_with_saavideo(tmp_path, monkeypatch):
+    """Kun saavideo on käytössä, yöllä ei lasketa kelitervehdyksen taustoja (muiden tarinoiden kyllä)."""
+    from datetime import datetime
+    from types import SimpleNamespace
+
+    from lakeusbot import render
+    from lakeusbot.cogs import competition_day as cd
+
+    exe = tmp_path / "saavideo.exe"
+    exe.write_bytes(b"")
+    calls = []
+
+    async def fake_run(fn, *args):
+        calls.append(args[3])           # greeting_limit
+        return 0
+
+    class Db:
+        def __init__(self):
+            self.s = {}
+
+        async def get_setting(self, key):
+            return self.s.get(key)
+
+        async def set_setting(self, key, value):
+            self.s[key] = value
+
+    monkeypatch.setattr(render, "run", fake_run)
+    for setting, expected in ((str(exe), 0), ("off", cd.GREETING_WARM_PER_NIGHT)):
+        cog = cd.CompetitionDay.__new__(cd.CompetitionDay)
+        social = SimpleNamespace(brand=Brand("Lakeus Disc Golf"))
+        cog.db = Db()
+        cog.bot = SimpleNamespace(now=lambda: datetime(2026, 12, 22, 23, 30), config=SimpleNamespace(saavideo=setting),
+                                  get_cog=lambda name: social)
+        await cog.warm_backgrounds()
+        assert calls[-1] == expected
