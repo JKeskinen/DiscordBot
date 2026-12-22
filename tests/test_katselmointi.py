@@ -141,6 +141,10 @@ async def test_calendar_keeps_events_when_db_empty(db, now):
     cog.calendars = lambda: {"koti": FakeCal()}
     await cog.sync()
     assert deleted == []
+    # Haku on toiminut (muualla on kisoja), mutta tämä kisa on poistunut: tapahtuma poistetaan
+    await db.upsert_competitions([comp("77", "Mukkulan viikkarit", now + timedelta(days=2), region="Päijät-Häme")], now)
+    await cog.sync()
+    assert deleted == ["lakeus1"]
 
 
 # --------------------------------------------------------------------------- #

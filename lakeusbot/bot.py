@@ -41,6 +41,7 @@ EXTENSIONS = [
     "lakeusbot.cogs.found_discs",
     "lakeusbot.cogs.records",
     "lakeusbot.cogs.bagtag",
+    "lakeusbot.cogs.site",
     "lakeusbot.jobs",
 ]
 

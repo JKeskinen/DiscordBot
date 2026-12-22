@@ -118,6 +118,7 @@ from ..weather_stats import (DayValues, calendar_keys, daylight_text, fill_histo
 from ..visitors import VisitorError
 from .. import records
 from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
+from .site import kick as kick_site
 from ..weather_fx import SKIES
 from .. import sponsors as sponsor_data
 from ..sponsor_stories import LIGHT_VARIANTS
@@ -596,9 +597,16 @@ class Social(commands.Cog):
         s = sponsor_data.find_sponsor(folder.holes, hosts[0].name, hosts[0].hole)
         return str(s.logo) if s is not None else ""
 
-    async def build_weekly(self, row: "CompRow", results: "CompetitionResults") -> Story:
+    async def build_weekly(self, row: "CompRow", results: "CompetitionResults", to_site: bool = False) -> Story:
+        """Viikkarin tulostarina. `to_site`: sama raportti myös nettisivulle (vain oikea julkaisu, ei esikatselu)."""
         hosts, season = await self.weekly_hosts(row, results)
         report = await self.weekly_report(row, results, hosts, season)
+        site = self.bot.get_cog("Site") if to_site else None
+        if site is not None:
+            try:
+                await site.add_report(row, results, report, hosts)
+            except Exception:   # nettisivu ei saa estää julkaisua
+                log.exception("Viikkariraporttia ei saatu nettisivun jonoon (%s)", row.id)
         logo = await self.host_logo(hosts)
         return await asyncio.to_thread(self.weekly_story, row, results, report, hosts, season, logo)
 
@@ -614,7 +622,7 @@ class Social(commands.Cog):
         """
         if not self.is_home_weekly(row):
             return False
-        story = await self.build_weekly(row, results)
+        story = await self.build_weekly(row, results, to_site=True)
         report = discord_text_full(story.caption)
         done = False
         for part in split_message(report):
@@ -1225,6 +1233,7 @@ class Social(commands.Cog):
                 return
             value = {"auki": "open", "kiinni": f"closed:{(syy or '').strip()[:80]}", "automaattinen": ""}[aseta.value]
             await self.db.set_setting(OVERRIDE_KEY, value)
+            kick_site(self.bot, "tila")
             text = ("Radan tila luetaan taas frisbeegolfradat.fi:stä." if aseta.value == "automaattinen" else
                     f"{name} merkitty {aseta.value}. Palauta automaattinen tieto: /rata aseta:Automaattinen.")
             await interaction.response.send_message(text, ephemeral=True)

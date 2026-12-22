@@ -47,6 +47,7 @@ from discord.ext import commands, tasks
 from .. import schedule as sched
 from .. import found_discs as fd
 from ..dates import date_fi
+from .site import kick as kick_site
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -134,6 +135,7 @@ class FoundDiscView(discord.ui.View):
             await interaction.response.send_message("Ilmoitusta ei löytynyt.", ephemeral=True)
             return
         await self.cog.bot.db.close_found_disc(disc_id, self.cog.bot.now())
+        kick_site(self.cog.bot, "kiekot")
         embed = disc_embed(disc_id, fd.from_row(row), self.cog.date_text(row["found_at"]), returned=True)
         await interaction.response.edit_message(embed=embed, view=None)
 
@@ -170,6 +172,7 @@ class FoundDiscs(commands.Cog):
         info = fd.parse(text, await self.bot.db.disc_catalog())
         now = self.bot.now()
         disc_id = await self.bot.db.add_found_disc(info, reporter.id if reporter else None, now)
+        kick_site(self.bot, "kiekot")
         files = [await a.to_file() for a in images[:10]]   # kuvat ladataan uudelleen: alkuperäinen viesti poistetaan
         embed = disc_embed(disc_id, info, self.date_text(now))
         if files:

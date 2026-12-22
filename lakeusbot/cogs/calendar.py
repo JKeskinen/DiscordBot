@@ -20,8 +20,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import schedule as sched
-from ..complist import drop_event_rounds
-from ..calendar_sync import CATEGORIES, parse_calendars, plan, split
+from ..calendar_sync import CATEGORIES, load_groups, parse_calendars, plan
 from ..services.gcal import CalendarError, GoogleCalendar
 
 if TYPE_CHECKING:
@@ -57,15 +56,12 @@ class Calendar(commands.Cog):
         """Päivittää kalenterit. Palauttaa {kalenteri: (kisoja, lisättyjä/päivitettyjä, poistettuja)}."""
         cfg = self.bot.config
         now = self.bot.now()
-        # Kaikki aikavälin kisat ilman rajaa: kesällä niitä on yli tuhat, ja raja tyhjensi kalenterit.
-        rows = await self.bot.db.upcoming(now - timedelta(days=1), now + timedelta(days=cfg.calendar_days), limit=100_000)
-        rows = drop_event_rounds(rows)     # kierrokset pois, kun pääkisa on kalenterissa
-        groups = split(rows, cfg.home_course, cfg.home_region, tuple(cfg.big_names))
+        groups, total = await load_groups(self.bot.db, cfg, now - timedelta(days=1), now)
         out = {}
         for key, cal in self.calendars().items():
             existing = await cal.bot_events()
             upserts, deletes = plan(groups[key], existing, now, cfg.timezone.key)
-            if not rows:
+            if not total:
                 # Tyhjä tietokanta tai haku ei tuottanut mitään: ei poisteta kalentereista mitään.
                 log.warning("Kalenteri %s: ei kisoja tietokannassa, poistoja ei tehdä", key)
                 deletes = []

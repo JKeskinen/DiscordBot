@@ -30,6 +30,7 @@ import re
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from .complist import drop_event_rounds
 from .models import Kind
 from .names import comp_name
 
@@ -94,6 +95,15 @@ def split(rows: list["CompRow"], home_course: str, home_region: str,
         if key:
             out[key].append(row)
     return out
+
+
+async def load_groups(db, cfg, start: datetime, now: datetime) -> tuple[dict[str, list["CompRow"]], int]:
+    """(kisat ryhmittäin, aikavälin kisoja tietokannassa yhteensä). Google-kalenterit ja nettisivun taulukko
+    käyttävät samaa listaa. Yhteismäärä 0 = haku ei ole tuottanut mitään: silloin ei poisteta mitään."""
+    # Kaikki aikavälin kisat ilman rajaa: kesällä niitä on yli tuhat, ja raja tyhjensi kalenterit.
+    rows = await db.upcoming(start, now + timedelta(days=cfg.calendar_days), limit=100_000)
+    # Kierrokset pois, kun pääkisa on listalla.
+    return split(drop_event_rounds(rows), cfg.home_course, cfg.home_region, tuple(cfg.big_names)), len(rows)
 
 
 def parse_calendars(spec: str) -> dict[str, str]:

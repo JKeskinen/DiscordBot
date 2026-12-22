@@ -253,6 +253,7 @@ class Config:
     google_service_account_file: str = "data/google-palvelutili.json"   # palvelutilin avain, ei repoon
     big_names: tuple[str, ...] = ("European Open", "Nokia Open", "Finnish Open")   # isot kisat nimen perusteella
     calendar_days: int = 180             # kuinka pitkälle eteenpäin kisat viedään kalenteriin
+    site_sheet_id: str = ""              # uuden nettisivuston Google-taulukko LakeusSiteData (docs/SIVUSTO.md), tyhjä = pois
     visitor_report_hour: int = 10        # kävijäraportit ma (viikko) ja kuun 1. (kuukausi) tähän aikaan, -1 = ei
     comp_evening_hour: int = 21          # PDGA-kisojen illan tulokset tästä alkaen (klo 23 asti), -1 = ei automaattista
     record_layouts: tuple[str, ...] = ("46755",)   # layoutit, joille pidetään rataennätystä (46755 = Ahonkylä NEW 2026)
@@ -369,6 +370,7 @@ class Config:
             google_calendars=os.environ.get("GOOGLE_CALENDARS", "").strip(),
             google_service_account_file=os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", "").strip()
             or "data/google-palvelutili.json",
+            site_sheet_id=os.environ.get("SITE_SHEET_ID", "").strip(),
             big_names=_list("BIG_NAMES", ("European Open", "Nokia Open", "Finnish Open")),
             calendar_days=_int("CALENDAR_DAYS", 180),
             record_layouts=tuple(i for i, _ in _layouts("RECORD_LAYOUTS", DEFAULT_LAYOUTS)),
