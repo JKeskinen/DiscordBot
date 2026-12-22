@@ -20,6 +20,7 @@ from discord.ext import commands
 from .. import formatting as fmt
 from ..names import player_name
 from ..records import RecordRound, current_record, history
+from .site import kick as kick_site
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -101,6 +102,7 @@ class Records(commands.Cog):
             return
         record = RecordRound(course_id, heitot, heitot - par, player_name(pelaaja.strip()), kisa.strip(), day.isoformat())
         await self.db.add_manual_record(record)
+        kick_site(self.bot, "tila")
         await interaction.response.send_message(f"Tallennettu: {record.text}", ephemeral=True)
 
     @rataennatys.command(name="poista", description="Poista käsin syötetyt ennätykset (ylläpitäjä)")
@@ -108,6 +110,7 @@ class Records(commands.Cog):
     @app_commands.checks.has_permissions(manage_guild=True)
     async def poista(self, interaction: discord.Interaction, layout: str | None = None) -> None:
         n = await self.db.remove_manual_records(self._layout(layout))
+        kick_site(self.bot, "tila")
         await interaction.response.send_message(f"Poistettu {n} käsin syötettyä ennätystä.", ephemeral=True)
 
 

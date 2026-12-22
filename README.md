@@ -54,7 +54,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | Komento | Mitä tekee |
 |---|---|
 | `/asetukset` | Valitse kanava kullekin ilmoitustyypille |
-| `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti tai päivitä nettisivun kalenterit |
+| `/paivita` | Hae kisat, kisasivut, tulokset tai kiekot heti tai päivitä nettisivun kalenterit ja tiedot (uusi sivusto, ohje [docs/SIVUSTO.md](docs/SIVUSTO.md)) |
 | `/julkaisu formaatti:<…> [kohde]` | Tarina (kuva tai video). Formaatit: aktiivisuus, tulokset, viikko, viikkari, viikkarin ennakko (aika, ilmoittautuneet / vapaat paikat, isäntä ja logo, linkki saatteessa), kisat, keli, juhla, tapahtuma, kävijät, yhteistyö (väyläisännän esittely, vuosikooste ja viikkarin isäntä logoineen, ohje [docs/YHTEISTYO.md](docs/YHTEISTYO.md)), viikkoennuste, viikonloppuennuste, kausikooste (kotiradan kausi tulosarkistosta: kisamäärät, rataennätys, seuranmestarit, paras keskiarvosijoitus, ahkerimmat ja eniten luokkavoittoja; `kisa:` = vuosi). Kohde: esikatselu vain sinulle (oletus), Discordin tuloskanava, Instagram tai molemmat. Formaatti *Yhteystesti* tarkistaa Instagram- ja Facebook-yhteyden julkaisematta mitään |
 | `/taustavideo kuva kaytto` | Lisää kuvan tarinoiden taustaksi (kesä, talvi, kisat, tulokset tai aktiivisuus) ja laskee siitä heti valmiin 15 s taustavideon, jotta julkaisut valmistuvat nopeasti. Kuvat tallentuvat kansioon `data/kuvat/lisatyt/`; kuvan saa pois poistamalla tiedoston |
 | `/rata aseta:<Auki/Kiinni/Automaattinen> [syy]` | Kotiradan tila käsin (ohittaa frisbeegolfradat.fi:n tiedon); Automaattinen palauttaa sen |

@@ -791,6 +791,12 @@ class Database:
     async def is_archived(self, comp_id: str) -> bool:
         return bool(await self._scalar("SELECT 1 FROM archived_competitions WHERE competition_id = ?", (comp_id,)))
 
+    async def signups_checked(self) -> dict[str, datetime]:
+        """Milloin kisan ilmoittautuneiden määrä (CompRow.signups) on haettu: kisasivulta tai kisalistalta."""
+        async with self.db.execute("SELECT id, CASE WHEN registered IS NOT NULL THEN details_checked_at ELSE last_seen END"
+                                   " FROM competitions") as cur:
+            return {r[0]: self._dt(r[1]) for r in await cur.fetchall() if r[1]}
+
     async def record_rounds(self, course_id: str) -> list[RecordRound]:
         """Kaikki layoutin ennätykseen kelpaavat täydet kierrokset ja käsin syötetyt ennätykset."""
         out: list[RecordRound] = []

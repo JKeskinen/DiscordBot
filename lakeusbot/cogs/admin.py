@@ -22,6 +22,7 @@ from .. import maintenance
 from .. import schedule as sched
 from ..bot import CHANNEL_KEYS
 from ..models import Kind
+from .site import kick as kick_site
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -89,6 +90,7 @@ REFRESH_CHOICES = [
     app_commands.Choice(name="Tulokset", value="results"),
     app_commands.Choice(name="Kiekot", value="discs"),
     app_commands.Choice(name="Nettisivun kisakalenterit", value="calendar"),
+    app_commands.Choice(name="Nettisivun tiedot (uusi sivusto)", value="site"),
     app_commands.Choice(name="Seuran jäsenet ja CLUB-roolit (Metrix)", value="club"),
     app_commands.Choice(name="Seuran jäsenten ratinghistoria (kaikki jäsenet, n. 4 min)", value="ratings"),
 ]
@@ -149,11 +151,13 @@ class Admin(commands.Cog):
         try:
             if mita.value == "competitions":
                 total, new = await jobs.update_competitions()
+                kick_site(self.bot, "kisat")
                 text = (f"Kisalistat päivitetty: {total} kisaa, {new} uutta. Uudet kisat ilmoitetaan "
                         f"klo {cfg.announce_hour}.{cfg.announce_minute:02d} tai heti valinnalla Kisailmoitukset.")
             elif mita.value == "details":
                 count = await jobs.update_details()
                 await jobs.announce_low_spots()
+                kick_site(self.bot, "kisat")
                 text = f"Kisasivuja päivitetty: {count}."
             elif mita.value == "announce":
                 new = await jobs.announce_new_competitions()
@@ -179,6 +183,9 @@ class Admin(commands.Cog):
             elif mita.value == "calendar":
                 calendar = self.bot.get_cog("Calendar")
                 text = await calendar.refresh_text() if calendar else "Kalenteriosa ei ole käytössä."
+            elif mita.value == "site":
+                site = self.bot.get_cog("Site")
+                text = await site.refresh_text() if site else "Nettisivuosa ei ole käytössä."
             else:
                 done = await jobs.update_discs()
                 text = ("PDGA-haku on jo tehty tänään. PDGA sallii haut vain kerran päivässä." if done is None

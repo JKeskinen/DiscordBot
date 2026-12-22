@@ -54,6 +54,7 @@ from discord.ext import commands, tasks
 
 from . import schedule as sched
 from . import formatting as fmt
+from .cogs.site import kick as kick_site
 from .models import Kind
 from .scoring import ClubResult
 from .services import metrix_lists, pdga_cache, pdga_discs
@@ -193,6 +194,7 @@ class Jobs(commands.Cog):
         total, new = await self.update_competitions()
         pages = await self.update_details()
         await self.announce_low_spots()
+        kick_site(self.bot, "kisat")   # uudet kisat ja paikkatilanne myös nettisivulle
         return total, new, pages
 
     def is_fetch_day(self) -> bool:

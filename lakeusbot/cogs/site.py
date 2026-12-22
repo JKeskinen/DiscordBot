@@ -1,0 +1,214 @@
+"""Uuden nettisivuston tiedot: ajastus ja kytkennät (docs/SIVUSTO.md).
+
+Botti päivittää Google-taulukon LakeusSiteData (SITE_SHEET_ID) 3 tunnin välein:
+    tila        radan tila, päivän sääennuste ja rataennätys
+    kisat       tulevat kisat samoista neljästä ryhmästä kuin Google-kalenterit
+    kiekot      palauttamattomat löytökiekot (vain malli, väri, väylä ja päivä)
+    isannat     väyläisännät ja logotiedostot
+    kavijat     kävijälaskurin kooste kerran päivässä (talvitauolla vain kerran)
+    raportit    raportit, joiden vienti ei ole vielä onnistunut
+
+Lisäksi heti, kun jokin muuttuu: /rata aseta, /rataennatys aseta ja poista, uusi tai palautettu löytökiekko,
+viikkariraportti ja kalenterien päivitys. Ylläpitäjä voi päivittää kaiken: /paivita mita:Nettisivun tiedot.
+
+Vienti ajetaan taustalla, eikä sen virhe vaikuta komentoihin tai julkaisuihin. Viikkariraportti
+tallennetaan ensin tietokantaan jonoon, joten se ei katoa, vaikka Google ei vastaisi.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from datetime import timedelta
+from typing import TYPE_CHECKING
+
+from discord.ext import commands, tasks
+
+from .. import schedule as sched
+from .. import site_data
+from ..calendar_sync import load_groups
+from ..records import current_record
+from ..services import site_sync
+from ..services.fgr import WINTER_MONTHS
+
+if TYPE_CHECKING:
+    from ..bot import LakeusBot
+
+log = logging.getLogger(__name__)
+
+SYNC_HOURS = 3
+RUNNING_DAYS = 7                          # näin monta päivää sitten alkanut kisa voi olla vielä käynnissä
+PENDING_KEY = "site.pending_reports"      # vientiä odottavat raportit (JSON-lista)
+VISITORS_KEY = "site.visitors_day"        # päivä, jolloin kävijät on viimeksi viety
+
+PARTS = {"tila": "Radan tila, sää ja rataennätys", "kisat": "Kisat", "kiekot": "Löytökiekot",
+         "isannat": "Väyläisännät", "kavijat": "Kävijät", "raportit": "Viikkariraportit"}
+
+
+class Site(commands.Cog):
+    def __init__(self, bot: "LakeusBot"):
+        self.bot = bot
+        self.db = bot.db
+        cfg = bot.config
+        self.sheet = site_sync.SiteSheet(bot._session, cfg.site_sheet_id, cfg.google_service_account_file)
+        self._lock = asyncio.Lock()       # yksi vienti kerrallaan: rivinumerot eivät muutu kesken kirjoituksen
+        self._queue = asyncio.Lock()      # raporttijono: luku ja tallennus yhdessä, ettei uusi raportti katoa
+        self._tasks: set[asyncio.Task] = set()
+        if cfg.site_sheet_id and not self.sheet.configured:
+            log.warning("SITE_SHEET_ID on asetettu, mutta palvelutilin avainta ei löydy (%s)", cfg.google_service_account_file)
+
+    async def cog_load(self) -> None:
+        if self.sheet.configured:
+            self.sync_loop.start()
+
+    async def cog_unload(self) -> None:
+        self.sync_loop.cancel()
+        for task in self._tasks:
+            task.cancel()
+
+    def schedule(self, now) -> list[sched.Entry]:
+        return [(f"Nettisivun tiedot Google-taulukkoon ({SYNC_HOURS} h välein)",
+                 self.sync_loop.next_iteration if self.sheet.configured else None)]
+
+    # -------------------------------------------------------------- #
+    # Osat: jokainen palauttaa lyhyen tekstin siitä, mitä tehtiin
+    # -------------------------------------------------------------- #
+    async def _tila(self, force: bool) -> str:
+        now = self.bot.now()
+        values: dict[str, str] = {}
+        note = ""
+        social = self.bot.get_cog("Social")
+        if social is not None:
+            status, course = await social.course_status()
+            if course is not None or status.source == "ylläpitäjä":
+                values |= site_data.course_values(status)
+            else:                         # frisbeegolfradat.fi ei vastannut: tilaa ei tiedetä, vanha tieto jää
+                note = " Radan tilaa ei saatu, joten sitä ei muutettu."
+            values |= site_data.weather_values(await social.forecast(course), now)
+        layouts = self.bot.config.record_layouts
+        record = current_record(await self.db.record_rounds(layouts[0])) if layouts else None
+        values |= site_data.record_values(record)
+        return f"{await self.sheet.sync_status(values, site_data.stamp(now))} riviä päivitetty.{note}"
+
+    async def _kisat(self, force: bool) -> str:
+        now = self.bot.now()
+        # Metrixissä on aina tulevia kisoja jossain päin Suomea. Jos tietokannassa ei ole yhtään, haku ei ole
+        # onnistunut, eikä sivua tyhjennetä. Jos muualla on kisoja mutta näissä ryhmissä ei, lista on oikeasti tyhjä.
+        if not await self.db.upcoming(now, now + timedelta(days=self.bot.config.calendar_days), limit=1):
+            return "ei tulevia kisoja tietokannassa, taulukkoa ei muutettu."
+        groups = await load_groups(self.db, self.bot.config, now - timedelta(days=RUNNING_DAYS), now)
+        rows = site_data.competition_rows(groups, await self.db.signups_checked(), now.date())
+        return self._done(await self.sheet.replace(site_sync.COMPETITIONS, rows), f"{len(rows)} kisaa")
+
+    async def _kiekot(self, force: bool) -> str:
+        rows = site_data.disc_rows(await self.db.found_discs(limit=100_000), self.bot.config.timezone)
+        return self._done(await self.sheet.replace(site_sync.DISCS, rows), f"{len(rows)} kiekkoa")
+
+    async def _isannat(self, force: bool) -> str:
+        social = self.bot.get_cog("Social")
+        folder = await social.sponsor_folder() if social is not None else None
+        if folder is None or not folder.sponsors:
+            return "isäntiä ei löytynyt kansiosta, taulukkoa ei muutettu."
+        changed = await self.sheet.sync_sponsors(site_data.sponsor_cells(folder.holes))
+        return f"{len(folder.holes)} isännöityä väylää, {changed} muuttui."
+
+    async def _kavijat(self, force: bool) -> str:
+        visitors = self.bot.get_cog("Visitors")
+        if visitors is None or not visitors.configured:
+            return "kävijälaskuria ei ole asetettu."
+        today = self.bot.now().date()
+        last = await self.db.get_setting(VISITORS_KEY) or ""
+        winter_done = today.month in WINTER_MONTHS and bool(last) and int(last[5:7]) in WINTER_MONTHS
+        if not force and (last == today.isoformat() or winter_done):
+            return "jo viety."            # kerran päivässä, talvitauolla (laskuri pois) kerran talvessa
+        rows = site_data.visitor_rows(await visitors.days(), today)
+        if not rows:
+            return "laskurissa ei ole tietoja, taulukkoa ei muutettu."
+        changed = await self.sheet.replace(site_sync.VISITORS, rows)
+        await self.db.set_setting(VISITORS_KEY, today.isoformat())
+        return self._done(changed, f"{len(rows)} riviä")
+
+    async def _raportit(self, force: bool) -> str:
+        done = []
+        while pending := await self._pending():
+            report = pending[0]
+            done.append(f"{report['otsikko']} {await self.sheet.upsert_report(report)}")
+            async with self._queue:       # jono luetaan uudelleen: viennin aikana on voinut tulla uusi raportti
+                await self._save_pending([r for r in await self._pending() if r != report])
+        return ", ".join(done) + "." if done else "ei odottavia raportteja."
+
+    @staticmethod
+    def _done(changed: bool, what: str) -> str:
+        return f"{what} viety." if changed else f"{what}, ei muutoksia."
+
+    async def _pending(self) -> list[dict]:
+        try:
+            return json.loads(await self.db.get_setting(PENDING_KEY) or "[]")
+        except ValueError:
+            return []
+
+    async def _save_pending(self, reports: list[dict]) -> None:
+        await self.db.set_setting(PENDING_KEY, json.dumps(reports, ensure_ascii=False))
+
+    # -------------------------------------------------------------- #
+    # Ajo
+    # -------------------------------------------------------------- #
+    async def sync(self, *parts: str, force: bool = False) -> dict[str, str]:
+        """Vie annetut osat (oletus kaikki). Yhden osan virhe ei estä muita. Palauttaa {osa: tulos}."""
+        out: dict[str, str] = {}
+        if not self.sheet.configured:
+            return out
+        async with self._lock:
+            for part in parts or PARTS:
+                try:
+                    out[part] = await getattr(self, f"_{part}")(force)
+                except site_sync.SiteSyncError as exc:
+                    log.warning("Nettisivun tietoja ei saatu vietyä (%s): %s", part, exc)
+                    out[part] = f"epäonnistui: {exc}"
+                except Exception as exc:  # noqa: BLE001 - sivun vienti ei saa kaataa muuta
+                    log.exception("Nettisivun tietojen vienti epäonnistui (%s)", part)
+                    out[part] = f"epäonnistui: {exc}"
+        return out
+
+    def kick(self, *parts: str) -> None:
+        """Vie osat taustalla: kutsuja ei odota eikä saa virhettä."""
+        if self.sheet.configured:
+            task = asyncio.create_task(self.sync(*parts))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+
+    async def add_report(self, row, results, report: str, hosts) -> None:
+        """Viikkariraportti jonoon ja vienti taustalla. Uusi raportti voi muuttaa myös rataennätystä."""
+        if not self.sheet.configured:
+            return
+        item = site_data.report_row(row, results, report, hosts)
+        async with self._queue:
+            await self._save_pending([r for r in await self._pending() if r["id"] != item["id"]] + [item])
+        self.kick("raportit", "tila")
+
+    async def refresh_text(self) -> str:
+        """Kaikki heti (/paivita mita:Nettisivun tiedot)."""
+        if not self.sheet.configured:
+            return ("Nettisivun taulukkoa ei ole asetettu: tarvitaan SITE_SHEET_ID ja palvelutilin avain "
+                    "(GOOGLE_SERVICE_ACCOUNT_FILE). Ohje: docs/SIVUSTO.md")
+        result = await self.sync(force=True)
+        return "\n".join(f"{PARTS[part]}: {text}" for part, text in result.items())[:1900]
+
+    @tasks.loop(hours=SYNC_HOURS)
+    async def sync_loop(self) -> None:
+        await self.sync()
+
+    @sync_loop.before_loop
+    async def _wait_ready(self) -> None:
+        await self.bot.wait_until_ready()
+
+
+def kick(bot, *parts: str) -> None:
+    """Muiden osien kutsu: vie nettisivun tiedot taustalla, jos sivusto on käytössä."""
+    site = bot.get_cog("Site")
+    if site is not None:
+        site.kick(*parts)
+
+
+async def setup(bot: "LakeusBot") -> None:
+    await bot.add_cog(Site(bot))
