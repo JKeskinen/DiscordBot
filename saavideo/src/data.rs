@@ -39,7 +39,7 @@ pub enum Symbol {
 }
 
 impl Symbol {
-    fn parse(s: &str) -> Symbol {
+    pub(crate) fn parse(s: &str) -> Symbol {
         match s.trim().to_lowercase().as_str() {
             "aurinko" => Symbol::Aurinko,
             "puolipilvi" => Symbol::Puolipilvi,

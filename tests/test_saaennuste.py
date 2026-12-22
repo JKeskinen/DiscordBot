@@ -526,3 +526,58 @@ def test_forecast_uses_course_logo_and_brand_fonts(tmp_path):
     assert stories._forecast_logo(brand).size == (597, 180)            # kotiradan logo, korkeus rajattu
     assert "Josefin" in stories._bfont("otsikko", 40).getname()[0]
     assert "Lexend" in stories._bfont("teksti", 30).getname()[0]
+
+
+def _greeting_brand(tmp_path):
+    from PIL import Image
+
+    photo = tmp_path / "kesa.png"
+    Image.new("RGB", (540, 960), (90, 140, 210)).save(photo)
+    logo = tmp_path / "logo.png"
+    im = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+    im.paste((255, 205, 0, 255), (20, 30, 180, 70))
+    im.save(logo)
+    return stories.Brand("Lakeus Disc Golf", logo_path=str(logo), photos=(str(photo),), sun_point=(0.5, 0.3),
+                         course_logo=str(logo), source_logos=(("fmi", str(logo)),))
+
+
+def test_greeting_json_for_saavideo(tmp_path):
+    from lakeusbot.services.weather import Hour
+
+    brand = _greeting_brand(tmp_path)
+    g = stories.Greeting("Pakkasta, mutta poutaa!", "Hanskat taskuun", "−3°, tuulta 3 m/s", "Seuraava kisa:",
+                         ("Viikkari su 27.12.",), True, "puolipilvi", hours=(Hour(10, -1.2, 3.0, 71, 0.0),),
+                         sources=(("fmi", "Sää: Ilmatieteen laitos"), ("fgr", "frisbeegolfradat.fi")),
+                         temperature=-3.0, sun=("09.21", "15.02", "13.02"))
+    folder = tmp_path / "kuvat"
+    folder.mkdir()
+    data = stories.greeting_json(brand, g, brand.photos[0], folder)
+    assert data["kind"] == "keli" and data["weather"] == "tuulta 3 m/s" and data["temperature"] == "−3°"
+    assert data["hours"][0] == {"label": "klo 10", "symbol": "rantaa", "temp": "−1°", "extra": "3 m/s"}
+    assert data["logo"] == {"file": "logo-seura.png", "bbox": [20, 30, 180, 70]}       # kuva kokonaisena + näkyvä alue
+    assert data["sources"][0]["logo"]["file"] == "lahde-0.png" and data["sources"][1]["logo"] is None
+    assert data["sun"] == [540.0, 576.0] and data["sun_times"] == ["09.21", "15.02", "13.02"]
+    for name in ("kuva.jpg", "kuva-savy.jpg", "taivas.png", "logo-seura.png", "logo-rata.png", "lahde-0.png"):
+        assert (folder / name).is_file()
+    assert not list(folder.glob("*.json"))                 # JSON ei saa olla kuvakansiossa
+
+
+def test_greeting_saavideo_failure_falls_back(monkeypatch, tmp_path):
+    brand = _greeting_brand(tmp_path)
+    exe = tmp_path / "saavideo.exe"
+    exe.write_bytes(b"")
+    calls = []
+
+    def broken(exe_, data, name, media=None):
+        calls.append((data["kind"], media is not None))
+        raise RuntimeError("testi")
+
+    monkeypatch.setattr(stories, "render_saavideo", broken)
+    monkeypatch.setattr(stories, "encode_video", lambda frames, crf=0: (b"mp4", "mp4"))
+    monkeypatch.setattr(stories, "greeting_frames", lambda *a, **k: iter(()))
+    g = stories.Greeting("Otsikko", "Alarivi", sky="aurinko")
+    st = stories.greeting_video(brand, g, saavideo=str(exe))
+    assert calls == [("keli", True)] and st.data == b"mp4" and st.filename == "keli.mp4"
+    calls.clear()
+    stories.greeting_video(brand, g, saavideo="off")             # pois päältä: suoraan Python-piirto
+    assert calls == []

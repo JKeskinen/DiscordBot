@@ -1,4 +1,4 @@
-# saavideo: Lakeus Disc Golfin sääennustevideo
+# saavideo: Lakeus Disc Golfin sääennuste- ja kelitervehdysvideo
 
 Tämä on erillinen komentoriviohjelma. Se tekee viikko- ja viikonloppuennusteesta 15 sekunnin pystyvideon
 (1080 × 1920, 30 fps, H.264, ei ääntä) ja tallentaa viimeisen ruudun PNG-kuvana. Botti kirjoittaa
@@ -13,6 +13,8 @@ tulostuu stderr-virtaan riville `error: ...`. Edistyminen tulostuu myös stderr-
 
 Video on tehty [fframes](https://github.com/dmtrKovalenko/fframes)-kirjastolla (Rust). Fontit, logo
 ja kartta käännetään ohjelman sisään, joten ohjelma ei tarvitse ajon aikana muita tiedostoja kuin syötteen.
+
+Sama ohjelma tekee myös aamun kelitervehdyksen, kun syötteessä on `"kind": "keli"` (ks. alempana).
 
 ## Syötteen muoto
 
@@ -56,6 +58,39 @@ tapaus sisältää 5 päivää, lämpötilan −25…−12 °C, tekstin "ukkosta
 | loppu | Kaikki pysyy paikallaan. Painekäyrät kiertyvät hitaasti taustalla, ja sääkuvakkeet liikkuvat. |
 
 Ylhäällä 230 px ja alhaalla 260 px jäävät tyhjiksi Instagramin käyttöliittymää varten.
+
+## Kelitervehdys (`"kind": "keli"`)
+
+Botti (`stories.greeting_video`) tekee väliaikaiskansioon `keli.json`-tiedoston ja sen viereen
+kuvakansion (`"media": "kuvat"`). JSON ei saa olla kuvakansiossa. Kansiossa ovat:
+
+- `kuva.jpg`: seuran kuva rajattuna 1080 × 1920 (CLUB_PHOTOS tai talvella CLUB_PHOTOS_WINTER)
+- `kuva-savy.jpg`: sama kuva sään mukaan sävytettynä (`weather_fx.grade`); se tulee esiin 4,6 s alkaen
+- `taivas.png`: taivaan maski (valkoinen = taivas). Pilvet piirretään vain sen kohdalle, eli puiden taakse.
+- `logo-seura.png`, `logo-rata.png`, `lahde-N.png`: logot sellaisinaan. `bbox` kertoo näkyvän alueen,
+  ja logo piirretään kokonaisena ja vain skaalattuna (ei rajausta eikä värimuutoksia).
+
+Kentät: `photo`, `graded`, `sky_mask`, `sun` (kuvan aurinko pikseleinä tai `null`), `sky`
+(taustan sää: aurinko, puolipilvi, pilvi, sade, lumi, sumu), `icon` (ison kuvakkeen symboli, tyhjä =
+ei kuvaketta), `accent`, `temperature`, `weather`, `day`, `hours` (`label`, `symbol`, `temp`, `extra`),
+`title`, `sub`, `list_title`, `items` (`(SULJETTU)`-loppuinen nimi omalle rivilleen), `sun_times`
+(`["09.21", "15.02", "13.02"]`: nousu, lasku, aloita viimeistään), `daylight`, `note`, `club_name`,
+`logo`, `course_logo`, `sources` (`text` ja `logo`) ja `footer`. Esimerkki: `esimerkit/keli.json`.
+Sen kuvakansiota ei ole repossa (seuran kuvat), joten ohjelma tekee siitä tumman taustan ja kirjoittaa
+seuran nimen logon tilalle.
+
+Aikajana on sama kuin botin aiemmassa Python-versiossa:
+
+- 0–1,6 s: kuva kirkkaana ja hidas zoomaus kuvan aurinkoa kohti. 1,6–3,0 s: kuva tummuu tekstien alle.
+- 2,2 s: seuran logo ja lähteet. 5,6 s: logo vaihtuu radan logoon, ja vanha häviää ennen uuden tuloa.
+- 2,7 s: iso sääkuvake ja lämpötila (luku laskee paikalleen). 3,1 s: tuuli ja päivän kulku.
+- 4,0 s: tuntiennuste isona, ja sarakkeet tulevat 0,16 s välein. 7,2 s: ennuste pienenee ylös.
+- 4,6–8,2 s: tausta sumenee, ja sääefekti tulee esiin: valo ja säteet, pilvet, sade tai lumi.
+- 7,8 s: otsikko sana kerrallaan. 8,1 s: vinkki. 8,4 s: auringon kaari, jossa aurinko liukuu
+  aloitusajan kohdalle. 8,9 s: tilastorivi.
+- 11,4 s: otsikko ja vinkki poistuvat. 11,9 s: lähiradat tai seuraava kisa.
+
+Kelitervehdys koodataan crf 26:lla, joten 15 sekunnin video jää alle Discordin 10 Mt:n rajan.
 
 ## Kääntäminen
 
@@ -106,6 +141,12 @@ käynnistyksen, MP4:n ja PNG:n:
 | viikonloppu (3 päivää) | 4,6 s | 3,3 Mt |
 | pahin tapaus (5 päivää) | 4,9 s | 3,6 Mt |
 | viikko CPU:lla (`--renderer cpu`) | 12,7 s | 3,6 Mt |
+| kelitervehdys, talvikuva, puolipilvi | 4,8 s | 7,8 Mt |
+| kelitervehdys, kesäkuva, lumi ja lähiradat | 6,3 s | 3,6 Mt |
+| kelitervehdys, talvikuva, sade | 5,3 s | 4,5 Mt |
+
+Botin kautta kelitervehdys valmistuu noin 6 sekunnissa kuvien valmistelu mukaan lukien. Python-piirrolla
+se vei noin 100 s.
 
 ## Kehitys ja tarkistus
 

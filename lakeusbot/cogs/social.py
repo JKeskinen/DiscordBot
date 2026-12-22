@@ -419,7 +419,7 @@ class Social(commands.Cog):
             note=await self.weather_note(now),
         )
         g = dataclasses.replace(g, sources=tuple(sources))
-        story = await render.run(greeting_video, self.brand, g)
+        story = await render.run(greeting_video, self.brand, g, getattr(cfg, "saavideo", ""))
         return story, g.nice
 
     async def build_holiday(self, day=None, upcoming: bool = False) -> Story | None:

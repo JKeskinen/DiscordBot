@@ -1,0 +1,114 @@
+{
+  "kind": "keli",
+  "photo": "kuva.jpg",
+  "graded": "kuva-savy.jpg",
+  "sky_mask": "taivas.png",
+  "sun": [
+    303.9,
+    1140.7
+  ],
+  "sky": "lumi",
+  "icon": "lumi",
+  "accent": "#FFCD00",
+  "temperature": "−3°",
+  "weather": "tuulta 3 m/s",
+  "day": "Aamupäivällä on aurinkoista, illasta alkaa pilvistyä.",
+  "hours": [
+    {
+      "label": "klo 10",
+      "symbol": "puolipilvi",
+      "temp": "−1°",
+      "extra": "3 m/s"
+    },
+    {
+      "label": "klo 12",
+      "symbol": "puolipilvi",
+      "temp": "−1°",
+      "extra": "3 m/s"
+    },
+    {
+      "label": "klo 14",
+      "symbol": "pilvi",
+      "temp": "−1°",
+      "extra": "3 m/s"
+    },
+    {
+      "label": "klo 16",
+      "symbol": "pilvi",
+      "temp": "+0°",
+      "extra": "3 m/s"
+    },
+    {
+      "label": "klo 18",
+      "symbol": "pilvi",
+      "temp": "+0°",
+      "extra": "3 m/s"
+    }
+  ],
+  "title": "Lumista heittelyä!",
+  "sub": "Kirkkaanvärinen kiekko mukaan, niin se löytyy hangesta",
+  "list_title": "Suuntaa lähiradoille heittämään:",
+  "items": [
+    "Ahonkylä DiscGolfPark (SULJETTU)",
+    "Seinäjoen Joupiska",
+    "Kurikan Mäyräkangas",
+    "Ilmajoen Rajamäki",
+    "Lapuan Simpsiö",
+    "Kauhavan Kurejoki",
+    "Mietaan Kierros"
+  ],
+  "sun_times": [
+    "09.21",
+    "15.02",
+    "13.02"
+  ],
+  "daylight": "",
+  "note": "Vuoden kylmin päivä tähän mennessä oli 13.2. (−27,3 °C).",
+  "club_name": "Lakeus Disc Golf",
+  "logo": {
+    "file": "logo-seura.png",
+    "bbox": [
+      0,
+      0,
+      3167,
+      926
+    ]
+  },
+  "course_logo": {
+    "file": "logo-rata.png",
+    "bbox": [
+      227,
+      874,
+      2023,
+      1378
+    ]
+  },
+  "sources": [
+    {
+      "text": "Sää: Ilmatieteen laitos",
+      "logo": {
+        "file": "lahde-0.png",
+        "bbox": [
+          0,
+          0,
+          550,
+          115
+        ]
+      }
+    },
+    {
+      "text": "lähde: frisbeegolfradat.fi",
+      "logo": {
+        "file": "lahde-1.png",
+        "bbox": [
+          0,
+          0,
+          826,
+          168
+        ]
+      }
+    }
+  ],
+  "footer": "",
+  "media": "keli-kuvat"
+}

@@ -9,6 +9,7 @@
 //!   sitten paras heittopäivä ja sanonta. Loppu pysyy paikallaan luettavana.
 pub mod data;
 mod icons;
+pub mod keli;
 
 use data::{Forecast, Kind, MapData, Place, VILLAGES, project};
 use fframes::{
@@ -491,14 +492,14 @@ impl SaavideoVideo {
 }
 
 /// Kahden #RRGGBB-värin sekoitus.
-fn mix(a: &str, b: &str, k: f32) -> String {
+pub(crate) fn mix(a: &str, b: &str, k: f32) -> String {
     let c = |s: &str, i: usize| u8::from_str_radix(&s[1 + 2 * i..3 + 2 * i], 16).unwrap_or(0) as f32;
     let k = k.clamp(0.0, 1.0);
     let ch = |i| (c(a, i) + (c(b, i) - c(a, i)) * k).round() as u8;
     format!("#{:02X}{:02X}{:02X}", ch(0), ch(1), ch(2))
 }
 
-fn text_width<'a>(frame: &mut Frame, ctx: &FFramesContext<'a, '_>, family: &'static str, weight: u16, size: usize, text: &'a str) -> f32 {
+pub(crate) fn text_width<'a>(frame: &mut Frame, ctx: &FFramesContext<'a, '_>, family: &'static str, weight: u16, size: usize, text: &'a str) -> f32 {
     let font = FontQuery { family, size, weight, ..Default::default() };
     frame
         .text_width(ctx, font, text)
@@ -883,5 +884,34 @@ impl Video for SaavideoVideo {
                 </text>
             </svg>
         )
+    }
+}
+
+/// Ohjelman videot: sääennuste (viikko/viikonloppu) tai kelitervehdys. Syötteen `kind` valitsee.
+#[derive(Debug)]
+pub enum AnyVideo {
+    Ennuste(Box<SaavideoVideo>),
+    Keli(Box<keli::KeliVideo>),
+}
+
+impl Video for AnyVideo {
+    const FPS: usize = 30;
+    const WIDTH: usize = WIDTH;
+    const HEIGHT: usize = HEIGHT;
+    const BACKGROUND_COLOR: Color = Color::BLACK;
+
+    fn duration(&self) -> Duration<'_> {
+        Duration::Seconds(SECONDS)
+    }
+
+    fn audio(&self) -> AudioMap<'_> {
+        AudioMap::none()
+    }
+
+    fn render_frame<'a>(&'a self, frame: Frame, ctx: &FFramesContext<'a, '_>) -> Svgr<'a> {
+        match self {
+            AnyVideo::Ennuste(v) => v.render_frame(frame, ctx),
+            AnyVideo::Keli(v) => v.render(frame, ctx),
+        }
     }
 }
