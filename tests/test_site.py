@@ -184,7 +184,7 @@ def test_visitor_rows():
     rows = site_data.visitor_rows(days, NOW.date())
     assert [(r["jakso"], r["label"], r["kavijat"], r["ennatys"]) for r in rows] == [
         ("kpi", "Vuosi 2026", 276, False), ("kpi", "Heinäkuu 2026", 276, True), ("kpi", "Viikko 27/2026", 206, True),
-        ("kpi", "La 4.7.2026", 195, True), ("viikko", "V27", 206, True), ("viikko", "V28", 70, False)]
+        ("kpi", "La 4.7.2026", 195, True), ("viikko", "vk 27", 206, True), ("viikko", "vk 28", 70, False)]
     assert site_data.visitor_rows([], NOW.date()) == []
 
 
