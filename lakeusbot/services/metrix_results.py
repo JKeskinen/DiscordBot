@@ -252,11 +252,14 @@ def _within_days(rounds: list[CompetitionResults], days: int = ROUND_GAP_DAYS) -
 
 
 def parse_end_date(text: str) -> date | None:
-    """Kisan viimeinen päivä (TourDateEnd). None, jos sitä ei ole tai kisa on yksipäiväinen."""
+    """Kisan viimeinen päivä (TourDateEnd). None, jos sitä ei ole tai kisa on yksipäiväinen.
+
+    ValueError, jos vastauksessa ei ole kisaa (virheilmoitus): silloin loppupäivää ei tiedetä.
+    """
     data = json.loads(text)
     comp = data.get("Competition") if isinstance(data, dict) else None
     if not isinstance(comp, dict):
-        return None
+        raise ValueError("vastauksessa ei ole kisaa")
     try:
         first, last = (date.fromisoformat(str(comp.get(key) or "")) for key in ("TourDateStart", "TourDateEnd"))
     except ValueError:

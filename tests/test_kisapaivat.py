@@ -2,6 +2,8 @@
 import json
 from datetime import timedelta
 
+import pytest
+
 from lakeusbot import jobs as jobs_module
 from lakeusbot.calendar_sync import event_body, load_groups
 from lakeusbot.complist import drop_event_rounds, is_series
@@ -27,7 +29,9 @@ def pdga(id_, name, start, end=None, tier="A - PDGA", region="Varsinais-Suomi"):
 def test_parse_end_date():
     assert parse_end_date(answer("2026-07-17", "2026-07-19")).isoformat() == "2026-07-19"
     assert parse_end_date(answer("2026-07-21", "2026-07-21")) is None
-    assert parse_end_date('{"Errors": ["x"]}') is None and parse_end_date(answer(None, None)) is None
+    assert parse_end_date(answer(None, None)) is None
+    with pytest.raises(ValueError):                  # virheilmoitus ei tarkoita yhden päivän kisaa
+        parse_end_date('{"Competition": null, "Errors": ["Competition not found"]}')
 
 
 def test_home_region_covers_season():
@@ -102,7 +106,10 @@ async def test_far_weeklies_are_announced_later(db, now, monkeypatch):
     assert await jobs.announce_new_competitions() == 2
     assert "Kevätviikkari" not in str(bot.sent)
     bot.sent.clear()
-    bot.clock = now + timedelta(days=70)
+    bot.clock = now + timedelta(days=61)             # ke 3.2.: ei hakupäivä, odotetaan perjantaihin
+    assert not jobs.is_fetch_day() and await jobs.announce_new_competitions() == 0
+    bot.clock = now + timedelta(days=63)
+    assert jobs.is_fetch_day()
     assert await jobs.announce_new_competitions() == 1 and "Kevätviikkari" in str(bot.sent)
 
 
@@ -115,3 +122,28 @@ async def test_pools_are_not_announced_after_main(db, now, monkeypatch):
     await db.upsert_competitions([pdga("3", "Tour → #3 Turku → Lohko A", day), pdga("4", "Tour → #4 Helsinki", day)], now)
     assert await jobs.announce_new_competitions() == 1
     assert "Helsinki" in str(bot.sent) and "Lohko" not in str(bot.sent) and await db.unannounced() == []
+
+
+async def test_running_event_rounds_stay_out(db, now, monkeypatch):
+    """Eilen alkaneen kisan tämän päivän kierros ei tule kalenteriin omana kisanaan."""
+    jobs, bot = make_jobs(db, now, monkeypatch)
+    main = pdga("1", "SM", now - timedelta(days=2), now + timedelta(days=1))
+    await db.upsert_competitions([main, pdga("2", "SM → Lohko A", now + timedelta(hours=1)),
+                                  pdga("3", "SM → Lohko A → 3. Kierros", now + timedelta(hours=1)),
+                                  pdga("4", "Toinen", now + timedelta(days=3))], now)
+    groups, total = await load_groups(db, bot.config, now - timedelta(days=1), now)
+    assert [r.id for r in groups["isot"]] == ["4"] and total == 3
+
+
+async def test_end_dates_stop_when_metrix_is_down(db, now, monkeypatch):
+    jobs, bot = make_jobs(db, now, monkeypatch)
+    await db.upsert_competitions([pdga(str(i), f"Kisa {i}", now + timedelta(days=i)) for i in range(1, 20)], now)
+    calls = []
+
+    class Http:
+        async def get_text(self, url):
+            calls.append(url)
+            raise FetchError("ei vastaa")
+
+    bot.http_client = Http()
+    assert await jobs.update_end_dates() == 0 and len(calls) == jobs_module.ENDS_MAX_FAILURES

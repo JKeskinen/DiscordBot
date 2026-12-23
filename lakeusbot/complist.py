@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Iterable
 
 from .models import Kind
@@ -65,6 +65,14 @@ def drop_event_rounds(rows: Iterable["CompRow"], also: Iterable["CompRow"] = ())
             kept_rounds.add(day)
         out.append(r)
     return out
+
+
+def drop_rounds_from(rows: Iterable["CompRow"], start: datetime) -> list["CompRow"]:
+    """`drop_event_rounds` hetkestä `start` alkaville kisoille.
+
+    `rows` haetaan SERIES_DAYS päivää aiemmasta, jotta jo alkaneen kisan kierrokset tunnistetaan kierroksiksi.
+    """
+    return [r for r in drop_event_rounds(rows) if r.start_at is not None and r.start_at >= start]
 
 
 def _near(main_start, round_start) -> bool:

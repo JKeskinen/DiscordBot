@@ -134,7 +134,7 @@ from ..sponsor_stories import web_card as sponsor_web_card
 from ..sponsor_stories import web_cards as sponsor_web_cards
 from ..services.gdrive import DriveError, DriveFolder
 from ..weekly_report import clean_title
-from ..complist import course_matches, drop_event_rounds, is_home_weekly
+from ..complist import SERIES_DAYS, course_matches, drop_rounds_from, is_home_weekly
 from ..names import comp_name
 from ..dates import fmt_short
 from .. import season_summary
@@ -383,7 +383,8 @@ class Social(commands.Cog):
 
     async def home_competitions(self, days: int) -> list["CompRow"]:
         now = self.bot.now()
-        rows = drop_event_rounds(await self.db.upcoming(now, now + timedelta(days=days), limit=100_000))
+        rows = drop_rounds_from(await self.db.upcoming(now - timedelta(days=SERIES_DAYS), now + timedelta(days=days),
+                                                       limit=100_000), now)
         out = []
         for row in rows:
             if course_matches(row.course, self.bot.config.home_course):

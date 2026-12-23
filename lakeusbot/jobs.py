@@ -82,6 +82,7 @@ DETAILS_HORIZON_DAYS = 120       # kuinka pitkälle eteenpäin kisasivuja tarkis
 DETAILS_RECHECK_S = 12 * 3600    # samaa kisasivua ei haeta uudelleen 12 tunnin sisällä
 ENDS_PER_RUN = 150               # loppupäiviä haetaan enintään näin monta yhdellä hakukerralla
 ENDS_RECHECK_DAYS = 14           # sama loppupäivä tarkistetaan uudelleen aikaisintaan näin monen päivän päästä
+ENDS_MAX_FAILURES = 3            # näin monta epäonnistunutta hakua peräkkäin: Metrix ei vastaa, yritetään ensi kerralla
 ENDS_RUNNING_DAYS = 7            # näin monta päivää sitten alkanut kisa voi olla vielä käynnissä
 DETAILS_PER_RUN = 300            # kisasivuja enintään yhdellä hakukerralla
 FETCH_CATCHUP_DAYS = 4           # käynnistyksessä haetaan heti, jos edellisestä hausta on näin kauan
@@ -188,13 +189,19 @@ class Jobs(commands.Cog):
         shown = [r for r in rows if category(r, cfg.home_course, cfg.home_region, tuple(cfg.big_names))]
         ids = {r.id for r in shown}
         todo = shown + [r for r in rows if r.kind is Kind.PDGA and r.id not in ids]
-        done = 0
+        # Viikkosarjan osakisa on lähes aina yhden päivän kisa, joten ne tarkistetaan viimeisenä.
+        todo.sort(key=lambda r: r.kind is not Kind.PDGA and "→" in r.name)
+        done = failures = 0
         for row in [r for r in todo if not records.is_round(r.name)][:limit]:     # kierros on aina yksi päivä
             try:
                 last = await fetch_end_date(self.bot.http_client, row.id)
             except (FetchError, ValueError) as exc:
                 log.warning("Kisan %s loppupäivän haku epäonnistui: %s", row.id, exc)
+                failures = failures + 1 if isinstance(exc, FetchError) else 0
+                if failures >= ENDS_MAX_FAILURES:
+                    break
                 continue
+            failures = 0
             end = datetime.combine(last, dtime(), cfg.timezone) if last and last > row.start_at.date() else None
             await self.db.save_end(row, end, now)
             done += 1
@@ -274,8 +281,9 @@ class Jobs(commands.Cog):
         "aukeaa pian"- tai "voit rekisteröityä" -viestiä.
         """
         now = self.bot.now()
-        # Oman maakunnan viikkarit haetaan koko kaudeksi kalenteria varten, mutta ilmoitetaan vasta lähempänä.
-        far = now + timedelta(days=self.bot.config.area_lookahead_days + 1)
+        # Oman maakunnan viikkarit haetaan koko kaudeksi kalenteria varten, mutta ilmoitetaan vasta lähempänä ja
+        # vain hakupäivinä, jotta kauden viikkareista ei tule viestiä joka päivä.
+        far = now + timedelta(days=self.bot.config.area_lookahead_days + (1 if self.is_fetch_day() else -7))
         all_rows = [r for r in await self.db.unannounced()
                     if r.kind is Kind.PDGA or r.start_at is None or r.start_at < far]
         # Monikierroksisen kisan kierrokset ("Kinkkukisa → Round 1") merkitään hiljaa: pääkisa riittää.
