@@ -228,6 +228,11 @@ def test_tulokset_command_uses_same_top3_rules():
 @pytest.mark.parametrize("text, host", [
     ("Ahonkylän viikkarit kisataan tiistaisin klo 18.00. Tämän viikon isäntänä: Grillisepät", "Grillisepät"),
     ("Ahonkylän parikisat joka kuun viimeinen tiistai! Lähtö klo 18.00 Isäntänä: POP Pankki Lakeus", "POP Pankki Lakeus"),
+    ("Tämän viikon isäntänä: Grillisepät. Tervetuloa!", "Grillisepät"),
+    ("Kisataan tiistaisin. Isäntänä: Hautala Service Oy.", "Hautala Service Oy"),
+    ("Lähtö klo 18 Isäntänä: Lakka", "Lakka"), ("Kisan isäntänä: Lakka", "Lakka"),
+    ("Isäntä: väylä 3 - POP Pankki Lakeus.", "POP Pankki Lakeus"),
+    ("Ensi viikon isäntänä: Lakka", None), ("Viime viikon isäntänä: Lakka", None),
     ("Ahonkylän viikkarit #5 ISÄNTÄNÄ: IDEAPARK 7/14/26 18:00", None),          # sivupalkin toinen kisa
 ])
 def test_host_from_description_sentence(text, host):

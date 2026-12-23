@@ -52,7 +52,7 @@ class Facts:
     has_ace: bool = False
     has_record: bool = False
     hosts: list[str] = field(default_factory=list)                # väyläisäntien nimet
-    host: str = ""                                                # sama kuin viikkariraportin isäntä
+    host: str = ""                                                # sivun kenttään isanta, väylä mukana jos se tiedetään
 
 
 def _holes(raw: dict, tracks: list[dict]) -> Counter:
