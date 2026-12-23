@@ -10,13 +10,23 @@ Komento `/uutinen` toimii puhelimella ja tietokoneella. Sitä voi käyttää vai
 
 Esikatselu vanhenee 14 minuutissa, jos siinä ei paineta mitään. Tyhjä rivi aloittaa uuden kappaleen. Linkki kirjoitetaan muodossa `[teksti](https://osoite)`.
 
-## Korjaus ja piilotus
+## Korjaus, piilotus ja poisto
 
-Kirjoita `/uutinen muokkaa:` ja valitse uutinen ehdotuksista. Napeilla voi muokata tekstiä, poistaa kuvat, piilottaa uutisen ja palauttaa sen. Uusi kuva korvaa kaikki uutisen vanhat kuvat. Oma etusivun teksti ei muutu, kun muokkaat vain uutisen tekstiä.
+Kirjoita `/uutinen muokkaa:` ja valitse uutinen ehdotuksista. Napeilla voi muokata tekstiä, poistaa kuvat, piilottaa uutisen, palauttaa sen ja poistaa sen. Uusi kuva korvaa kaikki uutisen vanhat kuvat. Oma etusivun teksti ei muutu, kun muokkaat vain uutisen tekstiä.
 
-Samalla tavalla voi muuttaa viikkariraportin tekstiä. Luokkien tulokset eivät muutu, ja jos raportti julkaistaan uudelleen, teksti korvautuu mutta piilotus ja kuvat säilyvät.
+**Poista uutinen** poistaa uutisen rivin taulukosta. Botti kysyy vahvistuksen, eikä poistettua uutista voi palauttaa botilla (vain taulukon versiohistoriasta). Jos haluat uutisen ehkä takaisin, käytä nappia **Piilota sivulta**. Uutisen kuva jää kuvarepoon.
+
+Muutos näkyy sivulla noin 10 minuutin sisällä: taulukon tiedot päivittyvät sivulle viiveellä, ja selain muistaa ne vielä 3 minuuttia.
+
+Jos kahdella uutisella on sama päivä ja otsikko, ehdotuksissa lukee myös, mistä uutinen on peräisin, esimerkiksi *kisasta 3777017* tai *kirjoitettu 23.12. klo 15.43*. Kun kirjoitat uutisen, joka on jo sivulla, esikatselu huomauttaa siitä.
+
+Samalla tavalla voi muuttaa viikkariraportin tekstiä. Luokkien tulokset eivät muutu, ja jos raportti julkaistaan uudelleen, teksti korvautuu mutta piilotus ja kuvat säilyvät. Poistettu raportti tulee takaisin, jos se julkaistaan uudelleen.
 
 Vanhat uutiset vuosilta 2022–2026 ovat sivuston koodissa (`data/uutiset-arkisto.json`), joten komento ei muuta niitä.
+
+## Missä uutinen näkyy
+
+Uutinen näkyy sivun suodattimessa *Uutiset*. Viikkareista tai parikisoista kirjoitettu uutinen näkyy myös suodattimessa *Viikkokisat*, kun otsikossa tai ensimmäisessä kappaleessa mainitaan viikkarit, viikkokisat tai parikisa ja tekstissä on linkki kisaan Metrixissä. Seuranmestaruus näkyy vain uutisissa.
 
 ## Uutinen kisasta automaattisesti
 
@@ -48,7 +58,7 @@ Käytössä on Claude Opus 5.6: 4 $ miljoonalta luetulta ja 20 $ miljoonalta kir
 1. Kirjaudu osoitteessa [platform.claude.com](https://platform.claude.com) ja lisää käyttösaldoa kohdassa **Billing**.
 2. Luo avain kohdassa **API keys**.
 3. Lisää tiedostoon `.secrets/salaisuudet.env` rivi `ANTHROPIC_API_KEY=<avain>`.
-4. Tarkista, että ylläpidon kanava on asetettu (`/asetukset`), ja käynnistä botti uudelleen.
+4. Tarkista komennolla `/tila`, että ylläpidon kanava on asetettu. Jos se puuttuu, aseta se: `/asetukset tyyppi: kanava:`. Ilman kohtaa `kanava` komento poistaa asetuksen. Käynnistä botti uudelleen.
 
 Claudelle lähetetään kisan tulokset nimineen, jotka ovat julkisia Metrixissä, sekä sivun kolmen viimeisimmän uutisen alut. Anthropic säilyttää pyyntöjä 30 päivää.
 

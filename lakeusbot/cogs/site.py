@@ -42,6 +42,8 @@ RUNNING_DAYS = 7                          # näin monta päivää sitten alkanut
 PENDING_KEY = "site.pending_reports"      # vientiä odottavat raportit (JSON-lista)
 VISITORS_KEY = "site.visitors_day"        # päivä, jolloin kävijät on viimeksi viety
 
+REMOVED = "Uutinen on poistettu, joten muutosta ei tallennettu."
+
 PARTS = {"tila": "Radan tila, sää ja rataennätys", "kisat": "Kisat", "kiekot": "Löytökiekot",
          "isannat": "Väyläisännät", "kavijat": "Kävijät", "raportit": "Uutiset ja viikkariraportit"}
 
@@ -139,8 +141,11 @@ class Site(commands.Cog):
         done = []
         while pending := await self._pending():
             report = pending[0]
-            state = await self.sheet.upsert_report(report)
-            if state == site_sync.GONE:
+            if report.get(site_sync.DELETE):
+                state = await self.sheet.delete_report(report["id"])
+            else:
+                state = await self.sheet.upsert_report(report)
+            if state == site_sync.GONE or report.get(site_sync.DELETE):
                 self._gone.add(report["id"])
             done.append(f"{report['id'] if state == site_sync.GONE else report.get('otsikko') or report['id']} {state}")
             async with self._queue:       # jono luetaan uudelleen: viennin aikana on voinut tulla uusi raportti
@@ -208,6 +213,10 @@ class Site(commands.Cog):
         async with self._queue:
             pending = await self._pending()
             waiting = next((r for r in pending if r["id"] == news_id), {})
+            if waiting.get(site_sync.DELETE):
+                if "tyyppi" not in changes:              # vain muutos: poisto pysyy voimassa
+                    return REMOVED
+                waiting = {}                             # koko uutinen julkaistaan uudelleen
             item = {**waiting, **changes, "id": news_id, site_sync.OVERWRITE: True}
             if waiting and not waiting.get(site_sync.OVERWRITE):
                 # Odottavan viikkariraportin kuvat ja julkaistu ovat oletuksia: vain tämän muutoksen arvot korvaavat
@@ -219,7 +228,18 @@ class Site(commands.Cog):
             return (f"Vienti {result or 'epäonnistui'}\nMuutos on jonossa, ja botti yrittää uudelleen "
                     f"{SYNC_HOURS} tunnin välein.")
         if news_id in self._gone:         # myös silloin, kun toinen käynnissä ollut vienti käsitteli jonon
-            return "Uutinen on poistettu taulukosta, joten muutosta ei tallennettu."
+            return REMOVED
+        return ""
+
+    async def delete_news(self, news_id: str) -> str:
+        """Uutisen poisto jonoon ja heti taulukosta. Palauttaa "" tai kertoo, miksi sitä ei vielä poistettu."""
+        async with self._queue:                      # poisto korvaa saman uutisen odottavat muutokset
+            pending = [r for r in await self._pending() if r["id"] != news_id]
+            await self._save_pending(pending + [{"id": news_id, site_sync.DELETE: True}])
+        result = (await self.sync("raportit")).get("raportit", "")
+        if any(r["id"] == news_id for r in await self._pending()):
+            return (f"Poisto {result or 'epäonnistui'}\nPoisto on jonossa, ja botti yrittää uudelleen "
+                    f"{SYNC_HOURS} tunnin välein.")
         return ""
 
     async def news_rows(self) -> list[dict]:
@@ -231,6 +251,9 @@ class Site(commands.Cog):
             if key := str(item["id"]).strip():
                 found.setdefault(key, item)         # sama id kahdesti: vienti päivittää ensimmäisen rivin
         for item in await self._pending():
+            if item.get(site_sync.DELETE):
+                found.pop(item["id"], None)
+                continue
             old = found.get(item["id"], {})
             keep = () if item.get(site_sync.OVERWRITE) or not old else site_sync.REPORT_KEEP
             found[item["id"]] = {**old, **{k: v for k, v in item.items() if k not in keep and k != site_sync.OVERWRITE}}

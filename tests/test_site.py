@@ -80,6 +80,14 @@ class FakeSheets:
                 for i, t in enumerate(self.tabs)]})
         if path == ":batchUpdate":
             for r in body["requests"]:
+                if "deleteDimension" in r:
+                    where = r["deleteDimension"]["range"]
+                    tab, start, end = list(self.tabs)[where["sheetId"]], where["startIndex"], where["endIndex"]
+                    assert where["dimension"] == "ROWS" and 1 <= start < end <= self.rows[tab]
+                    self.rows[tab] -= end - start
+                    assert self.rows[tab] > 1, "Google ei salli kaikkien rivien poistoa"
+                    del self.tabs[tab][start:end]
+                    continue
                 self.rows[list(self.tabs)[r["appendDimension"]["sheetId"]]] += r["appendDimension"]["length"]
             return web.json_response({})
         if path == "/values:batchUpdate":

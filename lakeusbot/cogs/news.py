@@ -1,9 +1,9 @@
-"""/uutinen: uutisen kirjoitus, korjaus ja piilotus nettisivulla (ylläpitäjä).
+"""/uutinen: uutisen kirjoitus, korjaus, piilotus ja poisto nettisivulla (ylläpitäjä).
 
     /uutinen                      lomake (otsikko, teksti, päivä) → esikatselu → Julkaise
     /uutinen kuva:<kuva>          sama kuvan kanssa (vaatii kuvarepon, docs/UUTISET.md)
     /uutinen kisa:<Metrix-linkki> Claude kirjoittaa kisan tuloksista luonnoksen samaan esikatseluun (news_drafts.py)
-    /uutinen muokkaa:<uutinen>    julkaistu uutinen tai viikkariraportti: muokkaa, vaihda kuva, piilota tai palauta
+    /uutinen muokkaa:<uutinen>    julkaistu uutinen tai viikkariraportti: muokkaa, vaihda kuva, piilota, palauta tai poista
 
 Esikatselu näkyy vain komennon käyttäjälle, eikä mitään viedä ennen painallusta. Uutinen menee samaan jonoon
 kuin viikkariraportit (cogs/site.py), joten se ei katoa, vaikka Google ei vastaisi. Sisältö ja tarkistukset: news.py.
@@ -42,12 +42,14 @@ TYPE_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in new
 NO_SHEET = "Nettisivun taulukkoa ei ole asetettu, joten uutista ei voi julkaista. Ohje: docs/SIVUSTO.md"
 
 
-def preview(d: news.Draft, state: str) -> discord.Embed:
-    """Uutinen Discordissa: teksti, etusivun teksti ja huomiot."""
+def preview(d: news.Draft, state: str, twin: str = "") -> discord.Embed:
+    """Uutinen Discordissa: teksti, etusivun teksti ja huomiot. `twin` = huomio samasta uutisesta sivulla."""
     embed = discord.Embed(title=d.title[:256], description=d.text[:4096], colour=0x173326)
     embed.set_footer(text=f"{news.TYPES.get(d.kind, d.kind.capitalize())} · {date_fi(d.day)} · {state}"
                      + (f" · {d.price}" if d.price else ""))
     notes = d.notes + d.checks + news.warnings(d.title, f"{d.text}\n{d.lead}")
+    if twin and twin not in notes:
+        notes.insert(0, twin)
     if len(d.text) > 4096:
         notes.insert(0, "Teksti on pitkä: tässä näkyy vain sen alku, mutta sivulle menee koko teksti.")
     if d.image and d.picture_count:
@@ -88,7 +90,7 @@ class NewsModal(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if self.editor.closed():          # lomake oli auki, kun Julkaise painettiin
-            await self._return_text(interaction, "Uutinen on jo viety tai sitä viedään parhaillaan, joten tätä muutosta "
+            await self._return_text(interaction, "Uutinen on jo viety tai poistettu, tai sitä käsitellään parhaillaan, joten tätä muutosta "
                                                  "ei tallennettu. Tekstisi on tässä.")
             return
         self.fill()
@@ -148,6 +150,7 @@ class NewsEditor(discord.ui.View):
             self.visibility.label = "Palauta sivulle" if news.is_hidden(d.original) else "Piilota sivulta"
             self.visibility.disabled = not d.ready
             self.add_item(self.visibility)
+            self.add_item(self.delete)
         self.add_item(self.cancel)
 
     def embed(self) -> discord.Embed:
@@ -157,7 +160,7 @@ class NewsEditor(discord.ui.View):
             state = "Piilotettu sivulta" if news.is_hidden(d.original) else "Sivulla"
             if d.changes() or d.image:
                 state += ", muutoksia ei ole tallennettu"
-        embed = preview(d, state)
+        embed = preview(d, state, news.twin_note(d, self.cog.known) if d.original is None else "")
         if d.image:
             embed.set_image(url="attachment://kuva.jpg")
         elif first := d.images.split("|")[0].strip():
@@ -215,9 +218,9 @@ class NewsEditor(discord.ui.View):
         self.cog.forget()
         link = f"{self.cog.bot.config.site_url}/uutiset/#{d.id}"
         hidden = changes.get("julkaistu", "TRUE" if d.original is None else d.original.get("julkaistu"))
-        what = f"Uutinen on viety sivulle: {link}\nSe näkyy muutaman minuutin sisällä."
+        what = f"Uutinen on viety sivulle: {link}\n{news.DELAY}"
         if news.is_hidden({"julkaistu": hidden}):
-            what = ("Uutinen on piilotettu sivulta." if "julkaistu" in changes
+            what = (f"Uutinen on piilotettu. {news.DELAY}" if "julkaistu" in changes
                     else "Muutokset on tallennettu. Uutinen on yhä piilotettu sivulta.")
         if reason:
             what = reason[:1900]
@@ -244,14 +247,63 @@ class NewsEditor(discord.ui.View):
             self.draft.images = ""
         await self.show(interaction)
 
-    @discord.ui.button(label="Piilota sivulta", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Piilota sivulta", style=discord.ButtonStyle.secondary)
     async def visibility(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
         await self._save(interaction, {"julkaistu": "TRUE" if news.is_hidden(self.draft.original) else "FALSE"})
+
+    @discord.ui.button(label="Poista uutinen", style=discord.ButtonStyle.danger)
+    async def delete(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        await interaction.response.edit_message(
+            content="Poistetaanko tämä uutinen pysyvästi? Poistettua uutista ei voi palauttaa botilla. "
+                    "Jos haluat sen ehkä takaisin, valitse Takaisin ja Piilota sivulta.", view=ConfirmDelete(self))
+        self.last = interaction
+
+    async def remove(self, interaction: discord.Interaction) -> None:
+        """Poistaa uutisen taulukosta. Kutsutaan vasta vahvistuksen jälkeen."""
+        self.draft.busy = True
+        try:
+            await interaction.response.edit_message(content="Poistetaan…", view=None)
+        except Exception:                 # mitään ei ole poistettu, joten napit toimivat yhä
+            self.draft.busy = False
+            raise
+        self.last = interaction
+        try:
+            reason = await self.cog.site.delete_news(self.draft.id)
+        except Exception:  # noqa: BLE001 - esikatselu ja napit palaavat
+            log.exception("Uutista ei saatu poistettua (%s)", self.draft.id)
+            self.draft.busy = False
+            self.draft.notes = ["Poisto epäonnistui. Yritä uudelleen."]
+            self._buttons()
+            await interaction.edit_original_response(content=None, embed=self.embed(), attachments=self.files(), view=self)
+            return
+        self.cog.forget(self.draft.id)
+        await self._finish(interaction, reason[:1900] or f"Uutinen on poistettu: {self.draft.title}\n{news.DELAY}")
 
     @discord.ui.button(label="Peruuta", style=discord.ButtonStyle.secondary)
     async def cancel(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
         await interaction.response.edit_message(content="Peruttu. Sivulle ei viety mitään.", embed=None,
                                                 attachments=[], view=None)
+        self.stop()
+
+
+class ConfirmDelete(discord.ui.View):
+    """Vahvistus ennen poistoa. Vanhenemisen hoitaa esikatselun oma ajastin (NewsEditor.on_timeout)."""
+
+    def __init__(self, editor: NewsEditor):
+        super().__init__(timeout=VIEW_SECONDS + 60)
+        self.editor = editor
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await self.editor.interaction_check(interaction)
+
+    @discord.ui.button(label="Poista pysyvästi", style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        await self.editor.remove(interaction)
+        self.stop()
+
+    @discord.ui.button(label="Takaisin", style=discord.ButtonStyle.secondary)
+    async def back(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        await self.editor.show(interaction)
         self.stop()
 
 
@@ -262,27 +314,46 @@ class News(commands.Cog):
         self.images = NewsImages(bot._session, cfg.news_image_repo, cfg.news_image_token)
         self._rows: list[dict] = []
         self._read_at = 0.0
+        self._version = 0                 # kasvaa, kun uutisia muutetaan
         self._reading: asyncio.Task | None = None
 
     @property
     def site(self) -> "Site | None":
         return self.bot.get_cog("Site")
 
-    def forget(self) -> None:
+    @property
+    def known(self) -> list[dict]:
+        """Viimeksi luetut taulukon rivit (uuden uutisen vertailuun)."""
+        return self._rows
+
+    def _read(self) -> asyncio.Task:
+        """Lukee taulukon taustalla, ellei luku ole jo käynnissä."""
+        if self._reading is None or self._reading.done():
+            self._reading = asyncio.create_task(self.rows())
+            self._reading.add_done_callback(lambda t: t.cancelled() or t.exception())   # virheen näkee vain odottaja
+        return self._reading
+
+    def forget(self, removed: str = "") -> None:
+        """Lista luetaan seuraavalla kerralla uudelleen. `removed` = juuri poistettu uutinen."""
         self._read_at = 0.0
+        self._version += 1
+        self._rows = [r for r in self._rows if str(r["id"]).strip() != removed]
 
     async def rows(self, fresh: bool = False) -> list[dict]:
         if fresh or not self._read_at or time.monotonic() - self._read_at > CACHE_SECONDS:
-            self._rows = await self.site.news_rows()
-            self._read_at = time.monotonic()
+            version = self._version
+            rows = await self.site.news_rows()
+            if version != self._version:         # uutisia muutettiin luvun aikana: luetaan uudelleen
+                return await self.rows(fresh=True)
+            self._rows, self._read_at = rows, time.monotonic()
         return self._rows
 
-    @app_commands.command(name="uutinen", description="Kirjoita uutinen nettisivulle tai korjaa ja piilota vanha (ylläpitäjä)")
+    @app_commands.command(name="uutinen", description="Kirjoita uutinen nettisivulle tai korjaa, piilota tai poista vanha (ylläpitäjä)")
     @app_commands.guild_only()             # yksityisviestissä oikeuksia ei tarkisteta
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.describe(
         kuva="Uutisen kuva (JPG tai PNG)",
-        muokkaa="Julkaistu uutinen, jota korjataan tai joka piilotetaan. Tyhjä = uusi uutinen",
+        muokkaa="Julkaistu uutinen, jota korjataan tai joka piilotetaan tai poistetaan. Tyhjä = uusi uutinen",
         tyyppi="Uuden uutisen tyyppi (oletus Uutinen)",
         kisa="Metrix-kisan linkki tai numero: Claude kirjoittaa tuloksista luonnoksen",
     )
@@ -304,6 +375,7 @@ class News(commands.Cog):
         if kisa is not None:
             return await self._from_competition(interaction, kisa, kuva)
         if muokkaa is None:
+            self._read()                   # lista on valmis, kun lomake lähetetään: huomio samasta uutisesta sivulla
             draft = news.Draft.new(self.bot.now(), tyyppi.value if tyyppi else "uutinen")
             editor = NewsEditor(self, draft)
             if kuva is None:
@@ -357,19 +429,22 @@ class News(commands.Cog):
     async def _suggest(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
         if self.site is None or not self.site.sheet.configured:
             return []
-        if self._reading is None or self._reading.done():
-            self._reading = asyncio.create_task(self.rows())
+        reading = self._read()
         try:                    # haku jatkuu taustalla, ja seuraava kirjain saa valmiin listan
-            rows = await asyncio.wait_for(asyncio.shield(self._reading), SUGGEST_SECONDS)
+            rows = await asyncio.wait_for(asyncio.shield(reading), SUGGEST_SECONDS)
         except (SiteSyncError, asyncio.TimeoutError):
             rows = self._rows
+        names = [f"{date_fi(news.row_date(row))} {row.get('otsikko', '')}" for row in rows]
         out = []
-        for row in rows:
-            name = f"{date_fi(news.row_date(row))} {row.get('otsikko', '')}"
+        for row, name in zip(rows, names):
+            full = name
+            if names.count(name) > 1:      # sama päivä ja otsikko: lähde erottaa uutiset toisistaan
+                name = f"{name[:55]} ({news.origin(str(row['id']).strip())})"
             if news.is_hidden(row):
                 name = f"(piilotettu) {name}"
-            if current.lower() in name.lower() and len(str(row["id"])) <= 100:
-                out.append(app_commands.Choice(name=name[:100], value=str(row["id"]).strip()))
+            if current.lower() not in f"{full} {name}".lower() or len(str(row["id"])) > 100:
+                continue
+            out.append(app_commands.Choice(name=name[:100], value=str(row["id"]).strip()))
         return out[:25]
 
 

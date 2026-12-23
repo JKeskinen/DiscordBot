@@ -1,6 +1,7 @@
 """/uutinen: tekstin siistiminen, taulukon rivi, napit ja kuvan vienti (news.py, cogs/news.py, news_images.py)."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 from types import SimpleNamespace
@@ -154,7 +155,7 @@ async def test_edit_hide_and_restore_keep_other_fields(newsbot, sheets):  # noqa
     names = [c.name for c in await newsbot._suggest(Inter(), "otsi")]
     assert names == ["15.12.2026 Otsikko"]
     shown = await start(newsbot, muokkaa="vanha")
-    assert labels(shown.view) == ["Tallenna muutokset", "Muokkaa", "Poista kuva", "Piilota sivulta", "Peruuta"]
+    assert labels(shown.view) == ["Tallenna muutokset", "Muokkaa", "Poista kuva", "Piilota sivulta", "Poista uutinen", "Peruuta"]
     assert shown.view.publish.disabled and shown.embed.image.url == "https://www.lakeusdiscgolf.com/assets/a.jpg"
     modal = (await press(shown.view.edit)).modal
     fixed = await write(newsbot, modal, "Otsikko", "Uusi teksti", modal.day.default)
@@ -210,6 +211,125 @@ async def test_edit_of_waiting_report_keeps_its_results(newsbot, sheets):  # noq
     await site.sync("raportit")
     row, = sheets.dicts(REPORTS)
     assert row["teksti"] == "Korjattu" and "luokka" in row["tulokset_json"] and row["julkaistu"] == "TRUE"
+
+
+# ------------------------------------------------------------------ #
+# Poisto ja sama uutinen kahdesti
+# ------------------------------------------------------------------ #
+def add_rows(sheets, *ids, title="Ennätys", text="Teksti"):  # noqa: F811
+    head = sheets.tabs[REPORTS][0]
+    for i in ids:
+        row = {"id": i, "pvm": "2026-09-08", "tyyppi": "uutinen", "otsikko": title, "teksti": text, "julkaistu": "TRUE"}
+        sheets.tabs[REPORTS].append([row.get(c, "") for c in head])
+
+
+async def test_delete_needs_confirmation_and_removes_only_that_row(newsbot, sheets):  # noqa: F811
+    add_rows(sheets, "a", "poistettava", "b", "poistettava", "c")          # sama id kahdesti: molemmat pois
+    shown = await start(newsbot, muokkaa="poistettava")
+    asked = await press(shown.view.delete)
+    assert "pysyvästi" in asked.text and labels(asked.view) == ["Poista pysyvästi", "Takaisin"]
+    back = await press(asked.view.back)
+    assert "Poista uutinen" in labels(back.view) and len(sheets.dicts(REPORTS)) == 5
+    done = await press((await press(back.view.delete)).view.confirm)
+    assert done.steps[0] == "Poistetaan…" and done.text.startswith("Uutinen on poistettu: Ennätys\nMuutos näkyy")
+    assert done.view is None and [r["id"] for r in sheets.dicts(REPORTS)] == ["a", "b", "c"]
+    assert [c.value for c in await newsbot._suggest(Inter(), "")] == ["a", "b", "c"]
+    await back.view.on_timeout()                                           # vanha ajastin ei korvaa viestiä
+    assert done.view is None and "ei löytynyt" in (await start(newsbot, muokkaa="poistettava")).text
+
+
+async def test_last_rows_of_full_sheet_can_be_deleted(newsbot, sheets):  # noqa: F811
+    add_rows(sheets, "a")
+    sheets.rows[REPORTS] = 2
+    assert await newsbot.site.delete_news("a") == "" and sheets.dicts(REPORTS) == []
+    assert await newsbot.site.delete_news("a") == ""                       # jo poistettu: ei virhettä
+
+
+async def test_delete_waits_in_queue_when_google_is_down(newsbot, sheets):  # noqa: F811
+    add_rows(sheets, "a", "b")
+    shown = await start(newsbot, muokkaa="a")
+    site = newsbot.site
+    sheets.fail = 503
+    await site.save_news("a", {"teksti": "Odottava muutos"})
+    done = await press((await press(shown.view.delete)).view.confirm)
+    assert "Poisto on jonossa" in done.text
+    assert "on poistettu" in await site.save_news("a", {"julkaistu": "FALSE"})     # muutos ei peru poistoa
+    sheets.fail = 0
+    assert [r["id"] for r in await site.news_rows()] == ["b"]
+    await site.sync("raportit")
+    assert [r["id"] for r in sheets.dicts(REPORTS)] == ["b"]
+
+
+async def test_whole_news_can_be_published_again_after_waiting_delete(newsbot, sheets):  # noqa: F811
+    add_rows(sheets, "a")
+    sheets.fail = 503
+    await newsbot.site.delete_news("a")
+    draft = news.Draft(id="a", title="Uusi", text="Uusi teksti", day="2026-09-08")
+    await newsbot.site.save_news("a", draft.changes())
+    sheets.fail = 0
+    await newsbot.site.sync("raportit")
+    assert [(r["otsikko"], r["teksti"]) for r in sheets.dicts(REPORTS)] == [("Uusi", "Uusi teksti")]
+
+
+async def test_failed_delete_returns_buttons(newsbot, sheets, monkeypatch):  # noqa: F811
+    add_rows(sheets, "a")
+
+    async def broken(_):
+        raise RuntimeError
+    monkeypatch.setattr(newsbot.site, "delete_news", broken)
+    done = await press((await press((await start(newsbot, muokkaa="a")).view.delete)).view.confirm)
+    assert "Poista uutinen" in labels(done.view) and "Poisto epäonnistui" in done.embed.fields[-1].value
+
+
+async def test_same_news_is_noticed_and_told_apart(newsbot, sheets):  # noqa: F811
+    source = "Lähde: [Metrix](https://discgolfmetrix.com/3777017)"
+    add_rows(sheets, "uutinen_metrix_3777017", "uutinen_20261223_154343", text=source)
+    names = [c.name for c in await newsbot._suggest(Inter(), "")]
+    assert names == ["8.9.2026 Ennätys (kisasta 3777017)", "8.9.2026 Ennätys (kirjoitettu 23.12. klo 15.43)"]
+    for title, text, day, expected in (("ennätys", "Muuta", "8.9.2026", "Sama uutinen on jo sivulla"), ("Muu", source, "9.9.2026", "Uutinen samasta kisasta on jo sivulla"),
+                                       ("Ennätys", "Muuta", "9.9.2026", "")):
+        opened = await start(newsbot)
+        await newsbot._reading
+        shown = await write(newsbot, opened.modal, title, text, day)
+        embed = str(shown.embed.to_dict())
+        assert expected in embed if expected else "on jo sivulla" not in embed
+    for i in ("uutinen_metrix_3777017", "uutinen_20261223_154343"):          # poiston jälkeen ei enää huomiota
+        await press((await press((await start(newsbot, muokkaa=i)).view.delete)).view.confirm)
+    draft = news.Draft(id="x", title="Ennätys", text=source, day="2026-09-08")
+    assert "on jo sivulla" not in str(news_cog.NewsEditor(newsbot, draft).embed().to_dict())
+
+
+async def test_read_that_started_before_delete_is_repeated(newsbot, sheets, monkeypatch):  # noqa: F811
+    add_rows(sheets, "a", "b")
+    real, go = newsbot.site.news_rows, asyncio.Event()
+
+    async def slow():
+        rows = await real()
+        await go.wait()
+        return rows
+    monkeypatch.setattr(newsbot.site, "news_rows", slow)
+    reading = asyncio.create_task(newsbot.rows())
+    await asyncio.sleep(0.05)
+    await newsbot.site.delete_news("a")
+    newsbot.forget("a")
+    go.set()
+    assert [r["id"] for r in await reading] == ["b"] and [r["id"] for r in newsbot.known] == ["b"]
+
+
+async def test_edit_loses_to_simultaneous_delete(newsbot, sheets):  # noqa: F811
+    add_rows(sheets, "a")
+    site = newsbot.site
+    async with site._lock:                                     # vienti odottaa, ja poisto tulee väliin
+        saving = asyncio.create_task(site.save_news("a", {"teksti": "Uusi"}))
+        await asyncio.sleep(0.05)
+        deleting = asyncio.create_task(site.delete_news("a"))
+        await asyncio.sleep(0.05)
+    assert "on poistettu" in await saving and await deleting == "" and sheets.dicts(REPORTS) == []
+
+
+async def test_edit_view_never_warns_of_same_news(newsbot, sheets):  # noqa: F811
+    add_rows(sheets, "uutinen_metrix_3777017", "uutinen_20261223_154343")
+    assert "Sama uutinen" not in str((await start(newsbot, muokkaa="uutinen_metrix_3777017")).embed.to_dict())
 
 
 # ------------------------------------------------------------------ #
@@ -364,7 +484,7 @@ async def test_reason_is_told_and_removed_row_does_not_return(newsbot, sheets): 
     shown = await start(newsbot, muokkaa="v")
     fixed = await write(newsbot, (await press(shown.view.edit)).modal, "O", "Uusi")
     del sheets.tabs[REPORTS][1]
-    assert "poistettu taulukosta" in (await press(fixed.view.publish)).text
+    assert "on poistettu, joten" in (await press(fixed.view.publish)).text
     assert sheets.dicts(REPORTS) == [] and await newsbot.site._pending() == []
     sheets.tabs[REPORTS][0].remove("isanta")
     new = await write(newsbot, (await start(newsbot)).modal, "A", "B")
@@ -432,4 +552,4 @@ async def test_removed_row_is_told_when_another_sync_handles_it(newsbot, sheets)
         await real("raportit")                    # toinen vienti ehtii ensin
         return await real(*parts, **kwargs)
     site.sync = sync
-    assert "poistettu taulukosta" in await site.save_news("poissa", {"julkaistu": "FALSE"})
+    assert "on poistettu, joten" in await site.save_news("poissa", {"julkaistu": "FALSE"})

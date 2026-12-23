@@ -30,8 +30,10 @@ _DIGITS_RE = re.compile(r"(?<![\d+(])[+(]*\d[\d\s()/.–-]{5,}\d")
 _DATE_RE = re.compile(r"\d{1,2}\.\d{1,2}\.(?:\d{4})?")
 _CLOCK_RE = re.compile(r"klo\s*[\d.:–-]+(?:\s+\d{4})?|\b\d{1,2}[.:]\d{2}(?:[\s/,–-]+\d{1,2}[.:]\d{2})+\b", re.I)
 _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.\w+")
+_METRIX_RE = re.compile(r"discgolfmetrix\.com/(\d+)")
 _URL_RE = re.compile(r"(?:https?://|\bwww\.)\S+", re.I)
 CLUB_DOMAIN = "@lakeusdiscgolf.com"
+DELAY = "Muutos näkyy sivulla noin 10 minuutin sisällä. Päivitä sivu silloin."
 EDITED = "Olet muokannut tekstiä. Alla olevat huomiot koskevat alkuperäistä luonnosta."
 
 
@@ -94,6 +96,33 @@ def row_date(row: dict) -> str:
     text = sheet_text(row.get("pvm"), "%Y-%m-%d")
     day = sheet_date(text)
     return day.isoformat() if day else text
+
+
+def origin(news_id: str) -> str:
+    """Mistä uutinen on peräisin. Erottaa ehdotuslistalla uutiset, joilla on sama päivä ja otsikko."""
+    if m := re.fullmatch(r"uutinen_metrix_(\d+)", news_id):
+        return f"kisasta {m.group(1)}"
+    if m := re.fullmatch(r"uutinen_\d{4}(\d\d)(\d\d)_(\d\d)(\d\d)\d\d", news_id):
+        month, day, hour, minute = m.groups()
+        return f"kirjoitettu {int(day)}.{int(month)}. klo {int(hour)}.{minute}"
+    return news_id
+
+
+def twin_note(draft: "Draft", rows: list[dict]) -> str:
+    """Huomio, jos sama uutinen on jo taulukossa toisella id:llä: sama päivä ja otsikko tai linkki samaan kisaan."""
+    links = set(_METRIX_RE.findall(draft.text))
+    for row in rows:
+        if str(row.get("tyyppi") or "") not in TYPES or str(row["id"]).strip() == draft.id:
+            continue
+        title = str(row.get("otsikko") or "")
+        news_id = str(row["id"]).strip()
+        same = draft.title.casefold() == title.strip().casefold() and draft.day == row_date(row)
+        shared = links & {*_METRIX_RE.findall(str(row.get("teksti") or "")), news_id.removeprefix("uutinen_metrix_")}
+        if same or shared:
+            what = "Sama uutinen" if same else "Uutinen samasta kisasta"
+            where = "on jo taulukossa piilotettuna" if is_hidden(row) else "on jo sivulla"
+            return f"{what} {where}: \"{title}\" ({origin(news_id)}). Julkaise lisää toisen uutisen."
+    return ""
 
 
 @dataclass
