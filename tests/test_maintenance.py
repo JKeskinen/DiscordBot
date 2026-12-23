@@ -202,3 +202,20 @@ def test_successor_does_not_inherit_settings_read_from_files(monkeypatch, tmp_pa
     env = maintenance.successor_env()
     assert "DB_PATH" not in env and "CLUB_WEEK_HOUR" not in env
     assert env["MUU_MUUTTUJA"] == "pysyy" and env.get("PATH") == os.environ.get("PATH")
+
+
+def test_restart_exit_code(monkeypatch):
+    """systemd ja Windowsin skripti käynnistävät botin itse; muuten botti käynnistää uuden kopion."""
+    monkeypatch.delenv("INVOCATION_ID", raising=False)
+    monkeypatch.delenv(maintenance.SUPERVISOR_ENV, raising=False)
+    assert maintenance.restart_exit_code() is None
+    monkeypatch.setenv(maintenance.SUPERVISOR_ENV, "1")
+    assert maintenance.restart_exit_code() == maintenance.RESTART_EXIT_CODE
+    monkeypatch.setenv("INVOCATION_ID", "x")
+    assert maintenance.restart_exit_code() == 1
+
+
+def test_windows_script_matches_bot():
+    script = (maintenance.REPO_DIR / "windows" / "run_lakeusbot.ps1").read_bytes().decode("ascii")
+    assert f"$env:{maintenance.SUPERVISOR_ENV} = '1'" in script
+    assert f"$RestartCode = {maintenance.RESTART_EXIT_CODE}" in script

@@ -77,6 +77,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
   odottaa, että vanha on sammunut (`--odota-lukkoa`), joten tuplabottia ei synny. Windowsissa
   uusi botti aukeaa omaan komentoikkunaansa (lokit myös `data/logs/lakeusbot.log`).
   systemd-palvelussa botti vain sammuu ja systemd käynnistää sen uudelleen.
+  Windowsissa saman tekee `windows/run_lakeusbot.ps1`.
 - Puuttuvat riippuvuudet asennetaan myös pelkässä uudelleenkäynnistyksessä ja aina botin
   käynnistyessä (`python -m lakeusbot`), joten käsin tehdyn `git pullin` jälkeen ei tarvitse
   muistaa `pip installia`.
@@ -204,6 +205,16 @@ asetuksille ovat `.env.example`-tiedostossa. Vanhan, yhdistetyn `.env`-tiedoston
 python -m pytest                       # testit (eivät tarvitse verkkoa)
 python -m lakeusbot --scrape-only      # hakee tiedot tietokantaan ilman Discordia
 python -m lakeusbot                    # käynnistää botin
+```
+
+### Windows-kone
+
+Ajastettu tehtävä LakeusBotti ajaa koneen käynnistyessä skriptin `scripts\run_lakeusbot.ps1`. Se käynnistää
+botin ja nostaa sen uudelleen, jos se kaatuu. Skriptin malli on `windows\run_lakeusbot.ps1`. Kopioi se botin
+kansiossa ja käynnistä kone uudelleen:
+
+```powershell
+Copy-Item windows\run_lakeusbot.ps1 scripts\run_lakeusbot.ps1 -Force
 ```
 
 ### Botin luominen Discordiin

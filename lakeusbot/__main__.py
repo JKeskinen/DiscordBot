@@ -141,8 +141,9 @@ def main() -> None:
     bot.run(config.token, log_handler=None)  # lokitus on jo asetettu yllä
     if bot.restart_requested:
         lock.close()   # vapautetaan lukko heti, jotta uusi botti pääsee käyntiin
-        if maintenance.under_systemd():
-            sys.exit(1)   # systemd käynnistää uudelleen (Restart=on-failure)
+        code = maintenance.restart_exit_code()
+        if code is not None:
+            sys.exit(code)   # systemd tai windows/run_lakeusbot.ps1 käynnistää uudelleen
         maintenance.spawn_successor()
 
 
