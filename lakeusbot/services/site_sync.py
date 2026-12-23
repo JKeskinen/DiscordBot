@@ -46,6 +46,8 @@ COLUMNS: dict[str, tuple[str, ...]] = {
 REPORT_KEEP = ("kuvat", "julkaistu")
 # Merkintä komennon /uutinen muutoksessa: myös REPORT_KEEP-kentät kirjoitetaan, jos ne ovat mukana.
 OVERWRITE = "_korvaa"
+# Merkintä jonossa: uutinen poistetaan taulukosta (/uutinen muokkaa: → Poista uutinen).
+DELETE = "_poista"
 GONE = "ei enää taulukossa"
 
 
@@ -145,15 +147,21 @@ class SiteSheet:
                              params={"valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS"},
                              body={"majorDimension": "ROWS", "values": rows})
 
-    async def _ensure_rows(self, tab: str, needed: int) -> None:
-        """Lisää välilehdelle rivejä, jos ne eivät riitä (uudessa taulukossa on yleensä 1000)."""
+    async def _grid(self, tab: str) -> tuple[int, int]:
+        """(välilehden numero, rivien määrä tyhjät mukaan lukien)."""
         data = await self._call("GET", "", params={"fields": "sheets.properties(sheetId,title,gridProperties.rowCount)"})
         for sheet in data.get("sheets", []):
             p = sheet.get("properties", {})
-            have = p.get("gridProperties", {}).get("rowCount", 0)
-            if p.get("title") == tab and have < needed:
-                await self._call("POST", ":batchUpdate", body={"requests": [{"appendDimension": {
-                    "sheetId": p.get("sheetId", 0), "dimension": "ROWS", "length": needed - have}}]})
+            if p.get("title") == tab:
+                return p.get("sheetId", 0), p.get("gridProperties", {}).get("rowCount", 0)
+        raise SiteSyncError(f"Välilehteä {tab} ei löytynyt taulukosta")
+
+    async def _ensure_rows(self, tab: str, needed: int) -> None:
+        """Lisää välilehdelle rivejä, jos ne eivät riitä (uudessa taulukossa on yleensä 1000)."""
+        sheet, have = await self._grid(tab)
+        if have < needed:
+            await self._call("POST", ":batchUpdate", body={"requests": [{"appendDimension": {
+                "sheetId": sheet, "dimension": "ROWS", "length": needed - have}}]})
 
     async def table(self, tab: str) -> tuple[list[str], list[list]]:
         """(sarakkeet, datarivit). Heittää SiteSyncErrorin, jos vaadittu sarake puuttuu tai otsikko on kahdesti."""
@@ -228,6 +236,22 @@ class SiteSheet:
         report = {"julkaistu": "TRUE", **report}
         await self.append(REPORTS, [[_cell(report.get(name)) for name in header]])
         return "lisätty"
+
+    async def delete_report(self, report_id: str) -> str:
+        """Raportit: poistaa rivit, joilla on tämä id. Palauttaa "poistettu" tai GONE, jos riviä ei ole."""
+        sheet, have = await self._grid(REPORTS)          # ensin, jotta rivinumerot ovat tuoreita poistohetkellä
+        header, rows = await self.table(REPORTS)
+        id_col = header.index("id")
+        numbers = [n for n, row in enumerate(rows, start=2) if str(_at(row, id_col)).strip() == report_id]
+        if not report_id or not numbers:
+            return GONE
+        # Alimmasta ylöspäin, jotta ylempien rivien numerot eivät muutu kesken poiston
+        requests = [{"deleteDimension": {"range": {"sheetId": sheet, "dimension": "ROWS", "startIndex": n - 1, "endIndex": n}}}
+                    for n in reversed(numbers)]
+        if have - len(numbers) < 2:                      # Google ei salli kaikkien rivien poistoa otsikon alta
+            requests.insert(0, {"appendDimension": {"sheetId": sheet, "dimension": "ROWS", "length": 1}})
+        await self._call("POST", ":batchUpdate", body={"requests": requests})
+        return "poistettu"
 
     async def sync_sponsors(self, by_hole: dict[int, dict]) -> int:
         """Vaylat: isäntä ja logotiedosto. Muihin sarakkeisiin ei kosketa. Palauttaa muuttuneiden väylien määrän."""

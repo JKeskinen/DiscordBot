@@ -49,7 +49,7 @@ Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä bo
 ## Kenttien muoto
 
 - `tulokset_json`: `[{"luokka": "Gold RPA", "pelaajia": 9, "top3": ["1. Nimi −3 (58)", …], "huomio": ""}]`. Tasatuloksissa listalla voi olla useampi kuin kolme nimeä.
-- `rataennatys_tulos`: `−11 (50)`, `rataennatys_pvm`: `2026-09-08`.
+- `rataennatys_tulos`: `−10 (51)`, `rataennatys_pvm`: `2026-09-08`.
 - `logo_tiedosto`: jos väylällä on useampi isäntä, tiedostot erotetaan merkillä `|`.
 - `paivitetty` (`Kisat`): milloin ilmoittautuneiden määrä on haettu Metrixistä. Tyhjä, jos määrää ei tiedetä.
 

@@ -281,8 +281,11 @@ class NewsDrafts(commands.Cog):
         spent = await self.spent()
         draft.price = (("" if problems else f"{count} tietoa tarkistettu Metrixistä, ")
                        + f"hinta {_usd(max(spent - before, 0))}, tänä vuonna {_usd(spent)}")
-        if any(str(r.get("id")) == draft.id for r in await self._site_rows()):
+        rows = await self._site_rows()
+        if any(str(r.get("id")) == draft.id for r in rows):
             draft.checks.insert(0, "Tästä kisasta on jo uutinen. Julkaise korvaa sen.")
+        elif note := news.twin_note(draft, rows):
+            draft.checks.insert(0, note)
         return draft
 
     async def _check(self, article: Article, facts: news_facts.Facts) -> tuple[list[str], int]:
@@ -384,7 +387,7 @@ class NewsDrafts(commands.Cog):
                 cog.forget()
             link = f"{self.bot.config.site_url}/uutiset/#{draft.id}"
             await interaction.edit_original_response(
-                content=reason[:1990] or f"Uutinen on viety sivulle: {link}\nSe näkyy muutaman minuutin sisällä.", view=None)
+                content=reason[:1990] or f"Uutinen on viety sivulle: {link}\n{news.DELAY}", view=None)
         finally:
             self.busy.discard(key)
 
