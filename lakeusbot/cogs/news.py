@@ -2,6 +2,7 @@
 
     /uutinen                      lomake (otsikko, teksti, päivä) → esikatselu → Julkaise
     /uutinen kuva:<kuva>          sama kuvan kanssa (vaatii kuvarepon, docs/UUTISET.md)
+    /uutinen kisa:<Metrix-linkki> Claude kirjoittaa kisan tuloksista luonnoksen samaan esikatseluun (news_drafts.py)
     /uutinen muokkaa:<uutinen>    julkaistu uutinen tai viikkariraportti: muokkaa, vaihda kuva, piilota tai palauta
 
 Esikatselu näkyy vain komennon käyttäjälle, eikä mitään viedä ennen painallusta. Uutinen menee samaan jonoon
@@ -12,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import re
 import time
 from typing import TYPE_CHECKING
 
@@ -22,7 +24,9 @@ from discord.ext import commands
 
 from .. import news
 from ..dates import date_fi
+from ..news_facts import NewsFactsError
 from ..services.news_images import MAX_BYTES, NewsImageError, NewsImages, prepare
+from ..services.news_writer import NewsWriterError
 from ..services.site_sync import SiteSyncError
 
 if TYPE_CHECKING:
@@ -36,6 +40,25 @@ CACHE_SECONDS = 60                # ehdotuslista haetaan taulukosta enintään k
 SUGGEST_SECONDS = 2.5             # Discord odottaa ehdotuksia 3 sekuntia
 TYPE_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in news.TYPES.items()]
 NO_SHEET = "Nettisivun taulukkoa ei ole asetettu, joten uutista ei voi julkaista. Ohje: docs/SIVUSTO.md"
+
+
+def preview(d: news.Draft, state: str) -> discord.Embed:
+    """Uutinen Discordissa: teksti, etusivun teksti ja huomiot."""
+    embed = discord.Embed(title=d.title[:256], description=d.text[:4096], colour=0x173326)
+    embed.set_footer(text=f"{news.TYPES.get(d.kind, d.kind.capitalize())} · {date_fi(d.day)} · {state}"
+                     + (f" · {d.price}" if d.price else ""))
+    notes = d.notes + d.checks + news.warnings(d.title, f"{d.text}\n{d.lead}")
+    if len(d.text) > 4096:
+        notes.insert(0, "Teksti on pitkä: tässä näkyy vain sen alku, mutta sivulle menee koko teksti.")
+    if d.image and d.picture_count:
+        notes.append(f"Uusi kuva korvaa uutisen vanhat kuvat ({d.picture_count}).")
+    elif d.picture_count > 1:
+        notes.append(f"Uutisessa on {d.picture_count} kuvaa, joista tässä näkyy ensimmäinen.")
+    if d.lead:
+        embed.add_field(name="Etusivun teksti", value=d.lead[:1024], inline=False)
+    if notes:
+        embed.add_field(name="Huomaa", value="\n".join(f"- {n}" for n in notes)[:1024], inline=False)
+    return embed
 
 
 class NewsModal(discord.ui.Modal):
@@ -59,7 +82,7 @@ class NewsModal(discord.ui.Modal):
             self.add_item(item)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        if self.editor.draft.busy:        # lomake oli auki, kun Julkaise painettiin
+        if self.editor.closed():          # lomake oli auki, kun Julkaise painettiin
             await self._return_text(interaction, "Uutinen on jo viety tai sitä viedään parhaillaan, joten tätä muutosta "
                                                  "ei tallennettu. Tekstisi on tässä.")
             return
@@ -101,6 +124,9 @@ class NewsEditor(discord.ui.View):
             except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError):
                 pass                      # vastaus ehti vanhentua tai yhteys katkesi
 
+    def closed(self) -> bool:
+        return self.draft.busy
+
     def _buttons(self) -> None:
         d = self.draft
         self.clear_items()
@@ -121,28 +147,18 @@ class NewsEditor(discord.ui.View):
 
     def embed(self) -> discord.Embed:
         d = self.draft
-        embed = discord.Embed(title=d.title[:256], description=d.text[:4096], colour=0x173326)
         state = "Esikatselu, ei vielä julkaistu"
         if d.original is not None:
             state = "Piilotettu sivulta" if news.is_hidden(d.original) else "Sivulla"
             if d.changes() or d.image:
                 state += ", muutoksia ei ole tallennettu"
-        embed.set_footer(text=f"{news.TYPES.get(d.kind, d.kind.capitalize())} · {date_fi(d.day)} · {state}")
+        embed = preview(d, state)
         if d.image:
             embed.set_image(url="attachment://kuva.jpg")
         elif first := d.images.split("|")[0].strip():
             if not first.startswith("https://"):
                 first = f"{self.cog.bot.config.site_url}/{first.removeprefix('./')}"
             embed.set_image(url=first)
-        notes = d.notes + news.warnings(d.title, f"{d.text}\n{d.lead}")
-        if d.image and d.picture_count:
-            notes.append(f"Uusi kuva korvaa uutisen vanhat kuvat ({d.picture_count}).")
-        elif d.picture_count > 1:
-            notes.append(f"Uutisessa on {d.picture_count} kuvaa, joista tässä näkyy ensimmäinen.")
-        if d.lead:
-            embed.add_field(name="Etusivun teksti", value=d.lead[:1024], inline=False)
-        if notes:
-            embed.add_field(name="Huomaa", value="\n".join(f"- {n}" for n in notes)[:1024], inline=False)
         return embed
 
     def files(self) -> list[discord.File]:
@@ -209,8 +225,8 @@ class NewsEditor(discord.ui.View):
     @discord.ui.button(label="Muokkaa", style=discord.ButtonStyle.primary)
     async def edit(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
         if len(self.draft.text) > news.TEXT_MAX:
-            await interaction.response.send_message("Teksti on liian pitkä Discordin lomakkeeseen. Muokkaa sitä "
-                                                    "taulukossa LakeusSiteData, välilehti Raportit.", ephemeral=True)
+            await interaction.response.send_message("Teksti on liian pitkä Discordin lomakkeeseen. Muokkaa julkaistua "
+                                                    "uutista taulukossa LakeusSiteData, välilehti Raportit.", ephemeral=True)
             return
         await interaction.response.send_modal(NewsModal(self))
 
@@ -263,10 +279,12 @@ class News(commands.Cog):
         kuva="Uutisen kuva (JPG tai PNG)",
         muokkaa="Julkaistu uutinen, jota korjataan tai joka piilotetaan. Tyhjä = uusi uutinen",
         tyyppi="Uuden uutisen tyyppi (oletus Uutinen)",
+        kisa="Metrix-kisan linkki tai numero: Claude kirjoittaa tuloksista luonnoksen",
     )
     @app_commands.choices(tyyppi=TYPE_CHOICES)
     async def uutinen(self, interaction: discord.Interaction, kuva: discord.Attachment | None = None,
-                      muokkaa: str | None = None, tyyppi: app_commands.Choice[str] | None = None) -> None:
+                      muokkaa: str | None = None, tyyppi: app_commands.Choice[str] | None = None,
+                      kisa: str | None = None) -> None:
         async def refuse(text: str) -> None:
             await interaction.response.send_message(text, ephemeral=True)
 
@@ -278,6 +296,8 @@ class News(commands.Cog):
                                     "Uutisen voi julkaista ilman kuvaa. Ohje: docs/UUTISET.md")
             if not (kuva.content_type or "").startswith("image/") or kuva.size > MAX_BYTES:
                 return await refuse(f"Liitteen pitää olla kuva, enintään {MAX_BYTES // 1_000_000} Mt.")
+        if kisa is not None:
+            return await self._from_competition(interaction, kisa, kuva)
         if muokkaa is None:
             draft = news.Draft.new(self.bot.now(), tyyppi.value if tyyppi else "uutinen")
             editor = NewsEditor(self, draft)
@@ -298,6 +318,24 @@ class News(commands.Cog):
             if kuva is not None:
                 draft.image = await self._load(kuva)
         except (SiteSyncError, NewsImageError) as exc:
+            await interaction.followup.send(str(exc), ephemeral=True)
+            return
+        await NewsEditor(self, draft).show(interaction)
+
+    async def _from_competition(self, interaction: discord.Interaction, kisa: str,
+                                kuva: discord.Attachment | None) -> None:
+        """/uutinen kisa: — luonnos kisan tuloksista samaan esikatseluun kuin itse kirjoitettu uutinen."""
+        drafts = self.bot.get_cog("NewsDrafts")
+        number = re.fullmatch(r"\s*(?:https?://(?:www\.)?discgolfmetrix\.com/)?(\d+)\S*\s*", kisa)
+        if drafts is None or number is None:
+            await interaction.response.send_message("Anna kisan Metrix-linkki tai numero, esim. 3751598.", ephemeral=True)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            image = await self._load(kuva) if kuva is not None else b""      # ensin kuva: luonnos maksaa
+            draft = await drafts.write(number.group(1))
+            draft.image = image
+        except (NewsFactsError, NewsWriterError, NewsImageError) as exc:
             await interaction.followup.send(str(exc), ephemeral=True)
             return
         await NewsEditor(self, draft).show(interaction)

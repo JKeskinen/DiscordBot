@@ -32,6 +32,7 @@ _CLOCK_RE = re.compile(r"klo\s*[\d.:–-]+(?:\s+\d{4})?|\b\d{1,2}[.:]\d{2}(?:[\s
 _EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.\w+")
 _URL_RE = re.compile(r"(?:https?://|\bwww\.)\S+", re.I)
 CLUB_DOMAIN = "@lakeusdiscgolf.com"
+EDITED = "Olet muokannut tekstiä. Alla olevat huomiot koskevat alkuperäistä luonnosta."
 
 
 def clean_line(text: str) -> str:
@@ -110,6 +111,8 @@ class Draft:
     image: bytes = b""                             # uusi kuva, viedään julkaisun yhteydessä
     original: dict | None = None
     notes: list[str] = field(default_factory=list)
+    checks: list[str] = field(default_factory=list)   # kisauutisen tarkistuksen huomiot
+    price: str = ""                                # Clauden kirjoittaman luonnoksen hinta
 
     @classmethod
     def new(cls, now: datetime, kind: str = "uutinen") -> "Draft":
@@ -126,12 +129,15 @@ class Draft:
     def fill(self, title: str, text: str, day: str, lead: str = "") -> None:
         """Lomakkeen tiedot. Muuttamaton teksti jää täsmälleen ennalleen."""
         self.notes = []
+        before = (self.title, self.text)
         if title != self.title:
             self.title = clean_line(title.replace("\n", " "))
         if text.replace("\r", "").strip() != self.text.replace("\r", "").strip():
             self.text = clean_text(text)
         if lead.replace("\r", "").strip() != self.lead.replace("\r", "").strip():
             self.lead = clean_text(lead)
+        if self.checks and self.checks[0] != EDITED and before != (self.title, self.text):
+            self.checks.insert(0, EDITED)
         parsed = sheet_date(day.strip())
         if parsed:
             self.day = parsed.isoformat()

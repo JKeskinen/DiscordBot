@@ -43,6 +43,7 @@ EXTENSIONS = [
     "lakeusbot.cogs.bagtag",
     "lakeusbot.cogs.site",
     "lakeusbot.cogs.news",
+    "lakeusbot.cogs.news_drafts",
     "lakeusbot.jobs",
 ]
 
@@ -55,7 +56,7 @@ CHANNEL_KEYS = {
     "home": "Kotiradan kilpailut (uudet viikkarit ja ilmoittautumiset)",
     "spots": "Paikat vähissä",
     "discs": "Uudet kiekot",
-    "admin": "Ylläpidon ilmoitukset (CLUB-roolit, löytökiekot)",
+    "admin": "Ylläpidon ilmoitukset (CLUB-roolit, löytökiekot, uutisluonnokset)",
     "loytokiekot": "Löydetyt kiekot (julkinen lista, esim. ketju #löydetyt-kiekot)",
     "loyto_ilmoita": "Löytökiekot: ilmoitus (kuva + kuvaus; voi olla sama kuin Löydetyt kiekot)",
     "kadonneet": "Kadonneet kiekot (esim. ketju #kadonneet-kiekot)",
