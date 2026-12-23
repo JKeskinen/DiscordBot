@@ -58,7 +58,7 @@ def test_lists_have_no_arrows(now):
 # T2: kierrosrivit pois listoista, kun pääkisa on listalla
 # --------------------------------------------------------------------------- #
 def _row(id_, name, start, **kw):
-    return SimpleNamespace(id=id_, name=name, start_at=start, **kw)
+    return SimpleNamespace(id=id_, name=name, start_at=start, end_at=None, **kw)
 
 
 def test_drop_event_rounds(now):

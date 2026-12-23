@@ -27,6 +27,9 @@ _FORMATS = (
 )
 _OFFSET_RE = re.compile(r"\s*[+-]\d{2}:\d{2}$")  # Metrix lisää joskus aikavyöhykkeen, esim. "+02:00"
 
+# Yhteislähdön merkintä kisalistan päivän perässä: "7/21/26 18:00 Golf start"
+_SHOTGUN_RE = re.compile(r"\s*\b(?:golf|shotgun)\s+start\s*$", re.IGNORECASE)
+
 WEEKDAYS = ("ma", "ti", "ke", "to", "pe", "la", "su")   # ainoa viikonpäivälista, käytä tätä
 
 
@@ -44,8 +47,11 @@ def parse_datetime(text: str, tz: ZoneInfo) -> datetime | None:
 
 
 def parse_date_range(text: str, tz: ZoneInfo) -> tuple[datetime | None, datetime | None]:
-    """Jäsentää muodon "alku - loppu". Palauttaa (alku, loppu), loppu voi olla None."""
-    parts = [p.strip() for p in re.split(r"\s+-\s+", text or "") if p.strip()]
+    """Jäsentää muodon "alku - loppu". Palauttaa (alku, loppu), loppu voi olla None.
+
+    Yhteislähdön merkintä ohitetaan: "7/21/26 18:00 Golf start" -> 21.7.2026 klo 18.
+    """
+    parts = [_SHOTGUN_RE.sub("", p).strip() for p in re.split(r"\s+-\s+", text or "") if p.strip()]
     if not parts:
         return None, None
     start = parse_datetime(parts[0], tz)

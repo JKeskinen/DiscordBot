@@ -61,10 +61,11 @@ from .services import metrix_lists, pdga_cache, pdga_discs
 from .services.metrix_club import fetch_club_members
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
-from .services.metrix_results import fetch_results, fetch_results_with_rounds, in_progress
+from .services.metrix_results import fetch_end_date, fetch_results, fetch_results_with_rounds, in_progress
 from . import bagtag, dbfiles, records
 from .names import player_name
-from .complist import drop_event_rounds, is_home_weekly
+from .calendar_sync import category
+from .complist import SERIES_DAYS, drop_event_rounds, is_home_weekly
 from .records import RecordNews
 from .weekly_report import clean_title
 
@@ -79,6 +80,9 @@ log = logging.getLogger(__name__)
 
 DETAILS_HORIZON_DAYS = 120       # kuinka pitkälle eteenpäin kisasivuja tarkistetaan
 DETAILS_RECHECK_S = 12 * 3600    # samaa kisasivua ei haeta uudelleen 12 tunnin sisällä
+ENDS_PER_RUN = 150               # loppupäiviä haetaan enintään näin monta yhdellä hakukerralla
+ENDS_RECHECK_DAYS = 14           # sama loppupäivä tarkistetaan uudelleen aikaisintaan näin monen päivän päästä
+ENDS_RUNNING_DAYS = 7            # näin monta päivää sitten alkanut kisa voi olla vielä käynnissä
 DETAILS_PER_RUN = 300            # kisasivuja enintään yhdellä hakukerralla
 FETCH_CATCHUP_DAYS = 4           # käynnistyksessä haetaan heti, jos edellisestä hausta on näin kauan
 LAST_FETCH_KEY = "metrix.last_fetch"
@@ -158,7 +162,8 @@ class Jobs(commands.Cog):
         async with self._lists_lock:
             now = self.bot.now()
             sources = metrix_lists.build_sources(
-                cfg.country, cfg.watched_regions, cfg.pdga_lookahead_days, cfg.area_lookahead_days, cfg.finland_lookahead_days
+                cfg.country, cfg.watched_regions, cfg.pdga_lookahead_days, cfg.area_lookahead_days, cfg.finland_lookahead_days,
+                cfg.home_region,
             )
             report = await metrix_lists.fetch_all(self.bot.http_client, sources, now.date(), cfg.timezone)
             if not report.competitions:
@@ -169,7 +174,32 @@ class Jobs(commands.Cog):
             new_ids = await self.db.upsert_competitions(report.competitions, now, mark_announced=silent)
             await self.db.set_setting(LAST_FETCH_KEY, now.isoformat())
             log.info("Kisalistat päivitetty: %d kisaa, %d uutta", len(report.competitions), len(new_ids))
+            await self.update_end_dates()
             return len(report.competitions), len(new_ids)
+
+    async def update_end_dates(self, limit: int = ENDS_PER_RUN) -> int:
+        """Hakee monipäiväisten kisojen viimeisen päivän, kun kisalista antoi vain alkupäivän. Palauttaa haettujen määrän.
+
+        Mukana ovat kalenterien ja nettisivun kisat sekä PDGA-kisat. Kalenterien kisat haetaan ensin.
+        """
+        cfg, now = self.bot.config, self.bot.now()
+        rows = await self.db.needs_end(now - timedelta(days=ENDS_RUNNING_DAYS), now + timedelta(days=cfg.calendar_days),
+                                       now - timedelta(days=ENDS_RECHECK_DAYS))
+        shown = [r for r in rows if category(r, cfg.home_course, cfg.home_region, tuple(cfg.big_names))]
+        ids = {r.id for r in shown}
+        todo = shown + [r for r in rows if r.kind is Kind.PDGA and r.id not in ids]
+        done = 0
+        for row in [r for r in todo if not records.is_round(r.name)][:limit]:     # kierros on aina yksi päivä
+            try:
+                last = await fetch_end_date(self.bot.http_client, row.id)
+            except (FetchError, ValueError) as exc:
+                log.warning("Kisan %s loppupäivän haku epäonnistui: %s", row.id, exc)
+                continue
+            end = datetime.combine(last, dtime(), cfg.timezone) if last and last > row.start_at.date() else None
+            await self.db.save_end(row, end, now)
+            done += 1
+            await asyncio.sleep(1)  # kohtelias tahti Metrixille
+        return done
 
     async def update_details(self, limit: int = DETAILS_PER_RUN) -> int:
         """Hakee kisasivuja ja tallentaa ilmoittautumis- ja paikkatiedot. Palauttaa haettujen määrän."""
@@ -244,7 +274,10 @@ class Jobs(commands.Cog):
         "aukeaa pian"- tai "voit rekisteröityä" -viestiä.
         """
         now = self.bot.now()
-        all_rows = await self.db.unannounced()
+        # Oman maakunnan viikkarit haetaan koko kaudeksi kalenteria varten, mutta ilmoitetaan vasta lähempänä.
+        far = now + timedelta(days=self.bot.config.area_lookahead_days + 1)
+        all_rows = [r for r in await self.db.unannounced()
+                    if r.kind is Kind.PDGA or r.start_at is None or r.start_at < far]
         # Monikierroksisen kisan kierrokset ("Kinkkukisa → Round 1") merkitään hiljaa: pääkisa riittää.
         rows = await self._without_event_rounds(all_rows, new_only=True)
         pdga = [r for r in rows if r.kind is Kind.PDGA and r.start_at and r.start_at > now]
@@ -288,12 +321,20 @@ class Jobs(commands.Cog):
         return await self._announce_grouped(rows, fmt.reg_open_text, "reg_open_notified")
 
     async def _without_event_rounds(self, rows: list["CompRow"], new_only: bool = False) -> list["CompRow"]:
-        """Jättää pois monikierroksisen kisan kierrokset, joiden pääkisa on listalla tai tietokannassa.
+        """Jättää pois monikierroksisen kisan kierrokset ja lohkot, joiden pääkisa on listalla tai tietokannassa.
 
         Jos pääkisaa ei ole lainkaan, tapahtuma ilmoitetaan sen päivän ensimmäisellä kierroksella.
         """
+        mains = []       # lohkot tulevat Metrixiin usein vasta pääkisan ilmoittamisen jälkeen
+        for r in rows:
+            parts = [p.strip() for p in r.name.split("→")]
+            if r.start_at is None or len(parts) < 2 or records.is_round(r.name):
+                continue
+            for i in range(1, len(parts)):
+                mains.append(await self.db.find_by_name(" → ".join(parts[:i]), r.start_at - timedelta(days=SERIES_DAYS),
+                                                        r.start_at + timedelta(days=2)))
         out = []
-        for r in drop_event_rounds(rows):
+        for r in drop_event_rounds(rows, also=[m for m in mains if m is not None]):
             if r.start_at is not None and records.is_round(r.name):
                 day = r.start_at.replace(hour=0, minute=0, second=0, microsecond=0)
                 from .services.competition_day import ROUND_GAP_DAYS

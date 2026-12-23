@@ -72,7 +72,7 @@ async def scrape_only(config: Config) -> None:
 
             sources = metrix_lists.build_sources(
                 config.country, config.watched_regions,
-                config.pdga_lookahead_days, config.area_lookahead_days, config.finland_lookahead_days,
+                config.pdga_lookahead_days, config.area_lookahead_days, config.finland_lookahead_days, config.home_region,
             )
             report = await metrix_lists.fetch_all(http, sources, now.date(), config.timezone)
             new = await db.upsert_competitions(report.competitions, now, mark_announced=True)

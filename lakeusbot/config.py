@@ -252,7 +252,7 @@ class Config:
     google_calendars: str = ""           # kisakalenterit "koti=<id>,pdga=<id>,isot=<id>" (docs/KALENTERI.md)
     google_service_account_file: str = "data/google-palvelutili.json"   # palvelutilin avain, ei repoon
     big_names: tuple[str, ...] = ("European Open", "Nokia Open", "Finnish Open")   # isot kisat nimen perusteella
-    calendar_days: int = 180             # kuinka pitkälle eteenpäin kisat viedään kalenteriin
+    calendar_days: int = 365             # kuinka pitkälle eteenpäin kisat viedään kalenteriin
     site_sheet_id: str = ""              # uuden nettisivuston Google-taulukko LakeusSiteData (docs/SIVUSTO.md), tyhjä = pois
     site_url: str = "https://www.lakeusdiscgolf.com"   # nettisivun osoite uutisen linkkiin (/uutinen)
     news_image_repo: str = ""            # uutisten kuvarepo "omistaja/repo" (docs/UUTISET.md), tyhjä = uutiset ilman kuvia
@@ -384,7 +384,7 @@ class Config:
             news_drafts=_bool("NEWS_DRAFTS", True),
             news_budget_usd=_float("NEWS_BUDGET_USD", 5.0),
             big_names=_list("BIG_NAMES", ("European Open", "Nokia Open", "Finnish Open")),
-            calendar_days=_int("CALENDAR_DAYS", 180),
+            calendar_days=_int("CALENDAR_DAYS", 365),
             record_layouts=tuple(i for i, _ in _layouts("RECORD_LAYOUTS", DEFAULT_LAYOUTS)),
             record_layout_names=_layouts("RECORD_LAYOUTS", DEFAULT_LAYOUTS),
             record_competitions=_list("RECORD_COMPETITIONS", ("viikkari", "seuranmestaruus")),

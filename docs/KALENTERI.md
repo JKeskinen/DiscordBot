@@ -79,6 +79,8 @@ Discordin komento `/kalenteri` näyttää kalenterien osoitteet. Avaa osoite ja 
 | `GOOGLE_CALENDARS` | tyhjä | `koti=…,pdga=…,isot=…`. Jonkin voi jättää pois. |
 | `GOOGLE_SERVICE_ACCOUNT_FILE` | `data/google-palvelutili.json` | Palvelutilin avain |
 | `BIG_NAMES` | `European Open,Nokia Open,Finnish Open` | Isot kisat nimen perusteella (osa nimestä riittää) |
-| `CALENDAR_DAYS` | `180` | Kuinka pitkälle eteenpäin kisat viedään |
+| `CALENDAR_DAYS` | `365` | Kuinka pitkälle eteenpäin kisat viedään |
+
+Kalenteriin tulevat yksittäiset kisat: sarjan pääkisa (10 päivää tai pidempi, esim. Pro Tour 22.5.–11.9.) jää pois, ja sen osakisat näkyvät omina kisoinaan. Kierrokset ja lohkot jäävät pois, kun pääkisa on kalenterissa. Monipäiväinen kisa näkyy kaikkina päivinään.
 
 Kotiradan kisa menee aina koti-kalenteriin, vaikka se olisi iso kisa. Iso kisa ei tule kahdesti, eli sitä ei viedä myös pdga-kalenteriin. Jos kisa perutaan tai poistuu Metrixistä, botti poistaa sen kalenterista, jos se ei ole vielä alkanut. Koodi on tiedostoissa `lakeusbot/calendar_sync.py`, `lakeusbot/services/gcal.py` ja `lakeusbot/cogs/calendar.py`.

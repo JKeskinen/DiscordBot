@@ -251,6 +251,24 @@ def _within_days(rounds: list[CompetitionResults], days: int = ROUND_GAP_DAYS) -
     return not dates or (max(dates) - min(dates)).days <= days
 
 
+def parse_end_date(text: str) -> date | None:
+    """Kisan viimeinen päivä (TourDateEnd). None, jos sitä ei ole tai kisa on yksipäiväinen."""
+    data = json.loads(text)
+    comp = data.get("Competition") if isinstance(data, dict) else None
+    if not isinstance(comp, dict):
+        return None
+    try:
+        first, last = (date.fromisoformat(str(comp.get(key) or "")) for key in ("TourDateStart", "TourDateEnd"))
+    except ValueError:
+        return None
+    return last if last > first else None
+
+
+async def fetch_end_date(http: HttpClient, competition_id: str) -> date | None:
+    """Monipäiväisen kisan viimeinen päivä. Kisalista antaa usein vain alkupäivän."""
+    return parse_end_date(await http.get_text(API_URL.format(id=competition_id)))
+
+
 async def total_from_rounds(http: HttpClient, text: str, competition_id: str, delay: float = 1.0) -> CompetitionResults | None:
     """Pääkisan yhteistulos kierroksista, kun Metrix ei anna sitä (None, jos kierros on vielä pelaamatta)."""
     subs = sub_competition_ids(text)

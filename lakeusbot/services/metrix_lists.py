@@ -77,18 +77,21 @@ class Source:
 
 
 def build_sources(
-    country: str, regions: list[str], pdga_days: int, area_days: int, finland_days: int
+    country: str, regions: list[str], pdga_days: int, area_days: int, finland_days: int, home_region: str = ""
 ) -> list[Source]:
     """Kaikki haut, joilla kisatietokanta pidetään ajan tasalla."""
     sources = [
         # Suomen Frisbeegolfliiton (club 1) kisat: PDGA-kisat koko Suomesta vuodeksi eteenpäin.
-        Source("sfl", {"country_code": country, "clubid": "1", "clubtype": "1"}, pdga_days, pdga_only=True),
+        Source("sfl", {"country_code": country, "clubid": "1", "clubtype": "1"}, pdga_days, pdga_only=True,
+               max_pages=60),   # koko kaudella on yli tuhat riviä, kun kierrokset ja lohkot lasketaan mukaan
         # Koko Suomen kisat pariksi viikoksi (/kisat ja /tulokset alue:Koko Suomi).
         Source("suomi", {"country_code": country}, finland_days, max_pages=40),
     ]
     for region in regions:
-        # Lähimaakuntien kaikki kisat pidemmälle eteenpäin.
-        sources.append(Source(f"alue:{region}", {"country_code": country, "area": region}, area_days, region=region))
+        # Lähimaakuntien kaikki kisat pidemmälle eteenpäin, oman maakunnan koko kausi kalenteria varten.
+        home = region == home_region
+        sources.append(Source(f"alue:{region}", {"country_code": country, "area": region},
+                              max(pdga_days, area_days) if home else area_days, region=region, max_pages=30 if home else 10))
     return sources
 
 

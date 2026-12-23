@@ -83,6 +83,14 @@ CREATE INDEX IF NOT EXISTS ix_comp_region_start ON competitions(region, start_at
 CREATE INDEX IF NOT EXISTS ix_comp_reg_opens ON competitions(reg_opens_at);
 CREATE INDEX IF NOT EXISTS ix_comp_unannounced ON competitions(announced) WHERE announced = 0;
 
+-- Metrixin rajapinnasta haettu viimeinen päivä. Pätee vain, kun kisan alku on sama kuin haettaessa.
+CREATE TABLE IF NOT EXISTS competition_ends (
+    competition_id TEXT PRIMARY KEY,
+    start_at       INTEGER NOT NULL,
+    end_at         INTEGER,          -- NULL = yksipäiväinen
+    checked_at     INTEGER NOT NULL
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS competitions_fts USING fts5(
     id UNINDEXED, name, series, course, region, city,
     tokenize = 'unicode61 remove_diacritics 2'
@@ -480,6 +488,14 @@ class Database:
                 for c in comps
             ],
         )
+        # Kun lista ei anna loppupäivää, aiemmin rajapinnasta haettu jää voimaan.
+        await self.db.execute(
+            """
+            UPDATE competitions SET end_at = (SELECT e.end_at FROM competition_ends e
+                                              WHERE e.competition_id = competitions.id AND e.start_at = competitions.start_at)
+            WHERE end_at IS NULL AND id IN (SELECT competition_id FROM competition_ends)
+            """
+        )
         await self.db.executemany("DELETE FROM competitions_fts WHERE id = ?", [(c.id,) for c in comps])
         await self.db.executemany(
             "INSERT INTO competitions_fts(id, name, series, course, region, city) VALUES (?,?,?,?,?,?)",
@@ -487,6 +503,25 @@ class Database:
         )
         await self.db.commit()
         return [c.id for c in comps if c.id not in existing]
+
+    async def needs_end(self, start: datetime, end: datetime, checked_before: datetime) -> list[CompRow]:
+        """Kisat aikaväliltä, joiden loppupäivää kisalista ei antanut ja joita ei ole tarkistettu hetken `checked_before` jälkeen."""
+        return await self._comps(
+            """
+            start_at >= ? AND start_at < ?
+            AND (end_at IS NULL OR EXISTS (SELECT 1 FROM competition_ends e
+                                           WHERE e.competition_id = c.id AND e.start_at = c.start_at AND e.end_at = c.end_at))
+            AND NOT EXISTS (SELECT 1 FROM competition_ends e
+                            WHERE e.competition_id = c.id AND e.start_at = c.start_at AND e.checked_at >= ?)
+            """,
+            (_ts(start), _ts(end), _ts(checked_before)), limit=100_000)
+
+    async def save_end(self, row: CompRow, end: datetime | None, now: datetime) -> None:
+        """Tallentaa rajapinnasta haetun viimeisen päivän (None = yksipäiväinen)."""
+        await self.db.execute("INSERT OR REPLACE INTO competition_ends(competition_id, start_at, end_at, checked_at) "
+                              "VALUES (?,?,?,?)", (row.id, _ts(row.start_at), _ts(end), _ts(now)))
+        await self.db.execute("UPDATE competitions SET end_at = ? WHERE id = ?", (_ts(end), row.id))
+        await self.db.commit()
 
     async def save_details(self, comp_id: str, details: CompetitionDetails, classes: list[ClassInfo], now: datetime) -> None:
         """Tallentaa kisasivulta haetut tiedot (ilmoittautuminen, paikat, luokat)."""

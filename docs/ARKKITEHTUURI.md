@@ -85,11 +85,16 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 
 - `sfl` – Suomen Frisbeegolfliiton PDGA-kisat vuodeksi eteenpäin
 - `suomi` – kaikki Suomen kisat kahdeksi viikoksi
-- `alue:<maakunta>` – lähimaakuntien kaikki kisat kahdeksi kuukaudeksi
+- `alue:<maakunta>` – lähimaakuntien kaikki kisat kahdeksi kuukaudeksi, oman maakunnan vuodeksi.
+  Oman maakunnan viikkarit ilmoitetaan Discordissa silti vasta kahden kuukauden sisällä
 
 Sama kisa voi tulla useasta hausta. `fetch_all` yhdistää ne kisan numeron perusteella.
 Kisatyyppi (`Kind`) päätellään Metrixin tyyppitekstistä ("C - PDGA", "Weekly",
 "Double") ja nimestä (`classify`).
+
+**Loppupäivät** (`metrix_results.fetch_end_date`): kisalista antaa monipäiväiselle kisalle usein
+vain alkupäivän. Kalenterien kisoille ja PDGA-kisoille viimeinen päivä haetaan Metrixin
+rajapinnasta (`TourDateEnd`), enintään 150 kisaa hakukerralla ja sama kisa kahden viikon välein.
 
 **Kisasivut** (`metrix_competition.py`): kisan oma sivu kertoo ilmoittautumisen alun ja
 lopun, maksimipelaajamäärän, ilmoittautuneet ja luokat rating-rajoineen.
@@ -130,6 +135,7 @@ Rakenne on `db.py`:n alussa (`SCHEMA`). Taulut luodaan automaattisesti käynnist
 |---|---|
 | `competitions` | Kisat ja niiden tila (ilmoitettu, paikkahälytyksen taso, tulokset haettu...) |
 | `competitions_fts` | Hakuindeksi `/haku`-komennolle (FTS5, ääkköset ohitetaan) |
+| `competition_ends` | Rajapinnasta haetut kisojen viimeiset päivät |
 | `competition_classes` | Kisan luokat, rating-rajat ja ilmoittautuneet luokittain |
 | `results` | Kisan tulokset JSON-muodossa |
 | `players` | Discord-käyttäjän PDGA- ja Metrix-numerot |
