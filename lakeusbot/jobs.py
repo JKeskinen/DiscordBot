@@ -443,6 +443,11 @@ class Jobs(commands.Cog):
                     log.exception("Viikkariraportin julkaisu epäonnistui (%s)", row.id)
             elif row.region == self.bot.config.home_region and row.kind is not Kind.PDGA:
                 await self.bot.send_to("weekly", embeds=[fmt.results_embed(row, results, members)])
+            if drafts := self.bot.get_cog("NewsDrafts"):     # kotiradan viralliset kisat: uutisluonnos ylläpidolle
+                try:
+                    await drafts.add(row)
+                except Exception:
+                    log.exception("Uutisluonnosta ei saatu jonoon (%s)", row.id)
             if news and (news.new or news.tied) and not home_weekly:
                 # kotiradan viikkarin raportissa ennätys on jo mukana (weekly_report.py)
                 await self.bot.send_to("results", content=f"{clean_title(results.name or row.name)}: {news.line}")

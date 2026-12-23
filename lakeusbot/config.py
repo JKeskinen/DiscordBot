@@ -122,7 +122,7 @@ SETTINGS_FILE = Path("asetukset.env")
 # Salaiset arvot: vain .secrets/salaisuudet.env (tai .env), ei koskaan gitissä olevaan asetukset.env:iin.
 SECRET_KEYS = (
     "DISCORD_TOKEN", "METRIX_EMAIL", "METRIX_PASSWORD", "METRIX_COOKIE", "PDGA_API_USER", "PDGA_API_PASSWORD",
-    "INSTAGRAM_ACCESS_TOKEN", "FACEBOOK_ACCESS_TOKEN", "EDUT",
+    "INSTAGRAM_ACCESS_TOKEN", "FACEBOOK_ACCESS_TOKEN", "NEWS_IMAGE_TOKEN", "ANTHROPIC_API_KEY", "EDUT",
 )
 
 
@@ -254,6 +254,12 @@ class Config:
     big_names: tuple[str, ...] = ("European Open", "Nokia Open", "Finnish Open")   # isot kisat nimen perusteella
     calendar_days: int = 180             # kuinka pitkälle eteenpäin kisat viedään kalenteriin
     site_sheet_id: str = ""              # uuden nettisivuston Google-taulukko LakeusSiteData (docs/SIVUSTO.md), tyhjä = pois
+    site_url: str = "https://www.lakeusdiscgolf.com"   # nettisivun osoite uutisen linkkiin (/uutinen)
+    news_image_repo: str = ""            # uutisten kuvarepo "omistaja/repo" (docs/UUTISET.md), tyhjä = uutiset ilman kuvia
+    news_image_token: str = ""           # kuvarepon tunnus (salaisuus, vain .secrets-kansioon)
+    anthropic_api_key: str = ""          # kisauutisten luonnokset (salaisuus, vain .secrets-kansioon), tyhjä = ei luonnoksia
+    news_drafts: bool = True             # luonnos automaattisesti kotiradan virallisista kisoista
+    news_budget_usd: float = 5.0         # luonnosten hinta enintään vuodessa (dollaria)
     visitor_report_hour: int = 10        # kävijäraportit ma (viikko) ja kuun 1. (kuukausi) tähän aikaan, -1 = ei
     comp_evening_hour: int = 21          # PDGA-kisojen illan tulokset tästä alkaen (klo 23 asti), -1 = ei automaattista
     record_layouts: tuple[str, ...] = ("46755",)   # layoutit, joille pidetään rataennätystä (46755 = Ahonkylä NEW 2026)
@@ -371,6 +377,12 @@ class Config:
             google_service_account_file=os.environ.get("GOOGLE_SERVICE_ACCOUNT_FILE", "").strip()
             or "data/google-palvelutili.json",
             site_sheet_id=os.environ.get("SITE_SHEET_ID", "").strip(),
+            site_url=os.environ.get("SITE_URL", "").strip().rstrip("/") or "https://www.lakeusdiscgolf.com",
+            news_image_repo=os.environ.get("NEWS_IMAGE_REPO", "").strip(),
+            news_image_token=os.environ.get("NEWS_IMAGE_TOKEN", "").strip(),
+            anthropic_api_key=os.environ.get("ANTHROPIC_API_KEY", "").strip(),
+            news_drafts=_bool("NEWS_DRAFTS", True),
+            news_budget_usd=_float("NEWS_BUDGET_USD", 5.0),
             big_names=_list("BIG_NAMES", ("European Open", "Nokia Open", "Finnish Open")),
             calendar_days=_int("CALENDAR_DAYS", 180),
             record_layouts=tuple(i for i, _ in _layouts("RECORD_LAYOUTS", DEFAULT_LAYOUTS)),

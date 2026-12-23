@@ -44,6 +44,9 @@ COLUMNS: dict[str, tuple[str, ...]] = {
 }
 # Raportin kentät, joita ei muuteta, kun raportti on jo taulukossa: hallitus voi piilottaa raportin tai lisätä kuvia.
 REPORT_KEEP = ("kuvat", "julkaistu")
+# Merkintä komennon /uutinen muutoksessa: myös REPORT_KEEP-kentät kirjoitetaan, jos ne ovat mukana.
+OVERWRITE = "_korvaa"
+GONE = "ei enää taulukossa"
 
 
 class SiteSyncError(Exception):
@@ -207,16 +210,22 @@ class SiteSheet:
         return len(ranges) // 2 + len(new)
 
     async def upsert_report(self, report: dict) -> str:
-        """Raportit: lisää raportin tai päivittää saman id:n rivin. Palauttaa "lisätty" tai "päivitetty"."""
+        """Raportit: lisää raportin tai päivittää saman id:n rivin. Palauttaa "lisätty" tai "päivitetty".
+
+        Kenttä, jota raportissa ei ole, jää taulukossa ennalleen."""
+        keep = () if report.get(OVERWRITE) else REPORT_KEEP
         header, rows = await self.table(REPORTS)
         id_col = header.index("id")
         for number, row in enumerate(rows, start=2):
             if str(_at(row, id_col)).strip() != report["id"]:
                 continue
-            merged = [_at(row, i) if name in REPORT_KEEP or name not in report else _cell(report[name])
+            merged = [_at(row, i) if name in keep or name not in report else _cell(report[name])
                       for i, name in enumerate(header)]
             await self.write([(f"{REPORTS}!A{number}", [merged])])
             return "päivitetty"
+        if report.get(OVERWRITE) and not {"otsikko", "tyyppi"} <= report.keys():
+            return GONE                 # vain muutos, ja rivi on poistettu taulukosta: vajaata riviä ei lisätä
+        report = {"julkaistu": "TRUE", **report}
         await self.append(REPORTS, [[_cell(report.get(name)) for name in header]])
         return "lisätty"
 
