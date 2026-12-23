@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from .db import CompRow
     from .models import CompetitionResults
     from .services.fgr import CourseStatus
+    from .services.metrix_course import CourseStats
     from .services.weather import Forecast
     from .weekly_report import Host
 
@@ -55,6 +56,20 @@ def record_values(record: RecordRound | None) -> dict[str, str]:
         return {"rataennatys_tulos": "", "rataennatys_pelaaja": "", "rataennatys_pvm": ""}
     return {"rataennatys_tulos": record.score, "rataennatys_pelaaja": player_name(record.name),
             "rataennatys_pvm": record.played_on}
+
+
+def hole_stats_values(stats: "CourseStats", today: date) -> dict[str, str]:
+    """Väylätilastot caddiebookiin yhtenä JSON-arvona, sama rakenne kuin sivuston tiedostossa data/vaylatilastot.json."""
+    return {"vaylatilastot": json.dumps({
+        "paivitetty": today.isoformat(),
+        "kierroksia": stats.rounds,
+        "par": stats.par,
+        "keskitulos": stats.average,
+        "par_rating": stats.par_rating,
+        "heiton_arvo": stats.throw_value,
+        "vaylat": [{"vayla": h.hole, "keskitulos": h.average, "vaikeus": h.difficulty, "birdie": h.birdie, "par": h.par,
+                    "bogi": h.bogey, "tupla": h.double} for h in stats.holes],
+    })}
 
 
 # ------------------------------------------------------------------ #

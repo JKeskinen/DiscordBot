@@ -20,6 +20,7 @@ Jos vastaus on 403, kohta 1 tai 2 puuttuu.
 | Välilehti | Sisältö | Milloin |
 |---|---|---|
 | `Tila_ja_Asetukset` | Radan tila ja syy, päivän sää, rataennätys. Vain rivit, joiden `lahde` on `bot` | 3 h välein sekä heti komennoista `/rata aseta` ja `/rataennatys` |
+| `Tila_ja_Asetukset`, rivi `vaylatilastot` | Väylätilastot, par-kierroksen rating ja yhden heiton arvo Metrixin ratasivulta (ensimmäinen `RECORD_LAYOUTS`-layout, kisat ilman parikisoja). Botti lisää rivin itse | Kerran päivässä |
 | `Kisat` | Tulevat ja käynnissä olevat kisat samoissa neljässä ryhmässä kuin [kisakalenterit](KALENTERI.md) | 3 h välein ja Metrix-hakujen jälkeen |
 | `Loytokiekot` | Palauttamattomat kiekot: malli, väri, väylä ja löytöpäivä | Heti, kun kiekko ilmoitetaan tai palautetaan |
 | `Raportit` | Kotiradan viikkariraportti ja luokkien kolme parasta. Uutiset komennolla `/uutinen` ([UUTISET.md](UUTISET.md)) | Heti, kun botti julkaisee raportin tai ylläpitäjä uutisen |
@@ -42,6 +43,7 @@ Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä bo
 - **Google ei vastaa:** muu botti toimii normaalisti. Viikkariraportti ja uutinen jäävät jonoon, ja botti yrittää uudelleen 3 tunnin välein.
 - **frisbeegolfradat.fi ei vastaa:** radan tilaa ei muuteta, vaan edellinen tieto jää näkyviin.
 - **Metrixin haku ei ole tuottanut yhtään kisaa:** `Kisat`-välilehteä ei tyhjennetä. Jos muualla Suomessa on kisoja mutta näissä neljässä ryhmässä ei, välilehdellä ovat vain käsin lisätyt kisat.
+- **Metrixin ratasivu ei vastaa tai sen rakenne muuttuu:** väylätilastot jäävät ennalleen, ja syy näkyy `/paivita`-komennon vastauksessa.
 - **Ennustetta ei ole (esim. illalla):** sääkentät tyhjennetään, jotta sivu ei näytä vanhaa säätä.
 
 - **Kisa poistetaan Metrixistä:** kisa jää sivulle ja kalentereihin alkamispäiväänsä asti.
@@ -49,6 +51,7 @@ Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä bo
 ## Kenttien muoto
 
 - `tulokset_json`: `[{"luokka": "Gold RPA", "pelaajia": 9, "top3": ["1. Nimi −3 (58)", …], "huomio": ""}]`. Tasatuloksissa listalla voi olla useampi kuin kolme nimeä.
+- `vaylatilastot`: `{"paivitetty": "2026-12-23", "kierroksia": 875, "par": 61, "keskitulos": 67.6, "par_rating": 980, "heiton_arvo": 11.52, "vaylat": [{"vayla": 1, "keskitulos": 2.8, "vaikeus": 18, "birdie": 269, "par": 497, "bogi": 94, "tupla": 15}, …]}`. `vaikeus` 1 = vaikein, `birdie` = birdie tai parempi, `tupla` = tuplabogi tai enemmän.
 - `rataennatys_tulos`: `−10 (51)`, `rataennatys_pvm`: `2026-09-08`.
 - `logo_tiedosto`: jos väylällä on useampi isäntä, tiedostot erotetaan merkillä `|`.
 - `paivitetty` (`Kisat`): milloin ilmoittautuneiden määrä on haettu Metrixistä. Tyhjä, jos määrää ei tiedetä.
