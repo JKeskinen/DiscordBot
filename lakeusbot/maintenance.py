@@ -16,6 +16,8 @@ Päivitys:
 Uudelleenkäynnistys:
 - systemd-palvelussa (Linux) botti vain sammuu virhekoodilla 1, ja systemd
   käynnistää sen uudelleen (`Restart=on-failure`).
+- Windowsin käynnistysskriptin alla (windows/run_lakeusbot.ps1) botti sammuu
+  koodilla 75, ja skripti käynnistää sen heti uudelleen.
 - Muuten (esim. Windows, botti käynnistetty komentoikkunasta, ssh:lla tai
   ajastetulla tehtävällä) botti käynnistää itsestään uuden kopion ja sammuu.
   Uusi kopio odottaa, että vanha vapauttaa lukon (instance_lock), joten
@@ -239,6 +241,19 @@ async def update_code() -> UpdateResult:
 def under_systemd() -> bool:
     """systemd asettaa palvelulle INVOCATION_ID-muuttujan."""
     return bool(os.environ.get("INVOCATION_ID"))
+
+
+SUPERVISOR_ENV = "LAKEUSBOT_SUPERVISOR"   # windows/run_lakeusbot.ps1 asettaa
+RESTART_EXIT_CODE = 75                    # sama luku skriptissä: käynnistä heti uudelleen
+
+
+def restart_exit_code() -> int | None:
+    """Koodi, jolla botti sammuu, kun joku muu käynnistää sen uudelleen. None: botti käynnistää uuden itse."""
+    if under_systemd():
+        return 1
+    if os.environ.get(SUPERVISOR_ENV):
+        return RESTART_EXIT_CODE
+    return None
 
 
 def successor_command(argv: list[str] | None = None) -> list[str]:
