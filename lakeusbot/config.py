@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from datetime import datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -100,6 +101,14 @@ def _layouts(name: str, default: tuple[str, ...]) -> tuple[tuple[str, str], ...]
 
 
 WEEKDAY_NAMES = ("ma", "ti", "ke", "to", "pe", "la", "su")
+
+
+def _clock(name: str, default: time) -> time:
+    """"03:00" -> time(3, 0). Virheellinen tai puuttuva arvo = oletus."""
+    try:
+        return datetime.strptime(os.environ.get(name, "").strip(), "%H:%M").time()
+    except ValueError:
+        return default
 
 
 def _weekdays(name: str, default: tuple[int, ...]) -> tuple[int, ...]:
@@ -186,10 +195,9 @@ class Config:
     country: str
     timezone: ZoneInfo
     # Aikataulut
-    fetch_days: tuple[int, ...] = (1, 4)  # Metrixin kisahakujen viikonpäivät (0 = ma ... 6 = su): ti ja pe
-    fetch_hour: int = 9                   # hakujen kellonaika hakupäivinä ...
-    fetch_minute: int = 30
-    announce_hour: int = 10               # ... ja uusien kisojen julkaisu samana päivänä
+    fetch_time: time = time(3, 0)         # Metrixin kisahaku kerran päivässä tähän aikaan
+    announce_days: tuple[int, ...] = (1, 4)  # uudet kisat ja vähät paikat ilmoitetaan näinä päivinä (0 = ma ... 6 = su)
+    announce_hour: int = 10
     announce_minute: int = 0
     reg_soon_days: int = 7                # "ilmoittautuminen aukeaa pian" näin monta päivää ennen
     results_hour: int = 21                # pelattujen kisojen tulokset kerran päivässä tähän aikaan
@@ -312,9 +320,8 @@ class Config:
             or "Tervetuloa, {nimi}! Olet seuran {seura} jäsen ja sait CLUB-roolin. 🥏",
             country=os.environ.get("COUNTRY", "FI").strip(),
             timezone=ZoneInfo(os.environ.get("TZ_NAME", "Europe/Helsinki")),
-            fetch_days=_weekdays("FETCH_DAYS", (1, 4)),
-            fetch_hour=_int("FETCH_HOUR", 9),
-            fetch_minute=_int("FETCH_MINUTE", 30),
+            fetch_time=_clock("FETCH_TIME", time(3, 0)),
+            announce_days=_weekdays("ANNOUNCE_DAYS", (1, 4)),
             announce_hour=_int("ANNOUNCE_HOUR", 10),
             announce_minute=_int("ANNOUNCE_MINUTE", 0),
             reg_soon_days=_int("REG_SOON_DAYS", 7),

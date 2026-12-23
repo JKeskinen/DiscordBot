@@ -1,4 +1,5 @@
 """Pelaajan rating-infoteksti (player_stats.py) ja ratinghistorian jäsennys."""
+import asyncio
 import json
 from datetime import date, datetime, timezone
 
@@ -80,7 +81,7 @@ async def test_weekly_club_ratings_only_on_monday(db, monkeypatch):
         refresh = jobs_mod.Jobs.refresh_club_members.coro
 
         def __init__(self, day):
-            self.db = db
+            self.db, self.metrix_lock = db, asyncio.Lock()
             self.bot = SimpleNamespace(now=lambda: datetime(2026, 12, day, 3, tzinfo=timezone.utc), metrix=object())
 
         async def update_club_members(self):

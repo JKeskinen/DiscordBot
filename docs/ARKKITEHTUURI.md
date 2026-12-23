@@ -94,17 +94,19 @@ Kisatyyppi (`Kind`) päätellään Metrixin tyyppitekstistä ("C - PDGA", "Weekl
 
 **Loppupäivät** (`metrix_results.fetch_end_date`): kisalista antaa monipäiväiselle kisalle usein
 vain alkupäivän. Kalenterien kisoille ja PDGA-kisoille viimeinen päivä haetaan Metrixin
-rajapinnasta (`TourDateEnd`), enintään 150 kisaa hakukerralla ja sama kisa kahden viikon välein.
+rajapinnasta (`TourDateEnd`), enintään 50 kisaa yössä ja sama kisa kahden viikon välein.
 
 **Kisasivut** (`metrix_competition.py`): kisan oma sivu kertoo ilmoittautumisen alun ja
 lopun, maksimipelaajamäärän, ilmoittautuneet ja luokat rating-rajoineen.
 
-**Hakuaikataulu** (`jobs.py`): Metrixin kisalistat ja kisasivut haetaan vain kahdesti
-viikossa (oletus ti ja pe klo 9.30, `FETCH_DAYS`, `FETCH_HOUR`, `FETCH_MINUTE`), lähimmät
-kisat ensin. Uudet kisat julkaistaan tekstinä samana päivänä klo 10 (`ANNOUNCE_HOUR`).
-Ilmoittautumisten "aukeaa pian" (viikkoa ennen, `REG_SOON_DAYS`) ja "voit rekisteröityä"
--viestit lasketaan tallennetuista ajoista, joten niitä varten sivustoa ei haeta. Jos botti
-oli kiinni hakupäivän hakuhetkellä, haku tehdään käynnistyksessä.
+**Hakuaikataulu** (`jobs.py`): Metrixin kisalistat ja kisasivut haetaan kerran päivässä klo 3
+(`FETCH_TIME`), yksi haku 10 sekunnissa ja lähimmät kisat ensin. Kisasivut päivitetään ilmoituspäivien öinä
+(enintään 300), muina öinä haetaan vain uusien kisojen sivut. Kisahaku, seuran jäsenlista ja
+`/paivita`-haut eivät ole käynnissä yhtä aikaa.
+Haku ei lähetä viestejä: uudet kisat ja vähissä olevat paikat ilmoitetaan ti ja pe klo 10
+(`ANNOUNCE_DAYS`, `ANNOUNCE_HOUR`). Ilmoittautumisten "aukeaa pian" (viikkoa ennen, `REG_SOON_DAYS`)
+ja "voit rekisteröityä" -viestit lasketaan tallennetuista ajoista, joten niitä varten sivustoa ei haeta.
+Jos botti oli kiinni klo 3, haku tehdään käynnistyksessä.
 
 **Tulokset** (`metrix_results.py`): `api.php?content=result&id=<kisa>` palauttaa JSONin.
 Kun kisa on pelattu 2 tuntia – 5 päivää sitten, tulokset haetaan kerran päivässä klo 21.30, kunnes ne löytyvät.

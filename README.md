@@ -153,12 +153,12 @@ komennolla `/asetukset` → *Keli ja rata*.
 
 | Ilmoitus | Kanava (`/asetukset`) | Milloin |
 |---|---|---|
-| "Uudet kisat" PDGA-kisat koko Suomesta (teksti, vain uudet; lopussa komento koko listaan `/kisat tyyppi:PDGA alue:Koko Suomi`) | PDGA-kisat | hakupäivinä klo 10 (oletus ti ja pe, `FETCH_DAYS`, `ANNOUNCE_HOUR`) |
+| "Uudet kisat" PDGA-kisat koko Suomesta (teksti, vain uudet; lopussa komento koko listaan `/kisat tyyppi:PDGA alue:Koko Suomi`) | PDGA-kisat | ti ja pe klo 10 (`ANNOUNCE_DAYS`, `ANNOUNCE_HOUR`) |
 | "Uudet kisat" viikko- ja parikisat omasta maakunnasta (lopussa `/kisat tyyppi:Viikkokisat alue:<maakunta>`) | Viikko- ja parikisat | samoin |
 | "Uudet kisat" kotiradan viikkarit (lopussa `/kisat alue:<maakunta>`) | Kotiradan kilpailut | samoin |
 | "Rekisteröinti aukeaa pian näihin kilpailuihin:" (teksti) | PDGA-kisat tai Viikko- ja parikisat (kotiradan viikkarit myös Kotiradan kilpailut) | klo 10, viikkoa ennen ilmoittautumisen alkua (`REG_SOON_DAYS`) |
 | "Rekisteröityä voit näihin kilpailuihin:" (teksti) | samoin | heti kun ilmoittautuminen aukeaa (tarkistus 15 min välein tietokannasta) |
-| Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | hakupäivien haun jälkeen |
+| Paikkoja jäljellä alle 50 / 25 / 10 / 5 % | Paikat vähissä | ti ja pe klo 10 |
 | Oman maakunnan viikkarien palkintosijat (teksti) | Viikko- ja parikisat | kerran päivässä klo 21.30 pelattujen kisojen jälkeen |
 | Kotiradan viikkarin raportti ja tulosvideo (myös Instagramiin ja Facebook-sivulle, `INSTAGRAM_AUTO_PUBLISH` / `FACEBOOK_AUTO_PUBLISH`) | Tulokset ja kisat | samoin |
 | Viikkarin väyläisäntä: "Tämän viikkokisan isäntänä" ja logo (video, myös tarinaksi) | Tulokset ja kisat | viikkariraportin perään, jos isännän logo on kansiossa `data/vaylaisannat` |

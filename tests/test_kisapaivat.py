@@ -106,10 +106,9 @@ async def test_far_weeklies_are_announced_later(db, now, monkeypatch):
     assert await jobs.announce_new_competitions() == 2
     assert "Kevätviikkari" not in str(bot.sent)
     bot.sent.clear()
-    bot.clock = now + timedelta(days=61)             # ei hakupäivä: odotetaan seuraavaan hakupäivään
-    assert not jobs.is_fetch_day() and await jobs.announce_new_competitions() == 0
-    bot.clock = now + timedelta(days=63)
-    assert jobs.is_fetch_day()
+    bot.clock = now + timedelta(days=56)             # vielä yli 60 päivän päässä
+    assert await jobs.announce_new_competitions() == 0
+    bot.clock = now + timedelta(days=60)
     assert await jobs.announce_new_competitions() == 1 and "Kevätviikkari" in str(bot.sent)
 
 

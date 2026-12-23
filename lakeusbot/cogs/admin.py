@@ -21,6 +21,8 @@ from .. import formatting as fmt
 from .. import maintenance
 from .. import schedule as sched
 from ..bot import CHANNEL_KEYS
+from ..config import WEEKDAY_NAMES
+from ..jobs import MANUAL_DETAILS, MANUAL_ENDS, MANUAL_PAUSE_S
 from ..models import Kind
 from .site import kick as kick_site
 
@@ -149,13 +151,18 @@ class Admin(commands.Cog):
         cfg = self.bot.config
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            if mita.value == "competitions":
-                total, new = await jobs.update_competitions()
+            if mita.value in ("competitions", "details", "club", "ratings") and jobs.metrix_lock.locked():
+                text = "Metrix-haku on jo käynnissä. Yritä hetken päästä uudelleen."
+            elif mita.value == "competitions":
+                async with jobs.metrix_lock:
+                    total, new = await jobs.update_competitions(MANUAL_PAUSE_S, MANUAL_ENDS)
                 kick_site(self.bot, "kisat")
-                text = (f"Kisalistat päivitetty: {total} kisaa, {new} uutta. Uudet kisat ilmoitetaan "
+                days = " ja ".join(WEEKDAY_NAMES[d] for d in cfg.announce_days)
+                text = (f"Kisalistat päivitetty: {total} kisaa, {new} uutta. Uudet kisat ilmoitetaan {days} "
                         f"klo {cfg.announce_hour}.{cfg.announce_minute:02d} tai heti valinnalla Kisailmoitukset.")
             elif mita.value == "details":
-                count = await jobs.update_details()
+                async with jobs.metrix_lock:
+                    count = await jobs.update_details(MANUAL_DETAILS, MANUAL_PAUSE_S)
                 await jobs.announce_low_spots()
                 kick_site(self.bot, "kisat")
                 text = f"Kisasivuja päivitetty: {count}."
@@ -167,7 +174,8 @@ class Admin(commands.Cog):
             elif mita.value == "results":
                 text = f"Uusia tuloksia: {await jobs.update_results()}."
             elif mita.value == "club":
-                new = await jobs.update_club_members()
+                async with jobs.metrix_lock:
+                    new = await jobs.update_club_members()
                 total = len([i for i in (await self.db.get_setting("club.metrix_members") or "").split(",") if i])
                 text = (f"Seuran Metrix-jäsenlista haettu: {total} jäsentä ({new} uutta), CLUB-roolit tarkistettu. "
                         "Muutokset näkyvät ylläpidon kanavalla.")
@@ -178,7 +186,8 @@ class Admin(commands.Cog):
                 if self.bot.metrix is None:
                     text = "Metrix-kirjautuminen ei ole käytössä, joten ratingeja ei haettu."
                 else:
-                    done = await jobs.update_ratings(ids)
+                    async with jobs.metrix_lock:
+                        done = await jobs.update_ratings(ids)
                     text = f"Ratinghistoria haettu {done} / {len(ids)} jäseneltä."
             elif mita.value == "calendar":
                 calendar = self.bot.get_cog("Calendar")

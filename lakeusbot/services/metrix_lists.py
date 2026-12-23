@@ -18,6 +18,7 @@ Jäsennys on puhtaita funktioita, joten sitä voi testata ilman verkkoa
 """
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 import re
@@ -234,12 +235,13 @@ class FetchReport:
 _KIND_PRIORITY = {Kind.PDGA: 0, Kind.PARIKISA: 1, Kind.VIIKKOKISA: 2, Kind.MUU: 3}
 
 
-async def fetch_source(http: HttpClient, source: Source, today: date, tz: ZoneInfo) -> list[Competition]:
-    """Hakee yhden lähteen kaikki sivut."""
+async def fetch_source(http: HttpClient, source: Source, today: date, tz: ZoneInfo, pause: float = 0) -> list[Competition]:
+    """Hakee yhden lähteen kaikki sivut. `pause` = tauko sekunteina jokaisen sivun jälkeen."""
     start, end = today - timedelta(days=1), today + timedelta(days=source.days)
     seen: dict[str, Competition] = {}
     for page in range(source.max_pages):
         text = await http.get_text(source.url(start, end, page))
+        await asyncio.sleep(pause)
         page_comps = parse_competition_list(text, source, tz)
         new = [c for c in page_comps if c.id not in seen]
         for c in new:
@@ -251,16 +253,17 @@ async def fetch_source(http: HttpClient, source: Source, today: date, tz: ZoneIn
     return list(seen.values())
 
 
-async def fetch_all(http: HttpClient, sources: list[Source], today: date, tz: ZoneInfo) -> FetchReport:
+async def fetch_all(http: HttpClient, sources: list[Source], today: date, tz: ZoneInfo, pause: float = 0) -> FetchReport:
     """Hakee kaikki lähteet ja yhdistää saman kisan tiedot."""
     report = FetchReport()
     merged: dict[str, Competition] = {}
     for source in sources:  # peräkkäin, ettei Metrixiä kuormiteta turhaan
         try:
-            comps = await fetch_source(http, source, today, tz)
+            comps = await fetch_source(http, source, today, tz, pause)
         except FetchError as exc:
             log.warning("Lähteen %s haku epäonnistui: %s", source.key, exc)
             report.failed_sources.append(source.key)
+            await asyncio.sleep(pause)
             continue
         log.info("Lähde %s: %d kisaa", source.key, len(comps))
         for c in comps:
