@@ -210,8 +210,8 @@ python -m lakeusbot                    # käynnistää botin
 ### Windows-kone
 
 Ajastettu tehtävä LakeusBotti ajaa koneen käynnistyessä skriptin `scripts\run_lakeusbot.ps1`. Se käynnistää
-botin ja nostaa sen uudelleen, jos se kaatuu. Skriptin malli on `windows\run_lakeusbot.ps1`. Kopioi se botin
-kansiossa ja käynnistä kone uudelleen:
+botin ja nostaa sen uudelleen, jos se kaatuu. Skriptin malli on `windows\run_lakeusbot.ps1`. Päivitä ensin
+botin koodi, kopioi skripti botin kansiossa ja käynnistä kone uudelleen:
 
 ```powershell
 Copy-Item windows\run_lakeusbot.ps1 scripts\run_lakeusbot.ps1 -Force

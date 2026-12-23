@@ -9,7 +9,6 @@ $Log = Join-Path $PSScriptRoot 'supervisor.log'
 
 # Botti tietaa taman muuttujan perusteella, etta skripti kaynnistaa sen uudelleen.
 # Silloin /botti ei kaynnista uutta kopiota itse, vaan sammuu koodilla 75.
-$env:LAKEUSBOT_SUPERVISOR = '1'
 $RestartCode = 75
 
 if (!(Test-Path $Python)) {
@@ -22,12 +21,16 @@ while ($true) {
 
     try {
         Set-Location $ProjectRoot
+        $env:LAKEUSBOT_SUPERVISOR = '1'
         & $Python -m lakeusbot *>> $Log
         $ExitCode = $LASTEXITCODE
     }
     catch {
         Add-Content $Log "[$(Get-Date)] ERROR: $_"
         $ExitCode = 1
+    }
+    finally {
+        Remove-Item Env:LAKEUSBOT_SUPERVISOR -ErrorAction SilentlyContinue
     }
 
     if ($ExitCode -eq $RestartCode) {
