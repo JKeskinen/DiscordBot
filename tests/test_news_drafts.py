@@ -595,3 +595,14 @@ def test_weekly_news_names_the_competition():
     assert any(told in p for p in check("Aho voitti", "Konsta Aho voitti.", f))
     assert not any(told in p for p in check("Aho voitti", "Konsta Aho voitti viikkareissa.", f))
     assert any(told in p for p in check("Aho voitti", "Konsta Aho voitti.\n\nViikkarit jatkuvat.", f))
+
+
+def test_host_is_told_early_and_only_when_known():
+    f = facts()
+    assert any("kisan tiedoissa ei ole" in p for p in check(TITLE, GOOD + " Isäntänä oli Lakka.", f))
+    assert not any("äntä" in p for p in check(TITLE, GOOD, f))
+    f.hosts = ["POP Pankki Lakeus"]
+    late = f"{GOOD}\n\nKisan väyläisäntä oli POP Pankki Lakeus."
+    early = GOOD.replace("\n\nVirtanen", " Kisan väyläisäntä oli POP Pankki\nLakeus.\n\nVirtanen", 1)
+    assert any("POP Pankki Lakeus pitää mainita" in p for p in check(TITLE, late, f))
+    assert not any("pitää mainita" in p for p in check(TITLE, early, f))

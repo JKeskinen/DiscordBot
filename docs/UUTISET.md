@@ -8,6 +8,8 @@ Komento `/uutinen` toimii puhelimella ja tietokoneella. Sitä voi käyttää vai
 2. Täytä lomake: otsikko, teksti ja päivä. Kohta *Etusivun teksti* voi jäädä tyhjäksi: silloin etusivulla näkyy ensimmäinen kappale. Oman somejulkaisun tekstin voi liittää sellaisenaan: botti poistaa emojit ja rivin lopussa olevat hashtagit.
 3. Botti näyttää esikatselun vain sinulle. **Muokkaa** avaa lomakkeen uudelleen, **Julkaise** vie uutisen sivulle.
 
+Kohta *Väyläisäntä* on viikkokisoja varten: nimi näkyy sivulla uutisen yläreunassa (*Isäntä: Grillisepät*). Kisasta kirjoitettuun luonnokseen botti täyttää sen Metrixistä.
+
 Esikatselu vanhenee 14 minuutissa, jos siinä ei paineta mitään. Tyhjä rivi aloittaa uuden kappaleen. Linkki kirjoitetaan muodossa `[teksti](https://osoite)`.
 
 ## Korjaus, piilotus ja poisto
@@ -39,6 +41,8 @@ Luonnos tulee vain näistä Ahonkylässä pelatuista kisoista:
 - seuranmestaruus: nimessä on Lakeus ja seuranmestaruus
 
 Harjoituskierroksista ja muiden omista kisoista luonnosta ei tule. Muusta kisasta luonnoksen saa komennolla `/uutinen kisa:<Metrix-linkki>`.
+
+Väyläisäntä luetaan kisan nimestä tai kuvauksesta Metrixissä, esimerkiksi *ISÄNTÄNÄ: Grillisepät* tai *Tämän viikon isäntänä: Grillisepät*. Se mainitaan aina jutun ensimmäisessä tai toisessa kappaleessa. Jos isäntää ei ole Metrixissä, siitä ei kirjoiteta mitään.
 
 Luvut tarkistetaan näin:
 
