@@ -100,9 +100,10 @@ async def newsbot(cog):  # noqa: F811
     return news_cog.News(cog.bot)
 
 
-async def write(nb, modal, title, text, day="23.12.2026", lead=None):
+async def write(nb, modal, title, text, day="23.12.2026", lead=None, host=None):
     inter = Inter()
     for item, value in ((modal.headline, title), (modal.body, text), (modal.day, day),
+                        (modal.host, (modal.host.default or "") if host is None else host),
                         (modal.lead, (modal.lead.default or "") if lead is None else lead)):
         item._value = value
     await modal.on_submit(inter)
@@ -136,6 +137,18 @@ async def test_new_news_is_published_only_after_press(newsbot, sheets):  # noqa:
     assert (row["otsikko"], row["pvm"], row["tyyppi"], row["julkaistu"]) == ("Talkoot 13.1.", "2026-12-24", "uutinen", "TRUE")
     assert row["tiivistelma"] == "Tule mukaan." and row["teksti"] == "Tule mukaan.\n\nKahvia tarjolla."
     assert done.text.startswith(f"Uutinen on viety sivulle: https://www.lakeusdiscgolf.com/uutiset/#{row['id']}")
+
+
+async def test_host_of_weekly_news(newsbot, sheets):  # noqa: F811
+    shown = await write(newsbot, (await start(newsbot)).modal, "Viikkarit", "Teksti", host="Grillisepät")
+    assert ("Väyläisäntä", "Grillisepät") in [(f.name, f.value) for f in shown.embed.fields]
+    await press(shown.view.publish)
+    row, = sheets.dicts(REPORTS)
+    assert row["isanta"] == "Grillisepät"
+    edit = await press((await start(newsbot, muokkaa=row["id"])).view.edit)
+    assert edit.modal.host.default == "Grillisepät"
+    fixed = await write(newsbot, edit.modal, "Viikkarit", "Teksti", host="")
+    assert fixed.view.draft.changes() == {"isanta": ""}
 
 
 async def test_double_press_and_cancel(newsbot, sheets):  # noqa: F811

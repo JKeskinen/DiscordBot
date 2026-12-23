@@ -34,6 +34,9 @@ Tarkennuksia:
 - Kirjoita luokan nimi luettavasti: "Alle935" on alle 935 -luokka, "Avoin(POKAALILUOKKA)" on avoin luokka ja "Gold RPA" on \
 Gold-luokka.
 - Kaikki luokkavoittajat mainitaan. Muista pelaajista kerrotaan vain, jos se kuuluu tarinaan.
+- Jos faktoissa on väyläisäntä, mainitse se aina ensimmäisessä tai toisessa kappaleessa omana virkkeenään, nimi \
+perusmuodossa: "Kisan väyläisäntä oli X." tai "Väyläisäntänä toimi X." Useampi isäntä mainitaan samassa virkkeessä. Ei \
+kiitoksia eikä mainoslauseita. Jos väyläisäntää ei ole faktoissa, älä kirjoita isännästä mitään.
 - Jos ykkössija on jaettu, kerro se jaettuna äläkä nimeä yhtä voittajaa.
 - Valitse tyyli faktojen mukaan. <aiemmat>-osassa on sivun viimeisimmät uutiset: otsikon ja ensimmäisen virkkeen rakenteen \
 pitää erota niistä.

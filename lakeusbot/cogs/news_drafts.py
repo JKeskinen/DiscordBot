@@ -36,7 +36,7 @@ STATE_KEY = "uutisluonnokset"
 COST_KEY = "uutisluonnokset.hinta"       # {"2027": 0.4321}
 MAX_FIXES = 2
 MAX_TRIES = 5                            # tunnin välein
-DRAFT_FIELDS = ("id", "title", "text", "day", "kind", "lead", "checks", "price")
+DRAFT_FIELDS = ("id", "title", "text", "day", "kind", "lead", "host", "checks", "price")
 _WEEKLY_RE = re.compile(r"viikkari|viikkokisa|parikisa", re.I)
 
 
@@ -274,7 +274,7 @@ class NewsDrafts(commands.Cog):
                 break
             if len(left) <= len(problems):
                 article, problems, count = fixed, left, checked
-        draft = news.Draft(id=f"uutinen_metrix_{comp_id}", day=facts.day)
+        draft = news.Draft(id=f"uutinen_metrix_{comp_id}", day=facts.day, host=facts.host)
         draft.fill(article.title, f"{article.text}\n\nLähde: [Metrix](https://discgolfmetrix.com/{comp_id})", "")
         draft.notes = []
         draft.checks = problems

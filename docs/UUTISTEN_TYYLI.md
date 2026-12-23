@@ -7,7 +7,8 @@ Lakeus Disc Golf ry:n nettisivujen uutiset. Mallina on Ylen ja MTV Uutisten urhe
 1. **Otsikko** kertoo, mitä tapahtui: tekijä ja teko. Enintään 70 merkkiä, ei pistettä loppuun, ei huutomerkkiä.
 2. **Ensimmäinen kappale** vastaa kysymyksiin kuka, mitä, missä ja milloin. Yksi tai kaksi virkettä. Sen pitää riittää, vaikka lukija lopettaisi siihen.
 3. **Ratkaisu tai syy** heti perään: miten voitto syntyi tai miksi asia muuttuu.
-4. **Muut tulokset ja tausta** vasta lopussa: muut luokat, osallistujamäärä, isäntä.
+4. **Väyläisäntä** mainitaan viikkari- ja parikisajutussa aina, kun se on tiedossa: ensimmäisessä tai toisessa kappaleessa, omana virkkeenään ja ilman kiitoksia ("Kisan väyläisäntä oli Grillisepät").
+5. **Muut tulokset ja tausta** vasta lopussa: muut luokat ja osallistujamäärä.
 
 Kappaleessa on 1–3 virkettä. Koko uutinen on 30–200 sanaa. Kisan tapahtumat kerrotaan imperfektissä ("voitti", "nousi"), nykytilanne preesensissä.
 
