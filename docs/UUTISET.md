@@ -14,7 +14,7 @@ Esikatselu vanhenee 14 minuutissa, jos siinä ei paineta mitään. Tyhjä rivi a
 
 Kirjoita `/uutinen muokkaa:` ja valitse uutinen ehdotuksista. Napeilla voi muokata tekstiä, poistaa kuvat, piilottaa uutisen, palauttaa sen ja poistaa sen. Uusi kuva korvaa kaikki uutisen vanhat kuvat. Oma etusivun teksti ei muutu, kun muokkaat vain uutisen tekstiä.
 
-**Poista uutinen** poistaa uutisen rivin taulukosta. Botti kysyy vahvistuksen, eikä poistettua uutista voi palauttaa botilla. Jos haluat uutisen ehkä takaisin, käytä nappia **Piilota sivulta**. Uutisen kuva jää kuvarepoon.
+**Poista uutinen** poistaa uutisen rivin taulukosta. Botti kysyy vahvistuksen, eikä poistettua uutista voi palauttaa botilla (vain taulukon versiohistoriasta). Jos haluat uutisen ehkä takaisin, käytä nappia **Piilota sivulta**. Uutisen kuva jää kuvarepoon.
 
 Muutos näkyy sivulla noin 10 minuutin sisällä: taulukon tiedot päivittyvät sivulle viiveellä, ja selain muistaa ne vielä 3 minuuttia.
 
@@ -23,6 +23,10 @@ Jos kahdella uutisella on sama päivä ja otsikko, ehdotuksissa lukee myös, mis
 Samalla tavalla voi muuttaa viikkariraportin tekstiä. Luokkien tulokset eivät muutu, ja jos raportti julkaistaan uudelleen, teksti korvautuu mutta piilotus ja kuvat säilyvät. Poistettu raportti tulee takaisin, jos se julkaistaan uudelleen.
 
 Vanhat uutiset vuosilta 2022–2026 ovat sivuston koodissa (`data/uutiset-arkisto.json`), joten komento ei muuta niitä.
+
+## Missä uutinen näkyy
+
+Uutinen näkyy sivun suodattimessa *Uutiset*. Viikkareista tai parikisoista kirjoitettu uutinen näkyy myös suodattimessa *Viikkokisat*, kun tekstissä mainitaan viikkarit, viikkokisat tai parikisa ja siinä on linkki kisaan Metrixissä. Seuranmestaruus näkyy vain uutisissa.
 
 ## Uutinen kisasta automaattisesti
 

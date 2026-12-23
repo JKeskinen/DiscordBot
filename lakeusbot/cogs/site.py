@@ -145,7 +145,7 @@ class Site(commands.Cog):
                 state = await self.sheet.delete_report(report["id"])
             else:
                 state = await self.sheet.upsert_report(report)
-            if state == site_sync.GONE:
+            if state == site_sync.GONE or report.get(site_sync.DELETE):
                 self._gone.add(report["id"])
             done.append(f"{report['id'] if state == site_sync.GONE else report.get('otsikko') or report['id']} {state}")
             async with self._queue:       # jono luetaan uudelleen: viennin aikana on voinut tulla uusi raportti

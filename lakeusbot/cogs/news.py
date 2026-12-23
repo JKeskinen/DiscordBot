@@ -90,7 +90,7 @@ class NewsModal(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         if self.editor.closed():          # lomake oli auki, kun Julkaise painettiin
-            await self._return_text(interaction, "Uutinen on jo viety tai sitä viedään parhaillaan, joten tätä muutosta "
+            await self._return_text(interaction, "Uutinen on jo viety tai poistettu, tai sitä käsitellään parhaillaan, joten tätä muutosta "
                                                  "ei tallennettu. Tekstisi on tässä.")
             return
         self.fill()
@@ -276,7 +276,7 @@ class NewsEditor(discord.ui.View):
             self._buttons()
             await interaction.edit_original_response(content=None, embed=self.embed(), attachments=self.files(), view=self)
             return
-        self.cog.forget()
+        self.cog.forget(self.draft.id)
         await self._finish(interaction, reason[:1900] or f"Uutinen on poistettu: {self.draft.title}\n{news.DELAY}")
 
     @discord.ui.button(label="Peruuta", style=discord.ButtonStyle.secondary)
@@ -332,8 +332,10 @@ class News(commands.Cog):
             self._reading.add_done_callback(lambda t: t.cancelled() or t.exception())   # virheen näkee vain odottaja
         return self._reading
 
-    def forget(self) -> None:
+    def forget(self, removed: str = "") -> None:
+        """Lista luetaan seuraavalla kerralla uudelleen. `removed` = juuri poistettu uutinen."""
         self._read_at = 0.0
+        self._rows = [r for r in self._rows if str(r["id"]).strip() != removed]
 
     async def rows(self, fresh: bool = False) -> list[dict]:
         if fresh or not self._read_at or time.monotonic() - self._read_at > CACHE_SECONDS:
@@ -430,12 +432,13 @@ class News(commands.Cog):
         names = [f"{date_fi(news.row_date(row))} {row.get('otsikko', '')}" for row in rows]
         out = []
         for row, name in zip(rows, names):
+            if current.lower() not in name.lower() or len(str(row["id"])) > 100:
+                continue
             if names.count(name) > 1:      # sama päivä ja otsikko: lähde erottaa uutiset toisistaan
                 name = f"{name[:55]} ({news.origin(str(row['id']).strip())})"
             if news.is_hidden(row):
                 name = f"(piilotettu) {name}"
-            if current.lower() in name.lower() and len(str(row["id"])) <= 100:
-                out.append(app_commands.Choice(name=name[:100], value=str(row["id"]).strip()))
+            out.append(app_commands.Choice(name=name[:100], value=str(row["id"]).strip()))
         return out[:25]
 
 

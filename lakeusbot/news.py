@@ -115,10 +115,13 @@ def twin_note(draft: "Draft", rows: list[dict]) -> str:
         if str(row.get("tyyppi") or "") not in TYPES or str(row["id"]).strip() == draft.id:
             continue
         title = str(row.get("otsikko") or "")
+        news_id = str(row["id"]).strip()
         same = draft.title.casefold() == title.strip().casefold() and draft.day == row_date(row)
-        if same or links & set(_METRIX_RE.findall(str(row.get("teksti") or ""))):
+        shared = links & {*_METRIX_RE.findall(str(row.get("teksti") or "")), news_id.removeprefix("uutinen_metrix_")}
+        if same or shared:
+            what = "Sama uutinen" if same else "Uutinen samasta kisasta"
             where = "on jo taulukossa piilotettuna" if is_hidden(row) else "on jo sivulla"
-            return f"Sama uutinen {where}: \"{title}\" ({origin(str(row['id']).strip())}). Julkaise lisää toisen uutisen."
+            return f"{what} {where}: \"{title}\" ({origin(news_id)}). Julkaise lisää toisen uutisen."
     return ""
 
 

@@ -1,6 +1,7 @@
 """/uutinen: tekstin siistiminen, taulukon rivi, napit ja kuvan vienti (news.py, cogs/news.py, news_images.py)."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 from types import SimpleNamespace
@@ -285,12 +286,32 @@ async def test_same_news_is_noticed_and_told_apart(newsbot, sheets):  # noqa: F8
     add_rows(sheets, "uutinen_metrix_3777017", "uutinen_20261223_154343", text=source)
     names = [c.name for c in await newsbot._suggest(Inter(), "")]
     assert names == ["8.9.2026 Ennätys (kisasta 3777017)", "8.9.2026 Ennätys (kirjoitettu 23.12. klo 15.43)"]
-    for title, text, day, expected in (("ennätys", "Muuta", "8.9.2026", True), ("Muu", source, "9.9.2026", True),
-                                       ("Ennätys", "Muuta", "9.9.2026", False)):
+    for title, text, day, expected in (("ennätys", "Muuta", "8.9.2026", "Sama uutinen on jo sivulla"), ("Muu", source, "9.9.2026", "Uutinen samasta kisasta on jo sivulla"),
+                                       ("Ennätys", "Muuta", "9.9.2026", "")):
         opened = await start(newsbot)
         await newsbot._reading
         shown = await write(newsbot, opened.modal, title, text, day)
-        assert ("Sama uutinen on jo sivulla" in str(shown.embed.to_dict())) is expected
+        embed = str(shown.embed.to_dict())
+        assert expected in embed if expected else "on jo sivulla" not in embed
+    for i in ("uutinen_metrix_3777017", "uutinen_20261223_154343"):          # poiston jälkeen ei enää huomiota
+        await press((await press((await start(newsbot, muokkaa=i)).view.delete)).view.confirm)
+    draft = news.Draft(id="x", title="Ennätys", text=source, day="2026-09-08")
+    assert "on jo sivulla" not in str(news_cog.NewsEditor(newsbot, draft).embed().to_dict())
+
+
+async def test_edit_loses_to_simultaneous_delete(newsbot, sheets):  # noqa: F811
+    add_rows(sheets, "a")
+    site = newsbot.site
+    async with site._lock:                                     # vienti odottaa, ja poisto tulee väliin
+        saving = asyncio.create_task(site.save_news("a", {"teksti": "Uusi"}))
+        await asyncio.sleep(0.05)
+        deleting = asyncio.create_task(site.delete_news("a"))
+        await asyncio.sleep(0.05)
+    assert "on poistettu" in await saving and await deleting == "" and sheets.dicts(REPORTS) == []
+
+
+async def test_edit_view_never_warns_of_same_news(newsbot, sheets):  # noqa: F811
+    add_rows(sheets, "uutinen_metrix_3777017", "uutinen_20261223_154343")
     assert "Sama uutinen" not in str((await start(newsbot, muokkaa="uutinen_metrix_3777017")).embed.to_dict())
 
 

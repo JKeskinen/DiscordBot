@@ -584,3 +584,13 @@ def test_everyone_in_quote_needs_a_claim():
 async def test_same_competition_twice_at_once(drafts):
     both = await news_drafts.asyncio.gather(drafts.write("5000"), drafts.write("5000"))
     assert [d.title for d in both] == [TITLE, TITLE] and all("hinta 0,12 $" in d.price for d in both)
+
+
+def test_weekly_news_names_the_competition():
+    """Sivu näyttää viikkarijutun Viikkokisat-osiossa, kun tekstissä mainitaan viikkarit tai parikisa."""
+    f = facts()
+    told = "ei kerrota, että kisa on"
+    assert not any(told in p for p in check("Aho voitti", "Konsta Aho voitti.", f))            # seuranmestaruus
+    f.title = "Ahonkylän viikkarit #10"
+    assert any(told in p for p in check("Aho voitti", "Konsta Aho voitti.", f))
+    assert not any(told in p for p in check("Aho voitti", "Konsta Aho voitti viikkareissa.", f))
