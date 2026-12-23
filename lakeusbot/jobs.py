@@ -58,6 +58,7 @@ from .cogs.site import kick as kick_site
 from .models import Kind
 from .scoring import ClubResult
 from .services import metrix_lists, pdga_cache, pdga_discs
+from .services.metrix_lists import LAST_FETCH_KEY, LAST_PDGA_FETCH_KEY
 from .services.metrix_club import fetch_club_members
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
@@ -91,7 +92,6 @@ LATE_OPEN_S = 13 * 3600          # yöllä löytynyt, illalla tai yöllä auennu
 METRIX_PAUSE_S = 10              # yöhaun tauko kahden Metrix-haun välissä (s)
 MANUAL_PAUSE_S = 3               # sama, kun ylläpitäjä hakee komennolla /paivita (vastaus 15 minuutissa)
 MANUAL_ENDS = 20                 # loppupäiviä enintään /paivita-komennolla, loput yöllä
-LAST_FETCH_KEY = "metrix.last_fetch"
 LAST_ANNOUNCE_KEY = "competitions.last_announce"   # milloin uudet kisat viimeksi ilmoitettiin aamulla
 LAST_CLUB_KEY = "club.last_run"   # seuran jäsenlistan viimeisin onnistunut haku
 CLUB_CATCHUP_HOURS = 24           # käynnistyksessä haetaan heti, jos edellisestä on näin kauan
@@ -183,6 +183,8 @@ class Jobs(commands.Cog):
             silent = first_run and not cfg.announce_on_first_run
             new_ids = await self.db.upsert_competitions(report.competitions, now, mark_announced=silent)
             await self.db.set_setting(LAST_FETCH_KEY, now.isoformat())
+            if "sfl" in report.found_sources:
+                await self.db.set_setting(LAST_PDGA_FETCH_KEY, now.isoformat())
             log.info("Kisalistat päivitetty: %d kisaa, %d uutta", len(report.competitions), len(new_ids))
             await self.update_end_dates(ends, pause)
             return len(report.competitions), len(new_ids)
@@ -249,7 +251,7 @@ class Jobs(commands.Cog):
             # Paikkatilanne päivitetään ilmoituspäivän yönä. Muina öinä haetaan vain uusien kisojen sivut.
             recheck = DETAILS_RECHECK_S if await self.is_announce_day() else None
             pages = await self.update_details(recheck_s=recheck)
-        kick_site(self.bot, "kisat")   # uudet kisat ja paikkatilanne myös nettisivulle
+        kick_site(self.bot, "kisat", "pdga")   # uudet kisat ja paikkatilanne myös nettisivuille
         return total, new, pages
 
     async def needs_catchup(self) -> bool:

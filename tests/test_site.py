@@ -88,6 +88,11 @@ class FakeSheets:
                     assert self.rows[tab] > 1, "Google ei salli kaikkien rivien poistoa"
                     del self.tabs[tab][start:end]
                     continue
+                if "addSheet" in r:
+                    new = r["addSheet"]["properties"]
+                    assert new["title"] not in self.tabs
+                    self.tabs[new["title"]], self.rows[new["title"]] = [], new["gridProperties"]["rowCount"]
+                    continue
                 self.rows[list(self.tabs)[r["appendDimension"]["sheetId"]]] += r["appendDimension"]["length"]
             return web.json_response({})
         if path == "/values:batchUpdate":
