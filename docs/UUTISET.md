@@ -30,11 +30,18 @@ Luonnos tulee vain näistä Ahonkylässä pelatuista kisoista:
 
 Harjoituskierroksista ja muiden omista kisoista luonnosta ei tule. Muusta kisasta luonnoksen saa komennolla `/uutinen kisa:<Metrix-linkki>`.
 
-Botti laskee sijat, erot, birdiet ja holarit Metrixistä, ja Claude saa vain ne. Botti vertaa valmiin tekstin tulokset, nimet, erot ja päivän samoihin tietoihin. Jos jokin ei täsmää, teksti korjataan kerran, ja loput näkyvät luonnoksessa kohdassa *Huomaa*. Tarkistus ei ymmärrä lauseiden merkitystä, joten lue luonnos aina ennen julkaisua.
+Luvut tarkistetaan näin:
+
+1. Botti laskee sijat, erot, birdiet ja holarit Metrixistä. Kirjoittaja saa vain ne.
+2. Toinen Claude-kutsu lukee valmiin tekstin näkemättä tuloksia ja kirjaa jokaisen väitteen: kuka, mikä kierros ja mikä luku.
+3. Botti vertaa väitteet juuri sen pelaajan, luokan ja kierroksen tuloksiin. Jos jokin luku, sija tai pelaaja jäi lukematta, teksti luetaan toisen kerran. Yhä lukematta jäänyt kohta on virhe.
+4. Virheet korjataan automaattisesti enintään kahdesti, ja korjattu teksti tarkistetaan uudelleen.
+
+Kun kaikki täsmää, luonnoksen alareunassa lukee esimerkiksi *24 tietoa tarkistettu Metrixistä*. Jos jokin jäi korjaamatta, se ja oikea tieto näkyvät kohdassa *Huomaa*. Tarkistamatonta luonnosta ei lähetetä. Käsin muokattua tekstiä botti ei tarkista uudelleen.
 
 ### Hinta
 
-Käytössä on Claude Opus 5.6: 4 $ miljoonalta luetulta ja 20 $ miljoonalta kirjoitetulta tokenilta (23.12.2026). Luonnoksen alareunassa on sen toteutunut hinta ja vuoden summa ilman veroa. Kun vuosikatto `NEWS_BUDGET_USD` (oletus 5 $) täyttyy, uusia luonnoksia ei kirjoiteta. Jos yhteys katkeaa kesken, botti kirjaa varmuuden vuoksi kutsun enimmäishinnan 0,15 $. Ehdoton raja syntyy Anthropicin puolella: pidä saldo pienenä ja automaattinen lataus (auto-reload) pois päältä.
+Käytössä on Claude Opus 5.6: 4 $ miljoonalta luetulta ja 20 $ miljoonalta kirjoitetulta tokenilta (23.12.2026). Luonnoksen alareunassa on sen toteutunut hinta ja vuoden summa ilman veroa. Kun vuosikatto `NEWS_BUDGET_USD` (oletus 5 $) täyttyy, uusia luonnoksia ei kirjoiteta. Jos yhteys katkeaa kesken, botti kirjaa varmuuden vuoksi kutsun enimmäishinnan 0,21 $. Ehdoton raja syntyy Anthropicin puolella: pidä saldo pienenä ja automaattinen lataus (auto-reload) pois päältä.
 
 ### Käyttöönotto (kerran)
 

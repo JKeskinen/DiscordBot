@@ -22,7 +22,7 @@ from ..names import name_parts, player_name
 from ..news_facts import NewsFactsError
 from ..services.http import FetchError
 from ..services.metrix_results import API_URL, MAX_ROUNDS, parse_results_json, sub_competition_ids
-from ..services.news_writer import MAX_CALL_USD, Article, NewsWriter, NewsWriterError
+from ..services.news_writer import MAX_CALL_USD, Article, Reading, NewsWriter, NewsWriterError
 from ..services.site_sync import SiteSyncError
 from .news import NewsModal, preview
 
@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 
 STATE_KEY = "uutisluonnokset"
 COST_KEY = "uutisluonnokset.hinta"       # {"2027": 0.4321}
+MAX_FIXES = 2
 MAX_TRIES = 5                            # tunnin välein
 DRAFT_FIELDS = ("id", "title", "text", "day", "kind", "lead", "checks", "price")
 _WEEKLY_RE = re.compile(r"viikkari|viikkokisa|parikisa", re.I)
@@ -121,6 +122,8 @@ class NewsDrafts(commands.Cog):
         self.bot, self.db = bot, bot.db
         self.writer = NewsWriter(bot.config.anthropic_api_key)
         self.view = DraftView(self)
+        self._writing = asyncio.Lock()           # yksi luonnos kerrallaan, jotta hinta kuuluu oikealle luonnokselle
+        self._written: dict[str, tuple[float, Article]] = {}   # (vuoden summa ennen, teksti), joiden tarkistus on kesken
         self.busy: set[str] = set()              # luonnokset, joita viedään sivulle
         self.queue: list[dict] = []              # {"id", "tries", "draft"?}
         self.done: list[str] = []                # kisat, joista luonnos on jo tehty tai jonossa
@@ -226,7 +229,7 @@ class NewsDrafts(commands.Cog):
         found = [(d["title"], news.summary(d["text"])) for d in reversed(self.open.values())] + found
         return [f"- {title}. {start}" for title, start in found[:3]]
 
-    async def _call(self, *args) -> Article:
+    async def _call(self, ask, *args) -> Article | Reading:
         async with self._spend:
             limit, spent = self.bot.config.news_budget_usd, await self.spent()
             if spent + MAX_CALL_USD > limit:
@@ -235,42 +238,70 @@ class NewsDrafts(commands.Cog):
             year = self.bot.now().year           # sama vuosi varaukselle ja hyvitykselle
             await self._pay(MAX_CALL_USD, year)        # varaus: jää voimaan, jos botti sammuu kesken kutsun
             try:
-                article = await self.writer.write(*args)
+                answer = await ask(*args)
             except NewsWriterError as exc:
                 await self._pay(exc.cost - MAX_CALL_USD, year)
                 raise
-            await self._pay(article.cost - MAX_CALL_USD, year)
-            return article
+            await self._pay(answer.cost - MAX_CALL_USD, year)
+            return answer
 
     async def write(self, comp_id: str) -> news.Draft:
-        """Luonnos kisan tuloksista. Jos tarkistus löytää virheitä, teksti korjataan kerran ja loput näytetään huomioina."""
+        """Luonnos kisan tuloksista. Teksti korjataan enintään kahdesti, ja jäljelle jääneet virheet näytetään huomioina."""
         if not self.writer.configured:
             raise NewsWriterError("Kisauutisten kirjoitus ei ole käytössä (ANTHROPIC_API_KEY). Ohje: docs/UUTISET.md")
         facts = await self._facts(comp_id)
         earlier = await self._earlier()
-        article = await self._call(facts.data, earlier)
-        cost = article.cost
-        problems = news_facts.check(article.title, article.text, facts)
-        if problems:
+        # Jos tarkistus ei onnistu, seuraava yritys jatkaa samasta tekstistä eikä maksa sitä uudelleen
+        async with self._writing:
+            before, article = self._written.get(comp_id, (await self.spent(), None))
+            if article is None:
+                article = await self._call(self.writer.write, facts.data, earlier)
+                self._written[comp_id] = before, article
+            return await self._finish(comp_id, facts, earlier, article, before)
+
+    async def _finish(self, comp_id: str, facts: news_facts.Facts, earlier: list[str], article: Article, before: float) -> news.Draft:
+        problems, count = await self._check(article, facts)
+        self._written.pop(comp_id, None)
+        for _ in range(MAX_FIXES):
+            if not problems:
+                break
             log.info("Uutisluonnoksen %s huomiot: %s", comp_id, problems)
             try:
-                fixed = await self._call(facts.data, earlier, article, problems)
+                fixed = await self._call(self.writer.write, facts.data, earlier, article, problems)
+                left, checked = await self._check(fixed, facts)
             except NewsWriterError as exc:
-                cost += exc.cost
                 log.warning("Uutisluonnosta %s ei saatu korjattua: %s", comp_id, exc)
-            else:
-                cost += fixed.cost
-                left = news_facts.check(fixed.title, fixed.text, facts)
-                if len(left) <= len(problems):
-                    article, problems = fixed, left
+                break
+            if len(left) <= len(problems):
+                article, problems, count = fixed, left, checked
         draft = news.Draft(id=f"uutinen_metrix_{comp_id}", day=facts.day)
         draft.fill(article.title, f"{article.text}\n\nLähde: [Metrix](https://discgolfmetrix.com/{comp_id})", "")
         draft.notes = []
         draft.checks = problems
-        draft.price = f"hinta {_usd(cost)}, tänä vuonna {_usd(await self.spent())}"
+        spent = await self.spent()
+        draft.price = (("" if problems else f"{count} tietoa tarkistettu Metrixistä, ")
+                       + f"hinta {_usd(max(spent - before, 0))}, tänä vuonna {_usd(spent)}")
         if any(str(r.get("id")) == draft.id for r in await self._site_rows()):
-            draft.checks.append("Tästä kisasta on jo uutinen. Julkaise korvaa sen.")
+            draft.checks.insert(0, "Tästä kisasta on jo uutinen. Julkaise korvaa sen.")
         return draft
+
+    async def _check(self, article: Article, facts: news_facts.Facts) -> tuple[list[str], int]:
+        """Virheet ja tarkistettujen väitteiden määrä. Lukijan pitää onnistua: tarkistamatonta luonnosta ei näytetä."""
+        args = article.title, article.text, news_facts.roster(facts), facts.data["kierroksia"]
+        try:
+            reading = await self._call(self.writer.read, *args)
+        except NewsWriterError as exc:
+            log.warning("Uutisluonnosta ei saatu tarkistettua, yritetään kerran uudelleen: %s", exc)
+            reading = await self._call(self.writer.read, *args)
+        claims = reading.claims
+        if news_facts.uncovered(article.title, article.text, facts, claims):
+            log.info("Lukijalta jäi kohtia väliin, luetaan uudelleen")
+            try:                                  # molempien lukukertojen väitteet tarkistetaan
+                claims = claims + (await self._call(self.writer.read, *args)).claims
+            except NewsWriterError as exc:
+                log.warning("Toinen lukukerta ei onnistunut: %s", exc)
+        return news_facts.check(article.title, article.text, facts, claims), len(
+            {(c.target, c.kind, c.round, c.value, c.extra, c.other) for c in claims})
 
     async def _site_rows(self) -> list[dict]:
         if self.site is None or not self.site.sheet.configured:

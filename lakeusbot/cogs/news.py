@@ -57,7 +57,12 @@ def preview(d: news.Draft, state: str) -> discord.Embed:
     if d.lead:
         embed.add_field(name="Etusivun teksti", value=d.lead[:1024], inline=False)
     if notes:
-        embed.add_field(name="Huomaa", value="\n".join(f"- {n}" for n in notes)[:1024], inline=False)
+        lines, shown = [f"- {n}"[:500] for n in notes], []
+        while lines and len("\n".join(shown + lines[:1])) <= 980:
+            shown.append(lines.pop(0))
+        if lines:
+            shown.append(f"… ja {len(lines)} muuta huomiota")
+        embed.add_field(name="Huomaa", value="\n".join(shown), inline=False)
     return embed
 
 

@@ -58,6 +58,23 @@ GOOD = ("Matti Kotomäki voitti Testikisan avoimen luokan lauantaina 19.12. Ahon
         "Ville Aho voitti alle 900 -luokan. Väylä 7 tuotti Aholle holarin.")
 
 
+def claims(**changed):
+    """GOOD-tekstin väitteet niin kuin lukija ne poimii. changed: numero=korvaava väite."""
+    C, f = news_facts.Claim, facts()
+    k, v, a = (f"P{next(i for i, p in enumerate(f.players, 1) if p.names == [n])}" for n in ("Matti Kotomäki", "Teppo Virtanen", "Ville Aho"))
+    out = [C("Kotomäki voitti", k, "sija", 0, 1, 0, "L1"), C("tulos oli −4 (104)", k, "tulos", 0, 104, -4),
+           C("kaksi heittoa parempi", k, "ero", 0, 2, 0, v), C("Virtanen johti", v, "sija", 1, 1), C("yhdellä heitolla", v, "ero", 1, 1),
+           C("neljä birdietä", v, "birdiet", 1, 4), C("Aho voitti", a, "sija", 0, 1, 0, "L2"), C("holarin", a, "holari", 1, 7),
+           C("nousi voittoon", k, "sija", 0, 1)]
+    for i, change in changed.items():
+        out[int(i[1:])] = replace(out[int(i[1:])], **change)
+    return out
+
+
+def check(title, text, f=None, found=None):
+    return news_facts.check(title, text, f or facts(), claims() if found is None else found)
+
+
 # ------------------------------------------------------------------ #
 # Faktat ja tarkistus
 # ------------------------------------------------------------------ #
@@ -92,10 +109,11 @@ def test_unfinished_competition_is_refused():
 
 
 def test_correct_text_passes():
-    assert news_facts.check(TITLE, GOOD, facts()) == []
+    assert check(TITLE, GOOD) == []
 
 
 @pytest.mark.parametrize("old, new, expected", [
+    # luku, jota lukija ei poiminut, ei jää hiljaa tarkistamatta
     ("−4 (104)", "−4 (105)", "−4 (105)"), ("−4 (104)", "−3 (104)", "−3 (104)"),
     ("Teppo Virtasella", "Teppo Kotomäellä", "ei ole tuloksissa"), ("Ville Aho", "Ville Lahtinen", "Lahtinen"),
     ("kaksi heittoa", "viisi heittoa", "viisi heittoa"), ("kaksi heittoa", "kaksitoista heittoa", "kaksitoista"),
@@ -107,13 +125,63 @@ def test_correct_text_passes():
 ])
 def test_wrong_facts_are_found(old, new, expected):
     assert old in GOOD
-    assert any(expected in p for p in news_facts.check(TITLE, GOOD.replace(old, new, 1), facts()))
+    assert any(expected in p for p in check(TITLE, GOOD.replace(old, new, 1)))
+
+
+@pytest.mark.parametrize("change, expected", [
+    ({"_0": {"value": 2}}, "oikea sija on 1, ei jaettu"), ({"_0": {"extra": 1}}, "ei jaettu"), ({"_0": {"other": "L2"}}, "oikea luokka on Avoin"),
+    ({"_1": {"value": 105}}, "oikea tulos on −4 (104)"), ({"_1": {"round": 1}}, "(1. kierros) on −2 (52)"),
+    ({"_2": {"value": 3}}, "oikea ero on 2"), ({"_3": {"round": 2}}, "oikea sija (2. kierros) on 2, ei jaettu"), ({"_3": {"value": 0}}, "oikea sija (1. kierros) on 1"),
+    ({"_4": {"round": 0}}, "oikea ero on 2"), ({"_5": {"round": 2}}, "(2. kierros) on 0"), ({"_5": {"value": 6}}, "(1. kierros) on 4"),
+    ({"_5": {"kind": "bogit"}}, "(1. kierros) on 1"), ({"_7": {"value": 8}}, "väylillä 7"), ({"_5": {"kind": "muu"}}, "ei voi tarkistaa"),
+    ({"_5": {"target": "P9"}}, "ei voi tarkistaa"), ({"_5": {"target": "?"}}, "ei voi tarkistaa"), ({"_5": {"round": 7}}, "ei voi tarkistaa"),
+])
+def test_claim_is_compared_to_that_player_and_round(change, expected):
+    assert any(expected in p for p in check(TITLE, GOOD, found=claims(**change)))
+
+
+def test_swapped_players_are_found():
+    c = claims()
+    k, v = c[0].target, c[3].target
+    swap = {k: v, v: k}
+    swapped = [replace(x, target=swap.get(x.target, x.target), other=swap.get(x.other, x.other)) for x in c]
+    assert len(check(TITLE, GOOD, found=swapped)) >= 5
+
+
+def test_counts_and_shared_places():
+    text = metrix(ONE, "Kisa", [player("Matti Kotomäki", "Avoin", {1: -1}, "1"), player("Teppo Virtanen", "Avoin", {2: -1}, "2"),
+                                player("Ville Aho", "Avoin", {}, "3")])
+    f = news_facts.build([text], "Kisa", today=NOW.date())
+    C = news_facts.Claim
+    good = [C("a", "K", "osallistujat", 0, 3), C("b", "L1", "osallistujat", 0, 3), C("c", "L1", "jakajat", 0, 2, 1),
+            C("d", "P1", "sija", 0, 1, 1), C("e", "L1", "tulos", 0, 53, -1), C("f", "P1", "parit", 0, 17), C("g", "P3", "ero", 0, 1)]
+    assert [news_facts.verify(c, f) for c in good] == [""] * len(good)
+    for c in good:
+        assert news_facts.verify(replace(c, value=c.value + 1), f), c
+    assert news_facts.verify(C("d", "P1", "sija", 0, 1, 0), f)
+    text = "Matti Kotomäki jakoi ykkössijan."
+    good[3].quote = text
+    assert check("Kisa pelattiin", text, f, good[3:4]) == ["Jaetulta 1. sijalta puuttuu Teppo Virtanen."]
+    assert check("Kisa pelattiin", text, f, good[2:4]) == []
+
+
+def test_reader_does_not_see_results():
+    listed = news_facts.roster(facts())
+    assert "P1 = Matti Kotomäki, Avoin" in listed and "104" not in listed
+
+
+def test_mentioned_player_without_claim_is_reported():
+    assert any("Teppo Virtanen" in p for p in check(TITLE, GOOD, found=[c for c in claims() if claims()[3].target not in (c.target, c.other)]))
 
 
 def test_record_and_ace_only_when_they_happened():
-    assert news_facts.check(TITLE, GOOD.replace("holarin", "rataennätyksen"), facts("uusi: Ville Aho −1 (53)")) == []
+    text = GOOD.replace("holarin", "rataennätyksen")
+    record = claims(_7={"kind": "ennatys", "quote": "rataennätyksen", "value": 1, "round": 0})
+    assert check(TITLE, text, facts("uusi: Ville Aho −1 (53)"), record) == []
+    assert "tasoitettu" in check(TITLE, text, facts("tasoitettu: Ville Aho −1 (53)"), record)[0]
     other = news_facts.build([second()], "Testikisa", today=NOW.date())
-    assert any("holari" in p for p in news_facts.check("Holari", "Kisa pelattiin.", other))
+    assert any("holari" in p for p in check("Holari", "Kisa pelattiin.", other, claims()[:1]))
+    assert check("Kisa", "Kisa pelattiin.", other, []) == ["Tekstistä ei löytynyt tarkistettavia tietoja."]
 
 
 @pytest.mark.parametrize("name, tier, course, official", [
@@ -140,21 +208,29 @@ def test_only_official_home_competitions(name, tier, course, official):
 # ------------------------------------------------------------------ #
 class FakeClaude:
     def __init__(self):
-        self.answers, self.requests = [], []
+        self.answers, self.requests, self.readings, self.reads = [], [], [], []
 
     async def handle(self, request):
         assert request.path == "/v1/messages" and "avain" in request.headers["Authorization"]
-        self.requests.append(await request.json())
-        answer = self.answers.pop(0) if self.answers else (TITLE, GOOD)
+        body = await request.json()
+        reads = "vaitteet" in body["output_config"]["format"]["schema"]["properties"]
+        (self.reads if reads else self.requests).append(body)
+        if reads:
+            answer = self.readings.pop(0) if self.readings else claims()
+        else:
+            answer = self.answers.pop(0) if self.answers else (TITLE, GOOD)
         if isinstance(answer, int):
             return web.json_response({"type": "error", "error": {"type": "api_error", "message": "credit balance is too low"}}, status=answer)
         stop = "end_turn"
         if isinstance(answer, str):
             stop, answer = answer, ("", "")
+        result = {"otsikko": answer[0], "teksti": answer[1]} if not reads else {"vaitteet": [
+            {"lainaus": c.quote, "kohde": c.target, "asia": c.kind, "kierros": c.round, "arvo": c.value, "lisa": c.extra,
+             "vertailu": c.other} for c in answer if c]}
         return web.json_response({
             "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-6", "stop_reason": stop, "stop_sequence": None,
             "content": [{"type": "thinking", "thinking": "", "signature": "x"},
-                        {"type": "text", "text": json.dumps({"otsikko": answer[0], "teksti": answer[1]})}],
+                        {"type": "text", "text": json.dumps(result)}],
             "usage": {"input_tokens": 5000, "output_tokens": 2000}})
 
 
@@ -247,10 +323,13 @@ async def test_draft_is_posted_and_published(drafts, sheets):  # noqa: F811
     await queued(drafts)
     message, = drafts.channel.sent
     assert message.embed.title == TITLE and message.embed.description.endswith("Lähde: [Metrix](https://discgolfmetrix.com/5000)")
-    assert not message.embed.fields and "hinta 0,06 $, tänä vuonna 0,06 $" in message.embed.footer.text
+    assert not message.embed.fields and "9 tietoa tarkistettu Metrixistä, hinta 0,12 $, tänä vuonna 0,12 $" in message.embed.footer.text
     request, = drafts.claude.requests
-    assert request["model"] == "claude-opus-5-6" and request["output_config"]["effort"] == "medium" and request["max_tokens"] == 5000
+    assert request["model"] == "claude-opus-5-6" and request["output_config"]["effort"] == "medium" and request["max_tokens"] == 8000
     assert "Uutisten tyyliohje" in request["system"] and "Teppo Virtanen" in request["messages"][0]["content"]
+    read, = drafts.claude.reads
+    seen = read["system"] + read["messages"][0]["content"]
+    assert GOOD in seen and "Teppo Virtanen" in seen and '"tulos"' not in seen     # lukija ei saa oikeita tuloksia
     assert sheets.dicts(REPORTS) == []                                 # mitään ei mene sivulle ilman hyväksyntää
     done = await press(drafts, drafts.view.publish, message)
     row, = sheets.dicts(REPORTS)
@@ -266,17 +345,27 @@ async def test_unofficial_competition_costs_nothing(drafts):
     assert not drafts.claude.requests and not drafts.channel.sent
 
 
-async def test_errors_are_fixed_once_and_the_rest_shown(drafts):
-    wrong = GOOD.replace("−4 (104)", "−5 (103)")
-    drafts.claude.answers = [(TITLE, wrong), (TITLE, GOOD)]
+async def test_errors_are_fixed_and_the_rest_shown(drafts):
+    wrong = claims(_5={"value": 6})
+    drafts.claude.readings = [wrong, claims()]
     await queued(drafts)
-    assert not drafts.channel.sent[0].embed.fields and "−5 (103)" in drafts.claude.requests[1]["messages"][0]["content"]
-    assert await drafts.spent() == pytest.approx(0.12)
-    drafts.claude.answers = [(TITLE, wrong), (TITLE, wrong)]
+    message = drafts.claude.requests[1]["messages"][0]["content"]
+    assert not drafts.channel.sent[0].embed.fields and "Teppo Virtanen, oikea määrä (1. kierros) on 4" in message
+    assert await drafts.spent() == pytest.approx(0.30)     # kirjoitus, luku, korjaus ja luku kahdesti
+    drafts.claude.readings = [wrong] * 6                               # kaksi korjausta ei auttanut
     draft = await drafts.write("5000")
-    assert len(drafts.claude.requests) == 4 and "−5 (103)" in draft.checks[0]
+    assert len(drafts.claude.requests) == 5 and "on 4" in draft.checks[0] and "tarkistettu" not in draft.price
     draft.fill(TITLE, "Uusi teksti", "19.12.2026")
     assert draft.checks[0] == news.EDITED
+
+
+async def test_unchecked_draft_is_never_posted(drafts):
+    drafts.claude.readings = [500, 500]
+    await queued(drafts)
+    assert not drafts.channel.sent and len(drafts.queue) == 1
+    drafts.claude.readings = ["max_tokens"]                            # yksi epäonnistuminen luetaan uudelleen
+    await drafts.work()
+    assert len(drafts.channel.sent) == 1
 
 
 async def test_edit_reject_and_restart(drafts, sheets):  # noqa: F811
@@ -366,7 +455,10 @@ def test_leader_who_quit_later_is_in_the_standing():
     top = f.data["luokat"][0]
     assert top["tilanne 1. kierroksen jälkeen"]["kärjessä"] == ["Teppo Virtanen (ei pelannut kisaa loppuun)"]
     assert [r["nimi"] for r in top["tulokset"]] == ["Matti Kotomäki"]
-    assert news_facts.check("Kotomäki voitti", "Teppo Virtanen johti avauskierroksen jälkeen tuloksella −3 (51).", f) == []
+    found = [news_facts.Claim("Kotomäki voitti", "P1", "sija", 0, 1), news_facts.Claim("johti", "P2", "sija", 1, 1),
+             news_facts.Claim("−3 (51)", "P2", "tulos", 1, 51, -3)]
+    assert check("Kotomäki voitti", "Teppo Virtanen johti avauskierroksen jälkeen tuloksella −3 (51).", f, found) == []
+    assert news_facts.verify(news_facts.Claim("voitti", "P2", "sija", 0, 1), f)
 
 
 @pytest.mark.parametrize("name, word", [("Kangas", "Kankaan"), ("Hautakangas", "Hautakankaalle"), ("Virtanen", "Virtasen"),
@@ -375,9 +467,10 @@ def test_name_forms(name, word):
     assert news_facts._is_form(name, word)
 
 
-@pytest.mark.parametrize("extra", ["Holari syntyi väylällä 7. Se oli kisan ainoa.", "Matti Kotomäki oli neljä heittoa alle parin."])
+@pytest.mark.parametrize("extra", ["Ahon holari syntyi väylällä 7. Se oli kisan ainoa.", "Matti Kotomäki oli neljä heittoa alle parin."])
 def test_no_false_alarms(extra):
-    assert news_facts.check(TITLE, f"{GOOD}\n\n{extra}", facts()) == []
+    more = [replace(claims()[7], quote="Ahon holari"), replace(claims()[1], quote="neljä heittoa alle parin")]
+    assert check(TITLE, f"{GOOD}\n\n{extra}", found=claims() + more) == []
 
 
 async def test_price_is_reserved_until_known(drafts, monkeypatch):
@@ -389,7 +482,7 @@ async def test_price_is_reserved_until_known(drafts, monkeypatch):
     monkeypatch.setattr(drafts.writer, "write", lost)
     with pytest.raises(news_drafts.asyncio.CancelledError):
         await drafts.write("5000")
-    assert seen == [0.15] and await drafts.spent() == 0.15             # botti sammui kesken: varaus jää
+    assert seen == [0.21] and await drafts.spent() == 0.21             # botti sammui kesken: varaus jää
 
 
 async def test_unreachable_claude_costs_nothing_and_huge_request_is_refused(drafts):
@@ -398,7 +491,7 @@ async def test_unreachable_claude_costs_nothing_and_huge_request_is_refused(draf
         await drafts.write("5000")
     assert await drafts.spent() == pytest.approx(0)
     with pytest.raises(news_drafts.NewsWriterError, match="liikaa pelaajia"):
-        await drafts._call({"x": "a" * 30_000}, [])
+        await drafts._call(drafts.writer.write, {"x": "a" * 30_000}, [])
     assert await drafts.spent() == pytest.approx(0)
 
 
@@ -422,18 +515,14 @@ async def test_year_changes_during_call(drafts, monkeypatch):
         monkeypatch.setattr(drafts.bot, "now", lambda: NOW.replace(year=NOW.year + 1))
         return news_drafts.Article("a", "b", 0.06)
     monkeypatch.setattr(drafts.writer, "write", write)
-    await drafts._call({}, [])
+    await drafts._call(drafts.writer.write, {}, [])
     assert json.loads(await drafts.db.get_setting(news_drafts.COST_KEY)) == {str(NOW.year): 0.06}
 
 
-def test_par_counts_and_three_part_names():
+def test_three_part_name():
     f = facts()
-    f.players[0].pars = {13}
-    who = " ".join(f.players[0].names[0].split())
-    assert news_facts.check("Kisa pelattiin", f"{who} pelasi kierroksella 13 paria.", f) == []
-    assert any("14 paria" in p for p in news_facts.check("Kisa pelattiin", f"{who} pelasi kierroksella 14 paria.", f))
     f.players[0].names = ["Hapsu Matti Kotomäki"]
-    assert news_facts.check("Kisa pelattiin", "Voittaja oli Hapsu Matti Kotomäki.", f) == []
+    assert check("Kisa pelattiin", "Voittaja oli Hapsu Matti Kotomäki.", f, [news_facts.Claim("Voittaja", "P1", "sija", 0, 1)]) == []
 
 
 def test_preview_tells_when_text_is_cut():
@@ -441,3 +530,57 @@ def test_preview_tells_when_text_is_cut():
     from lakeusbot.cogs.news import preview
     d = news.Draft(id="x", title="Otsikko", text="a" * 4200, day="2026-09-19", kind="uutinen")
     assert "vain sen alku" in preview(d, "luonnos").fields[-1].value
+
+
+@pytest.mark.parametrize("extra, left", [
+    ("Virtanen voitti kisan.", ["voitti"]), ("Hän oli viides.", ["viides"]), ("Ero ratkesi heitolla.", ["heitolla"]),
+    ("Kierros sujui ilman bogeja.", ["bogeja"]), ("Hänen tuloksensa oli −6.", ["−6"]), ("Birdieitä kertyi 11.", ["Birdieitä", "11"]),
+    ("Kolme väylää meni yli parin.", ["yli parin", "Kolme väylää"]), ("Heistä kuusi jäi jälkeen.", ["kuusi"]),
+    ("Luokan taso oli tasainen.", []), ("Kahden kierroksen kisa pelattiin toisella radalla.", []),
+])
+def test_point_without_claim_is_reported(extra, left):
+    found = news_facts.uncovered(TITLE, f"{GOOD}\n\n{extra}", facts(), claims())
+    assert found == [f'Kohta "{x}" jäi tarkistamatta.' for x in left]
+
+
+def test_quote_must_be_in_text():
+    assert any("birdietä" in p for p in check(TITLE, GOOD, found=claims(_5={"quote": "keksitty lainaus", "target": "P9"})))
+
+
+def test_shared_place_needs_everyone_in_that_class():
+    C = news_facts.Claim
+    text = metrix(ONE, "Kisa", [player(n, c, {}, str(i)) for i, (n, c) in enumerate(
+        [("Matti Kotomäki", "Avoin"), ("Teppo Virtanen", "Avoin"), ("Ville Aho", "Alle900"), ("Olli Oja", "Alle900")], 1)])
+    f = news_facts.build([text], "Kisa", today=NOW.date())
+    found = [C("Kotomäki jakoi ykkössijan", "P1", "sija", 0, 1, 1), C("x", "L2", "jakajat", 0, 2, 1)]
+    assert "Jaetulta 1. sijalta puuttuu Teppo Virtanen." in check("Kisa pelattiin", "Matti Kotomäki jakoi ykkössijan.", f, found)
+
+
+def test_long_notes_tell_how_many_are_hidden():
+    d = news.Draft(id="x", title="Otsikko", text="Teksti", day="2026-09-19", kind="uutinen", checks=["a" * 150] * 12)
+    value = news_cog.preview(d, "luonnos").fields[-1].value
+    assert len(value) <= 1024 and "muuta huomiota" in value
+
+
+async def test_text_is_not_bought_again_when_check_fails(drafts):
+    drafts.claude.readings = [500, 500]
+    await queued(drafts)
+    await drafts.work()
+    assert len(drafts.claude.requests) == 1 and len(drafts.channel.sent) == 1
+
+
+@pytest.mark.parametrize("extra", ["Virtanen voitti kierroksen.", "Aho johti kisaa.", "Aho oli kuudes.", "Viikkarit pelattiin."])
+def test_place_words_before_competition_are_not_skipped(extra):
+    found = news_facts.uncovered(TITLE, f"{GOOD}\n\n{extra}", facts(), claims())
+    assert bool(found) == (not extra.startswith("Viikkarit"))
+
+
+def test_everyone_in_quote_needs_a_claim():
+    text = f"{GOOD}\n\nKotomäki ja Virtanen molemmat jakoivat sijan."
+    c = replace(claims()[0], quote="Kotomäki ja Virtanen molemmat jakoivat")
+    assert any("Teppo Virtanen" in p for p in news_facts.uncovered(TITLE, text, facts(), claims() + [c]))
+
+
+async def test_same_competition_twice_at_once(drafts):
+    both = await news_drafts.asyncio.gather(drafts.write("5000"), drafts.write("5000"))
+    assert [d.title for d in both] == [TITLE, TITLE] and all("hinta 0,12 $" in d.price for d in both)
