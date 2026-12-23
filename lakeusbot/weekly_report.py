@@ -85,7 +85,9 @@ class Host:
 # sivupalkissa on sarjan muiden viikkarien nimet (niiden isännät ovat kauden isäntiä, ks. season_hosts).
 _HOST_LABEL_RE = re.compile(r"\b(?:väylä)?(?:isäntä|isännät)\b\s*:", re.I)
 # Kuvauksen lause: "Tämän viikon isäntänä: Grillisepät", "Lähtö klo 18.00 Isäntänä: POP Pankki Lakeus"
-_WEEK_HOST_RE = re.compile(r"^(?:[^#]*(?:\bviikon|\bklo\s+\d{1,2}[.:]\d{2}\.?)\s+)?(?:isäntänä|isäntinä)\s*:", re.I)
+_WEEK_HOST_RE = re.compile(r"^(?:[^#]*(?:(?<!\bensi )(?<!\bviime )\bviikon|\bkisan|\bklo\s+\d{1,2}(?:[.:]\d{2})?|[.!])\s+)?"
+                           r"(?:isäntänä|isäntinä)\s*:", re.I)
+_HOST_END_RE = re.compile(r"(?<!\bOy)(?<!\bry)[.!]\s+(?=[A-ZÅÄÖ]).*$|[.!]$", re.S)      # isännän jälkeen alkava uusi virke
 _HOLE_RE = re.compile(r"^\s*väylä\s*(\d{1,2})\s*[-–:.,]?\s*(.+?)\s*$", re.I)
 # Kisan nimen loppu: "Ahonkylän viikkarit #11 ISÄNTÄNÄ: POP PANKKI LAKEUS"
 _NAME_HOST_RE = re.compile(r"\s*[-–|,]?\s*\b(?:isäntänä|isäntinä|isäntä)\b\s*:?\s*(.*)$", re.I)
@@ -123,7 +125,7 @@ def parse_hosts(description: str = "", competition_name: str = "") -> list[Host]
         m = _HOST_LABEL_RE.search(line) or _WEEK_HOST_RE.search(line)
         if not m:
             continue
-        rest = line[m.end():].strip()
+        rest = _HOST_END_RE.sub("", line[m.end():].strip())
         if rest:
             hosts.append(_host(rest))
             continue
