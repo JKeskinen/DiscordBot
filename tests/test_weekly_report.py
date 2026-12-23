@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from lakeusbot.models import CompetitionResults, ResultRow
 from lakeusbot.services.metrix_competition import page_lines
 from lakeusbot.services.weather import Observation, parse_observation
@@ -221,3 +223,17 @@ def test_tulokset_command_uses_same_top3_rules():
     lines = podium_lines(RESULTS)
     assert "🥇 Aleksi Koivisto −3 (58)" in lines
     assert "🥈 T2 Aaron Koivisto −1 (60)" in lines and "🥈 T2 Tomi Mäkelä −1 (60)" in lines
+
+
+@pytest.mark.parametrize("text, host", [
+    ("Ahonkylän viikkarit kisataan tiistaisin klo 18.00. Tämän viikon isäntänä: Grillisepät", "Grillisepät"),
+    ("Ahonkylän parikisat joka kuun viimeinen tiistai! Lähtö klo 18.00 Isäntänä: POP Pankki Lakeus", "POP Pankki Lakeus"),
+    ("Tämän viikon isäntänä: Grillisepät. Tervetuloa!", "Grillisepät"),
+    ("Kisataan tiistaisin. Isäntänä: Hautala Service Oy.", "Hautala Service Oy"),
+    ("Lähtö klo 18 Isäntänä: Lakka", "Lakka"), ("Kisan isäntänä: Lakka", "Lakka"),
+    ("Isäntä: väylä 3 - POP Pankki Lakeus.", "POP Pankki Lakeus"),
+    ("Ensi viikon isäntänä: Lakka", None), ("Viime viikon isäntänä: Lakka", None),
+    ("Ahonkylän viikkarit #5 ISÄNTÄNÄ: IDEAPARK 7/14/26 18:00", None),          # sivupalkin toinen kisa
+])
+def test_host_from_description_sentence(text, host):
+    assert [h.name for h in parse_hosts(text)] == ([host] if host else [])

@@ -81,9 +81,13 @@ class Host:
 
 
 # "ISÄNTÄ: VÄYLÄ 3 - POP PANKKI LAKEUS", "Väyläisäntä: väylä 7 – Yritys Oy", "ISÄNNÄT:"
-# Kuvauksen otsikko "ISÄNTÄ:" tai "ISÄNNÄT:". "ISÄNTÄNÄ:" ei kelpaa: se on kisojen nimissä, ja kisasivun
+# Kuvauksen otsikko "ISÄNTÄ:" tai "ISÄNNÄT:". Pelkkä "ISÄNTÄNÄ:" ei kelpaa: se on kisojen nimissä, ja kisasivun
 # sivupalkissa on sarjan muiden viikkarien nimet (niiden isännät ovat kauden isäntiä, ks. season_hosts).
 _HOST_LABEL_RE = re.compile(r"\b(?:väylä)?(?:isäntä|isännät)\b\s*:", re.I)
+# Kuvauksen lause: "Tämän viikon isäntänä: Grillisepät", "Lähtö klo 18.00 Isäntänä: POP Pankki Lakeus"
+_WEEK_HOST_RE = re.compile(r"^(?:[^#]*(?:(?<!\bensi )(?<!\bviime )\bviikon|\bkisan|\bklo\s+\d{1,2}(?:[.:]\d{2})?|[.!])\s+)?"
+                           r"(?:isäntänä|isäntinä)\s*:", re.I)
+_HOST_END_RE = re.compile(r"(?<!\bOy)(?<!\bry)[.!]\s+(?=[A-ZÅÄÖ]).*$|[.!]$", re.S)      # isännän jälkeen alkava uusi virke
 _HOLE_RE = re.compile(r"^\s*väylä\s*(\d{1,2})\s*[-–:.,]?\s*(.+?)\s*$", re.I)
 # Kisan nimen loppu: "Ahonkylän viikkarit #11 ISÄNTÄNÄ: POP PANKKI LAKEUS"
 _NAME_HOST_RE = re.compile(r"\s*[-–|,]?\s*\b(?:isäntänä|isäntinä|isäntä)\b\s*:?\s*(.*)$", re.I)
@@ -112,16 +116,16 @@ def season_hosts(lines: list[str], exclude: list[Host] | None = None) -> list[st
 def parse_hosts(description: str = "", competition_name: str = "") -> list[Host]:
     """Väyläisännät kisan kuvauksesta, tai jos siellä ei ole, kisan nimestä.
 
-    Kuvauksessa isäntä on muodossa "ISÄNTÄ: VÄYLÄ 3 - POP PANKKI LAKEUS". Jos otsikkorivillä
+    Kuvauksessa isäntä on muodossa "ISÄNTÄ: VÄYLÄ 3 - POP PANKKI LAKEUS" tai "Tämän viikon isäntänä: Grillisepät". Jos otsikkorivillä
     ("ISÄNNÄT:") ei ole nimeä, luetaan seuraavat "VÄYLÄ n - nimi" -rivit. Isäntää ei ole = [].
     """
     hosts: list[Host] = []
     lines = [line.strip() for line in description.splitlines()]
     for i, line in enumerate(lines):
-        m = _HOST_LABEL_RE.search(line)
+        m = _HOST_LABEL_RE.search(line) or _WEEK_HOST_RE.search(line)
         if not m:
             continue
-        rest = line[m.end():].strip()
+        rest = _HOST_END_RE.sub("", line[m.end():].strip())
         if rest:
             hosts.append(_host(rest))
             continue

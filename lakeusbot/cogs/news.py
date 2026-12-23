@@ -56,6 +56,8 @@ def preview(d: news.Draft, state: str, twin: str = "") -> discord.Embed:
         notes.append(f"Uusi kuva korvaa uutisen vanhat kuvat ({d.picture_count}).")
     elif d.picture_count > 1:
         notes.append(f"Uutisessa on {d.picture_count} kuvaa, joista tässä näkyy ensimmäinen.")
+    if d.host:
+        embed.add_field(name="Väyläisäntä", value=d.host[:1024], inline=False)
     if d.lead:
         embed.add_field(name="Etusivun teksti", value=d.lead[:1024], inline=False)
     if notes:
@@ -69,7 +71,7 @@ def preview(d: news.Draft, state: str, twin: str = "") -> discord.Embed:
 
 
 class NewsModal(discord.ui.Modal):
-    """Lomake: otsikko, teksti ja päivä."""
+    """Lomake: otsikko, teksti, etusivun teksti, päivä ja väyläisäntä."""
 
     def __init__(self, editor: "NewsEditor"):
         super().__init__(title="Uutinen nettisivulle", timeout=60 * 60)
@@ -85,7 +87,9 @@ class NewsModal(discord.ui.Modal):
             label="Etusivun teksti (tyhjä = 1. kappale)", style=discord.TextStyle.paragraph, required=False,
             default=draft.lead or None, max_length=max(news.SUMMARY_MAX, len(draft.lead)))
         self.day = discord.ui.TextInput(label="Päivä", default=date_fi(draft.day) or None, max_length=20)
-        for item in (self.headline, self.body, self.lead, self.day):
+        self.host = discord.ui.TextInput(label="Väyläisäntä (viikkokisa)", required=False, default=draft.host or None,
+                                         max_length=max(news.TITLE_MAX, len(draft.host)), placeholder="Yrityksen nimi")
+        for item in (self.headline, self.body, self.lead, self.day, self.host):
             self.add_item(item)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
@@ -97,7 +101,7 @@ class NewsModal(discord.ui.Modal):
         await self.editor.show(interaction)
 
     def fill(self) -> None:
-        self.editor.draft.fill(self.headline.value, self.body.value, self.day.value, self.lead.value)
+        self.editor.draft.fill(self.headline.value, self.body.value, self.day.value, self.lead.value, self.host.value)
 
     async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
         log.error("Uutislomake epäonnistui", exc_info=error)

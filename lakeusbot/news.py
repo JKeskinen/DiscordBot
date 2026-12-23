@@ -141,6 +141,7 @@ class Draft:
     original: dict | None = None
     notes: list[str] = field(default_factory=list)
     checks: list[str] = field(default_factory=list)   # kisauutisen tarkistuksen huomiot
+    host: str = ""                                 # väyläisäntä, näkyy sivulla uutisen yläreunassa
     price: str = ""                                # Clauden kirjoittaman luonnoksen hinta
 
     @classmethod
@@ -153,9 +154,9 @@ class Draft:
         text = str(row.get("teksti") or lead)
         return cls(id=str(row["id"]).strip(), title=str(row.get("otsikko") or ""), day=row_date(row),
                    text=text, lead="" if lead in ("", text, summary(text)) else lead,
-                   kind=str(row.get("tyyppi") or "uutinen"), images=str(row.get("kuvat") or ""), original=row)
+                   kind=str(row.get("tyyppi") or "uutinen"), images=str(row.get("kuvat") or ""), host=str(row.get("isanta") or ""), original=row)
 
-    def fill(self, title: str, text: str, day: str, lead: str = "") -> None:
+    def fill(self, title: str, text: str, day: str, lead: str = "", host: str | None = None) -> None:
         """Lomakkeen tiedot. Muuttamaton teksti jää täsmälleen ennalleen."""
         self.notes = []
         before = (self.title, self.text)
@@ -165,6 +166,8 @@ class Draft:
             self.text = clean_text(text)
         if lead.replace("\r", "").strip() != self.lead.replace("\r", "").strip():
             self.lead = clean_text(lead)
+        if host is not None and host.strip() != self.host.strip():
+            self.host = clean_line(host)
         if self.checks and self.checks[0] != EDITED and before != (self.title, self.text):
             self.checks.insert(0, EDITED)
         parsed = sheet_date(day.strip())
@@ -186,11 +189,13 @@ class Draft:
 
     def changes(self) -> dict:
         """Muuttuneet kentät. Uudessa uutisessa kaikki."""
-        values = {"pvm": self.day, "otsikko": self.title, "teksti": self.text, "kuvat": self.images}
+        values = {"pvm": self.day, "otsikko": self.title, "teksti": self.text, "kuvat": self.images,
+                  "isanta": self.host}
         if self.original is None:
             return {**values, "tyyppi": self.kind, "tiivistelma": self.lead or summary(self.text), "julkaistu": "TRUE"}
         before = Draft.from_row(self.original)
-        old = {"pvm": before.day, "otsikko": before.title, "teksti": before.text, "kuvat": before.images}
+        old = {"pvm": before.day, "otsikko": before.title, "teksti": before.text, "kuvat": before.images,
+               "isanta": before.host}
         out = {k: v for k, v in values.items() if v != old[k]}
         # Oma etusivun teksti (esim. viikkariraportin) säilyy, kunnes se vaihdetaan lomakkeella
         if self.lead != before.lead or (not self.lead and "teksti" in out):

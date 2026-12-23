@@ -51,6 +51,8 @@ class Facts:
     players: list[Player] = field(default_factory=list)
     has_ace: bool = False
     has_record: bool = False
+    hosts: list[str] = field(default_factory=list)                # väyläisäntien nimet
+    host: str = ""                                                # sivun kenttään isanta, väylä mukana jos se tiedetään
 
 
 def _holes(raw: dict, tracks: list[dict]) -> Counter:
@@ -181,6 +183,7 @@ def build(texts: list[str], name: str, home: str = "", today: date | None = None
     when = date.fromisoformat(day)
     comment = html.unescape(str(raw[0].get("Comment") or ""))
     hosts = parse_hosts(re.sub(r"<br\s*/?>", "\n", comment), name)
+    facts.hosts, facts.host = [h.name for h in hosts], ", ".join(h.text for h in hosts)
     facts.data = {
         "kisa": title, "päivä": f"{DAYS[when.weekday()]} {when.day}.{when.month}.{when.year}",
         "rata": home or total.course.split("→")[0].strip(), "väyliä kierroksella": total.holes, "kierroksen par": rounds[0].par,
@@ -415,6 +418,11 @@ def check(title: str, text: str, facts: Facts, claims: list[Claim]) -> list[str]
     # Sivu näyttää viikkarijutun Viikkokisat-osiossa näiden sanojen perusteella (lakeusdiscgolf-site, news.js)
     if WEEKLY_RE.search(facts.title) and not WEEKLY_RE.search(_plain(title, text.strip().split("\n\n")[0])):
         out.append(f"Otsikossa tai ensimmäisessä kappaleessa ei kerrota, että kisa on {facts.title}.")
+    start = " ".join("\n\n".join(text.strip().split("\n\n")[:2]).split()).casefold()
+    out += [f"Väyläisäntä {name} pitää mainita ensimmäisessä tai toisessa kappaleessa nimi perusmuodossa."
+            for name in facts.hosts if name.casefold() not in start]
+    if not facts.hosts and re.search(r"\bisänt|väyläisän|isännöi", plain, re.I):
+        out.append("Tekstissä on väyläisäntä, mutta kisan tiedoissa ei ole.")
     if "!" in plain:
         out.append("Tekstissä on huutomerkki.")
     return list(dict.fromkeys(out))
