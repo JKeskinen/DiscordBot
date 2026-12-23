@@ -6,7 +6,7 @@ ja kuka tahansa voi tilata sen omaan kalenteriinsa. Käyttöönotto: docs/KALENT
 
 Kisat jaetaan erillisiin kalentereihin, jotta jokainen voi tilata vain haluamansa
 (GOOGLE_CALENDARS=koti=<tunnus>,pdga=<tunnus>,isot=<tunnus>,viikkarit=<tunnus>; jonkin voi jättää pois):
-    koti   kotiradan kisat (HOME_COURSE, esim. Ahonkylän viikkarit)
+    koti   kotiradan kisat (HOME_COURSE, esim. Ahonkylän viikkarit) ilman porukoiden omia kierroksia
     pdga   oman maakunnan (HOME_REGION) PDGA-kisat
     isot   isot kisat koko Suomesta: PDGA A-, M-, XM-, ES- ja NT-kisat sekä SM-kisat
            ja nimetyt isot kisat (BIG_NAMES, esim. European Open, Nokia Open)
@@ -71,6 +71,22 @@ def is_big(row: "CompRow", names: tuple[str, ...] = BIG_NAMES) -> bool:
     return bool(_SM_RE.search(name)) or any(n.lower() in name.lower() for n in names if n)
 
 
+_WEEKLY_RE = re.compile(r"viikkar|viikkokis|parikis", re.I)
+
+
+def home_kind(row: "CompRow") -> str:
+    """Kotiradan kisan ryhmä nettisivulla: "koti_pdga", "koti_viikkarit", "koti" (muu kisa) tai "" (ei näytetä).
+
+    Metrixissä kisa ilman tyyppiä on yleensä porukan oma kierros (esim. "Aamun virkku"): se jätetään pois,
+    ellei nimi kerro viikko-, pari-, SM- tai mestaruuskisasta.
+    """
+    if row.kind == Kind.PDGA:
+        return "koti_pdga"
+    if row.kind == Kind.PARIKISA or _WEEKLY_RE.search(row.name or ""):
+        return "koti_viikkarit"
+    return "koti" if (row.tier or "").strip() or is_big(row) or "mestaruu" in (row.name or "").lower() else ""
+
+
 def category(row: "CompRow", home_course: str, home_region: str, names: tuple[str, ...] = BIG_NAMES) -> str | None:
     """Mihin kalenteriin kisa kuuluu: "koti", "isot", "pdga", "viikkarit" tai None (ei mihinkään)."""
     if not row.start_at or not event_id(row.id).removeprefix(EVENT_PREFIX):
@@ -106,7 +122,9 @@ async def load_groups(db, cfg, start: datetime, now: datetime) -> tuple[dict[str
     # Sarjan pääkisa peittäisi koko kesän: sen osakisat ovat kalenterissa omina kisoinaan. Kierrokset ja lohkot
     # pois vain, kun pääkisa itse tulee kalenteriin.
     events = [r for r in rows if not is_series(r) and category(r, cfg.home_course, cfg.home_region, names)]
-    return (split(drop_rounds_from(events, start), cfg.home_course, cfg.home_region, names),
+    # Porukan oma kierros pois vasta tässä, jotta sen osakierros ei jää listalle ilman pääkisaa
+    shown = [r for r in drop_rounds_from(events, start) if not is_home(r, cfg.home_course) or home_kind(r)]
+    return (split(shown, cfg.home_course, cfg.home_region, names),
             sum(r.start_at >= start for r in rows))
 
 

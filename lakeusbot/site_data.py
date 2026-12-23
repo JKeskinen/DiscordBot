@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .calendar_sync import home_kind
 from .names import comp_name, name_parts, player_name
 from .records import RecordRound
 from .sponsors import LOGO_SEP, Sponsor
@@ -90,7 +91,7 @@ def competition_rows(groups: dict[str, list["CompRow"]], checked: dict[str, date
                 "loppu_pvm": end.date().isoformat() if end.date() > c.start_at.date() else "",
                 "kello": "" if (c.start_at.hour, c.start_at.minute) == (0, 0) else f"{c.start_at:%H:%M}",
                 "nimi": " ".join((comp_name(c.name) or c.name).split()),
-                "kategoria": key,
+                "kategoria": home_kind(c) or key if key == "koti" else key,
                 "rata": (name_parts(c.course) or [""])[0],
                 "ilmoittautuneet": c.signups,
                 "maksimi": c.max_players,
