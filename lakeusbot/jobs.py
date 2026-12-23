@@ -200,6 +200,7 @@ class Jobs(commands.Cog):
                 failures = failures + 1 if isinstance(exc, FetchError) else 0
                 if failures >= ENDS_MAX_FAILURES:
                     break
+                await asyncio.sleep(1)
                 continue
             failures = 0
             end = datetime.combine(last, dtime(), cfg.timezone) if last and last > row.start_at.date() else None
@@ -283,7 +284,10 @@ class Jobs(commands.Cog):
         now = self.bot.now()
         # Oman maakunnan viikkarit haetaan koko kaudeksi kalenteria varten, mutta ilmoitetaan vasta lähempänä ja
         # vain hakupäivinä, jotta kauden viikkareista ei tule viestiä joka päivä.
-        far = now + timedelta(days=self.bot.config.area_lookahead_days + (1 if self.is_fetch_day() else -7))
+        # Raja on keskiyö, jotta saman päivän kierrokset käsitellään yhdessä.
+        days = self.bot.config.area_lookahead_days
+        days += 1 if self.is_fetch_day() or days <= 7 else -7
+        far = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=days + 1)
         all_rows = [r for r in await self.db.unannounced()
                     if r.kind is Kind.PDGA or r.start_at is None or r.start_at < far]
         # Monikierroksisen kisan kierrokset ("Kinkkukisa → Round 1") merkitään hiljaa: pääkisa riittää.

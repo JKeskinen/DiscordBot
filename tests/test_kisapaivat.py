@@ -106,7 +106,7 @@ async def test_far_weeklies_are_announced_later(db, now, monkeypatch):
     assert await jobs.announce_new_competitions() == 2
     assert "Kevätviikkari" not in str(bot.sent)
     bot.sent.clear()
-    bot.clock = now + timedelta(days=61)             # ke 3.2.: ei hakupäivä, odotetaan perjantaihin
+    bot.clock = now + timedelta(days=61)             # ei hakupäivä: odotetaan seuraavaan hakupäivään
     assert not jobs.is_fetch_day() and await jobs.announce_new_competitions() == 0
     bot.clock = now + timedelta(days=63)
     assert jobs.is_fetch_day()
@@ -135,8 +135,22 @@ async def test_running_event_rounds_stay_out(db, now, monkeypatch):
     assert [r.id for r in groups["isot"]] == ["4"] and total == 3
 
 
+async def test_far_rounds_of_same_day_are_announced(db, now, monkeypatch):
+    """Ilmoitusraja ei osu saman päivän kierrosten väliin (kisa vain kierroksina)."""
+    jobs, bot = make_jobs(db, now, monkeypatch)
+    day = now + timedelta(days=61)
+    await db.upsert_competitions([comp("1", "Parikisa → Kierros 1", day - timedelta(hours=1)),
+                                  comp("2", "Parikisa → Kierros 2", day + timedelta(hours=1))], now)
+    assert await jobs.announce_new_competitions() == 1 and await db.unannounced() == []
+
+
 async def test_end_dates_stop_when_metrix_is_down(db, now, monkeypatch):
     jobs, bot = make_jobs(db, now, monkeypatch)
+
+    async def no_sleep(_):
+        pass
+
+    monkeypatch.setattr(jobs_module.asyncio, "sleep", no_sleep)
     await db.upsert_competitions([pdga(str(i), f"Kisa {i}", now + timedelta(days=i)) for i in range(1, 20)], now)
     calls = []
 

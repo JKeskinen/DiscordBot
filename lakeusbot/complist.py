@@ -72,7 +72,8 @@ def drop_rounds_from(rows: Iterable["CompRow"], start: datetime) -> list["CompRo
 
     `rows` haetaan SERIES_DAYS päivää aiemmasta, jotta jo alkaneen kisan kierrokset tunnistetaan kierroksiksi.
     """
-    return [r for r in drop_event_rounds(rows) if r.start_at is not None and r.start_at >= start]
+    rows = [r for r in rows if r.start_at is not None]
+    return drop_event_rounds([r for r in rows if r.start_at >= start], also=[r for r in rows if r.start_at < start])
 
 
 def _near(main_start, round_start) -> bool:
