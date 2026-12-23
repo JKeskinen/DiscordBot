@@ -594,3 +594,4 @@ def test_weekly_news_names_the_competition():
     f.title = "Ahonkylän viikkarit #10"
     assert any(told in p for p in check("Aho voitti", "Konsta Aho voitti.", f))
     assert not any(told in p for p in check("Aho voitti", "Konsta Aho voitti viikkareissa.", f))
+    assert any(told in p for p in check("Aho voitti", "Konsta Aho voitti.\n\nViikkarit jatkuvat.", f))

@@ -26,7 +26,7 @@ Vanhat uutiset vuosilta 2022–2026 ovat sivuston koodissa (`data/uutiset-arkist
 
 ## Missä uutinen näkyy
 
-Uutinen näkyy sivun suodattimessa *Uutiset*. Viikkareista tai parikisoista kirjoitettu uutinen näkyy myös suodattimessa *Viikkokisat*, kun tekstissä mainitaan viikkarit, viikkokisat tai parikisa ja siinä on linkki kisaan Metrixissä. Seuranmestaruus näkyy vain uutisissa.
+Uutinen näkyy sivun suodattimessa *Uutiset*. Viikkareista tai parikisoista kirjoitettu uutinen näkyy myös suodattimessa *Viikkokisat*, kun otsikossa tai ensimmäisessä kappaleessa mainitaan viikkarit, viikkokisat tai parikisa ja tekstissä on linkki kisaan Metrixissä. Seuranmestaruus näkyy vain uutisissa.
 
 ## Uutinen kisasta automaattisesti
 

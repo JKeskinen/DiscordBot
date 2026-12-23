@@ -413,8 +413,8 @@ def check(title: str, text: str, facts: Facts, claims: list[Claim]) -> list[str]
     out += [f"Sana \"{m.group(0)}\" ei sovi tyyliohjeeseen." for m in _PRAISE_RE.finditer(plain)
             if not (m.group(0)[0].isupper() and any(_is_form(n.split()[-1], m.group(0)) for p in facts.players for n in p.names))]
     # Sivu näyttää viikkarijutun Viikkokisat-osiossa näiden sanojen perusteella (lakeusdiscgolf-site, news.js)
-    if WEEKLY_RE.search(facts.title) and not WEEKLY_RE.search(plain):
-        out.append(f"Tekstissä ei kerrota, että kisa on {facts.title}.")
+    if WEEKLY_RE.search(facts.title) and not WEEKLY_RE.search(_plain(title, text.strip().split("\n\n")[0])):
+        out.append(f"Otsikossa tai ensimmäisessä kappaleessa ei kerrota, että kisa on {facts.title}.")
     if "!" in plain:
         out.append("Tekstissä on huutomerkki.")
     return list(dict.fromkeys(out))

@@ -314,6 +314,7 @@ class News(commands.Cog):
         self.images = NewsImages(bot._session, cfg.news_image_repo, cfg.news_image_token)
         self._rows: list[dict] = []
         self._read_at = 0.0
+        self._version = 0                 # kasvaa, kun uutisia muutetaan
         self._reading: asyncio.Task | None = None
 
     @property
@@ -335,12 +336,16 @@ class News(commands.Cog):
     def forget(self, removed: str = "") -> None:
         """Lista luetaan seuraavalla kerralla uudelleen. `removed` = juuri poistettu uutinen."""
         self._read_at = 0.0
+        self._version += 1
         self._rows = [r for r in self._rows if str(r["id"]).strip() != removed]
 
     async def rows(self, fresh: bool = False) -> list[dict]:
         if fresh or not self._read_at or time.monotonic() - self._read_at > CACHE_SECONDS:
-            self._rows = await self.site.news_rows()
-            self._read_at = time.monotonic()
+            version = self._version
+            rows = await self.site.news_rows()
+            if version != self._version:         # uutisia muutettiin luvun aikana: luetaan uudelleen
+                return await self.rows(fresh=True)
+            self._rows, self._read_at = rows, time.monotonic()
         return self._rows
 
     @app_commands.command(name="uutinen", description="Kirjoita uutinen nettisivulle tai korjaa, piilota tai poista vanha (ylläpitäjä)")
@@ -432,12 +437,13 @@ class News(commands.Cog):
         names = [f"{date_fi(news.row_date(row))} {row.get('otsikko', '')}" for row in rows]
         out = []
         for row, name in zip(rows, names):
-            if current.lower() not in name.lower() or len(str(row["id"])) > 100:
-                continue
+            full = name
             if names.count(name) > 1:      # sama päivä ja otsikko: lähde erottaa uutiset toisistaan
                 name = f"{name[:55]} ({news.origin(str(row['id']).strip())})"
             if news.is_hidden(row):
                 name = f"(piilotettu) {name}"
+            if current.lower() not in f"{full} {name}".lower() or len(str(row["id"])) > 100:
+                continue
             out.append(app_commands.Choice(name=name[:100], value=str(row["id"]).strip()))
         return out[:25]
 

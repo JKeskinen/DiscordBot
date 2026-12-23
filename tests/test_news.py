@@ -299,6 +299,23 @@ async def test_same_news_is_noticed_and_told_apart(newsbot, sheets):  # noqa: F8
     assert "on jo sivulla" not in str(news_cog.NewsEditor(newsbot, draft).embed().to_dict())
 
 
+async def test_read_that_started_before_delete_is_repeated(newsbot, sheets, monkeypatch):  # noqa: F811
+    add_rows(sheets, "a", "b")
+    real, go = newsbot.site.news_rows, asyncio.Event()
+
+    async def slow():
+        rows = await real()
+        await go.wait()
+        return rows
+    monkeypatch.setattr(newsbot.site, "news_rows", slow)
+    reading = asyncio.create_task(newsbot.rows())
+    await asyncio.sleep(0.05)
+    await newsbot.site.delete_news("a")
+    newsbot.forget("a")
+    go.set()
+    assert [r["id"] for r in await reading] == ["b"] and [r["id"] for r in newsbot.known] == ["b"]
+
+
 async def test_edit_loses_to_simultaneous_delete(newsbot, sheets):  # noqa: F811
     add_rows(sheets, "a")
     site = newsbot.site
