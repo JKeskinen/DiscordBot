@@ -43,11 +43,8 @@ REPO_DIR = Path(__file__).resolve().parent.parent
 # Komentoriviltä annettava valinta, jolla uusi kopio odottaa vanhan sammumista.
 WAIT_FLAG = "--odota-lukkoa"
 
-# Uusi koodi tarkistetaan importtaamalla nämä (bot.py tuo loput komentomoduulit listana).
-CHECK_CODE = (
-    "import importlib, lakeusbot.__main__, lakeusbot.bot as b\n"
-    "for m in b.EXTENSIONS: importlib.import_module(m)\n"
-)
+# Uusi koodi tarkistetaan ajamalla botin käynnistys ilman Discord-yhteyttä (bot.check_start).
+CHECK_CODE = "import lakeusbot.__main__, lakeusbot.bot as b; b.check_start()"
 
 
 @dataclass

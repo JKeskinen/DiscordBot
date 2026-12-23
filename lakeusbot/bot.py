@@ -8,8 +8,11 @@ Rakenne:
 """
 from __future__ import annotations
 
+import asyncio
 import logging
+from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 
 import aiohttp
 import discord
@@ -184,3 +187,30 @@ class LakeusBot(commands.Bot):
         except discord.HTTPException:
             log.exception("Viestin lähetys kanavalle %s (%s) epäonnistui", key, channel_id)
             return False
+
+
+def check_start(config: Config | None = None) -> int:
+    """Ajaa botin käynnistyksen ilman Discord-yhteyttä: asetukset, kaikki komentomoduulit ja komentojen tiedot.
+
+    /botti update ajaa tämän uudella koodilla ennen kuin vanha botti sammutetaan. Tietokanta on muistissa,
+    joten oikeaan tietokantaan ei kosketa. Palauttaa komentojen määrän, virhe nousee sellaisenaan.
+    """
+    config = replace(config or Config.load(require_token=False), db_path=Path(":memory:"))
+
+    async def start() -> int:
+        bot = LakeusBot(config)
+        commands_seen: list[dict] = []
+
+        async def no_sync(*, guild=None) -> list[dict]:
+            commands_seen.extend(c.to_dict(bot.tree) for c in bot.tree.get_commands(guild=guild))
+            return commands_seen
+
+        bot.tree.sync = no_sync
+        try:
+            await bot._async_setup_hook()         # sama kuin discord.py:n login() ennen setup_hookia
+            await bot.setup_hook()
+        finally:
+            await bot.close()
+        return len(commands_seen)
+
+    return asyncio.run(start())

@@ -404,3 +404,7 @@ def _fields(draft: news.Draft) -> dict:
 
 def _usd(value: float) -> str:
     return f"{value:.2f} $".replace(".", ",")
+
+
+async def setup(bot: "LakeusBot") -> None:
+    await bot.add_cog(NewsDrafts(bot))
