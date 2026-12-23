@@ -3,6 +3,7 @@
 Botti päivittää Google-taulukon LakeusSiteData (SITE_SHEET_ID) 3 tunnin välein:
     tila        radan tila, päivän sääennuste ja rataennätys
     kisat       tulevat kisat samoista neljästä ryhmästä kuin Google-kalenterit
+    pdga        koko Suomen PDGA-kisat sijainteineen (fribakalenteri.fi)
     kiekot      palauttamattomat löytökiekot (vain malli, väri, väylä ja päivä)
     isannat     väyläisännät ja logotiedostot
     vaylat      väylätilastot ja yhden heiton arvo Metrixistä kerran päivässä
@@ -20,20 +21,23 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from discord.ext import commands, tasks
 
 from .. import schedule as sched
-from .. import site_data
+from .. import pdga_map, site_data
 from ..calendar_sync import load_groups
+from ..models import Kind
 from ..news import row_date
 from ..records import current_record
 from ..services import site_sync
 from ..services.fgr import WINTER_MONTHS
 from ..services.http import FetchError
 from ..services.metrix_course import CourseStatsError, fetch_course_stats
+from ..services.metrix_courses import fetch_courses
+from ..services.metrix_lists import LAST_PDGA_FETCH_KEY
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -45,10 +49,16 @@ RUNNING_DAYS = 7                          # näin monta päivää sitten alkanut
 PENDING_KEY = "site.pending_reports"      # vientiä odottavat raportit (JSON-lista)
 VISITORS_KEY = "site.visitors_day"        # päivä, jolloin kävijät on viimeksi viety
 HOLES_KEY = "site.hole_stats_day"         # päivä, jolloin väylätilastot on viimeksi viety
+COURSES_KEY = "metrix.courses"            # Suomen radat ja koordinaatit (JSON: haettu, radat)
+COURSES_TRY_KEY = "metrix.courses_try"    # milloin ratalistaa on viimeksi yritetty hakea
+COURSES_DAYS = 30                         # ratalista haetaan uudelleen näin vanhana
+GONE_DAYS = 3                             # tuleva kisa pois, kun se on puuttunut Metrixin listalta näin kauan
+AHEAD_DAYS = 3 * 365                      # kaikki tulevat PDGA-kisat
 
 REMOVED = "Uutinen on poistettu, joten muutosta ei tallennettu."
 
-PARTS = {"tila": "Radan tila, sää ja rataennätys", "kisat": "Kisat", "kiekot": "Löytökiekot",
+PARTS = {"tila": "Radan tila, sää ja rataennätys", "kisat": "Kisat", "pdga": "PDGA-kisat (fribakalenteri.fi)",
+         "kiekot": "Löytökiekot",
          "isannat": "Väyläisännät", "vaylat": "Väylätilastot", "kavijat": "Kävijät", "raportit": "Uutiset ja viikkariraportit"}
 
 
@@ -110,6 +120,51 @@ class Site(commands.Cog):
         changed = await self.sheet.replace(site_sync.COMPETITIONS, rows,
                                            merge=lambda old: site_data.merge_competitions(rows, old, now.date()))
         return self._done(changed, f"{len(rows)} kisaa Metrixistä")
+
+    async def _pdga(self, force: bool) -> str:
+        now = self.bot.now()
+        since = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)      # kuluva vuosi alusta asti
+        comps = await self.db.upcoming(since - timedelta(days=RUNNING_DAYS), now + timedelta(days=AHEAD_DAYS),
+                                       kinds=[Kind.PDGA], limit=100_000)
+        if not any(c.start_at > now for c in comps):         # haku ei ole onnistunut: vanha lista jää
+            return "ei tulevia PDGA-kisoja tietokannassa, taulukkoa ei muutettu."
+        courses = await self._courses(now)
+        if not courses:
+            return "Metrixin ratalistaa ei saatu, taulukkoa ei muutettu."
+        missing = await self.db.not_seen_since(await self._last_pdga_fetch(now) - timedelta(days=GONE_DAYS))
+        gone = {c.id for c in comps if c.start_at > now and c.id in missing}
+        rows = await asyncio.to_thread(pdga_map.rows, comps, pdga_map.Places(courses), since.date(), gone)
+        await self.sheet.ensure_tab(site_sync.PDGA)
+        changed = await self.sheet.replace(site_sync.PDGA, rows)
+        lost = sum(not r["maakunta"] for r in rows)
+        return self._done(changed, f"{len(rows)} kisaa" + (f" ({lost} ilman paikkaa)" if lost else ""))
+
+    async def _last_pdga_fetch(self, now: datetime) -> datetime:
+        """Milloin PDGA-lista on viimeksi saatu. Kisat eivät katoa siksi, että botti oli kiinni tai haku epäonnistui."""
+        try:
+            return datetime.fromisoformat(await self.db.get_setting(LAST_PDGA_FETCH_KEY) or "")
+        except ValueError:
+            return now - timedelta(days=AHEAD_DAYS)
+
+    async def _courses(self, now: datetime) -> list[list]:
+        """Suomen radat tietokannasta, kerran kuussa Metrixistä. Jos haku ei onnistu, vanha lista kelpaa."""
+        try:
+            saved = json.loads(await self.db.get_setting(COURSES_KEY) or "{}")
+        except ValueError:
+            saved = {}
+        if saved and now - datetime.fromisoformat(saved["haettu"]) < timedelta(days=COURSES_DAYS):
+            return saved["radat"]
+        tried = await self.db.get_setting(COURSES_TRY_KEY)
+        if tried and now - datetime.fromisoformat(tried) < timedelta(days=1):     # epäonnistunut haku uudelleen vasta seuraavana päivänä
+            return saved.get("radat", [])
+        await self.db.set_setting(COURSES_TRY_KEY, now.isoformat())
+        try:
+            courses = await fetch_courses(self.bot.http_client)
+        except (FetchError, ValueError) as exc:
+            log.warning("Metrixin ratalistaa ei saatu: %s", exc)
+            return saved.get("radat", [])
+        await self.db.set_setting(COURSES_KEY, json.dumps({"haettu": now.isoformat(), "radat": courses}, ensure_ascii=False))
+        return courses
 
     async def _kiekot(self, force: bool) -> str:
         rows = site_data.disc_rows(await self.db.found_discs(limit=100_000), self.bot.config.timezone)

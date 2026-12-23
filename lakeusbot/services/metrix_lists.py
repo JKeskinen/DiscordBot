@@ -36,6 +36,8 @@ from .http import FetchError, HttpClient
 log = logging.getLogger(__name__)
 
 BASE_URL = "https://discgolfmetrix.com"
+LAST_FETCH_KEY = "metrix.last_fetch"       # asetus: milloin kisalistat on viimeksi haettu
+LAST_PDGA_FETCH_KEY = "metrix.last_pdga_fetch"      # asetus: milloin koko Suomen PDGA-lista (sfl) on viimeksi saatu
 SERVER_URL = f"{BASE_URL}/competitions_server.php"
 PAGE_SIZE = 30
 
@@ -230,6 +232,7 @@ def parse_competition_list(text: str, source: Source, tz: ZoneInfo) -> list[Comp
 class FetchReport:
     competitions: list[Competition] = field(default_factory=list)
     failed_sources: list[str] = field(default_factory=list)
+    found_sources: list[str] = field(default_factory=list)       # haku onnistui ja palautti kisoja
 
 
 _KIND_PRIORITY = {Kind.PDGA: 0, Kind.PARIKISA: 1, Kind.VIIKKOKISA: 2, Kind.MUU: 3}
@@ -266,6 +269,8 @@ async def fetch_all(http: HttpClient, sources: list[Source], today: date, tz: Zo
             await asyncio.sleep(pause)
             continue
         log.info("Lähde %s: %d kisaa", source.key, len(comps))
+        if comps:
+            report.found_sources.append(source.key)
         for c in comps:
             prev = merged.get(c.id)
             if prev is None:

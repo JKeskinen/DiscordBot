@@ -156,7 +156,7 @@ class Admin(commands.Cog):
             elif mita.value == "competitions":
                 async with jobs.metrix_lock:
                     total, new = await jobs.update_competitions(MANUAL_PAUSE_S, MANUAL_ENDS)
-                kick_site(self.bot, "kisat")
+                kick_site(self.bot, "kisat", "pdga")
                 days = " ja ".join(WEEKDAY_NAMES[d] for d in cfg.announce_days)
                 text = (f"Kisalistat päivitetty: {total} kisaa, {new} uutta. Uudet kisat ilmoitetaan {days} "
                         f"klo {cfg.announce_hour}.{cfg.announce_minute:02d} tai heti valinnalla Kisailmoitukset.")
@@ -164,7 +164,7 @@ class Admin(commands.Cog):
                 async with jobs.metrix_lock:
                     count = await jobs.update_details(MANUAL_DETAILS, MANUAL_PAUSE_S)
                 await jobs.announce_low_spots()
-                kick_site(self.bot, "kisat")
+                kick_site(self.bot, "kisat", "pdga")
                 text = f"Kisasivuja päivitetty: {count}."
             elif mita.value == "announce":
                 new = await jobs.announce_new_competitions()

@@ -832,6 +832,11 @@ class Database:
                                    " FROM competitions") as cur:
             return {r[0]: self._dt(r[1]) for r in await cur.fetchall() if r[1]}
 
+    async def not_seen_since(self, when: datetime) -> set[str]:
+        """Kisat, joita ei ole ollut Metrixin kisalistalla tämän hetken jälkeen (esim. poistettu Metrixistä)."""
+        async with self.db.execute("SELECT id FROM competitions WHERE last_seen < ?", (int(when.timestamp()),)) as cur:
+            return {r[0] for r in await cur.fetchall()}
+
     async def record_rounds(self, course_id: str) -> list[RecordRound]:
         """Kaikki layoutin ennätykseen kelpaavat täydet kierrokset ja käsin syötetyt ennätykset."""
         out: list[RecordRound] = []

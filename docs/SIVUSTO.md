@@ -22,6 +22,7 @@ Jos vastaus on 403, kohta 1 tai 2 puuttuu.
 | `Tila_ja_Asetukset` | Radan tila ja syy, päivän sää, rataennätys. Vain rivit, joiden `lahde` on `bot` | 3 h välein sekä heti komennoista `/rata aseta` ja `/rataennatys` |
 | `Tila_ja_Asetukset`, rivi `vaylatilastot` | Väylätilastot, par-kierroksen rating ja yhden heiton arvo Metrixin ratasivulta (ensimmäinen `RECORD_LAYOUTS`-layout, kisat ilman parikisoja). Botti lisää rivin itse | Kerran päivässä |
 | `Kisat` | Tulevat ja käynnissä olevat kisat samoissa neljässä ryhmässä kuin [kisakalenterit](KALENTERI.md) | 3 h välein ja Metrix-hakujen jälkeen |
+| `PdgaKisat` | Koko Suomen PDGA-kisat kuluvan vuoden alusta: päivät, paikkakunta, maakunta, koordinaatit ja ilmoittautumisaika. Sivu fribakalenteri.fi näyttää nämä. Botti luo välilehden itse | 3 h välein ja Metrix-hakujen jälkeen |
 | `Loytokiekot` | Palauttamattomat kiekot: malli, väri, väylä ja löytöpäivä | Heti, kun kiekko ilmoitetaan tai palautetaan |
 | `Raportit` | Kotiradan viikkariraportti ja luokkien kolme parasta. Uutiset komennolla `/uutinen` ([UUTISET.md](UUTISET.md)) | Heti, kun botti julkaisee raportin tai ylläpitäjä uutisen |
 | `Vaylat` | Vain sarakkeet `isanta` ja `logo_tiedosto` väyläisäntien kansiosta | 3 h välein |
@@ -34,7 +35,7 @@ Jos vastaus on 403, kohta 1 tai 2 puuttuu.
 - `Vaylat`: muut sarakkeet.
 - `Kisat`: käsin lisätyt kisat, joiden `metrix_id` on tyhjä tai muu kuin pelkkä numero (esim. `suunnitelma-1`). Ne säilyvät, kunnes kisapäivä on mennyt. Kirjoita päivä muodossa `2027-05-04` tai `4.5.2027`: jos botti ei tunnista päivää, rivi pysyy, kunnes poistat sen. Kaavat muuttuvat arvoiksi. Kun kisa on lisätty Metrixiin, poista käsin lisätty rivi, ettei kisa näy kahdesti.
 
-`Loytokiekot` ja `Kavijat` ovat kokonaan botin välilehtiä, samoin `Kisat`-välilehden Metrix-kisat. Käsin tehdyt muutokset korvautuvat niissä.
+`PdgaKisat`, `Loytokiekot` ja `Kavijat` ovat kokonaan botin välilehtiä, samoin `Kisat`-välilehden Metrix-kisat. Käsin tehdyt muutokset korvautuvat niissä.
 
 Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä botti etsii sarakkeet otsikkorivin nimillä. Otsikoita ei saa nimetä uudelleen eikä poistaa, eikä samaa otsikkoa saa olla kahdessa sarakkeessa. Omiin sarakkeisiin kirjoitetut tiedot säilyvät vain välilehdillä `Tila_ja_Asetukset`, `Raportit` ja `Vaylat` sekä käsin lisätyillä kisoilla.
 
@@ -43,10 +44,11 @@ Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä bo
 - **Google ei vastaa:** muu botti toimii normaalisti. Viikkariraportti ja uutinen jäävät jonoon, ja botti yrittää uudelleen 3 tunnin välein.
 - **frisbeegolfradat.fi ei vastaa:** radan tilaa ei muuteta, vaan edellinen tieto jää näkyviin.
 - **Metrixin haku ei ole tuottanut yhtään kisaa:** `Kisat`-välilehteä ei tyhjennetä. Jos muualla Suomessa on kisoja mutta näissä neljässä ryhmässä ei, välilehdellä ovat vain käsin lisätyt kisat.
+- **Metrixin ratalistaa ei saada:** radat ja koordinaatit haetaan kerran 30 päivässä. Epäonnistunut haku yritetään uudelleen aikaisintaan vuorokauden päästä, ja vanha lista jää käyttöön. Jos listaa ei ole vielä haettu, `PdgaKisat` jää ennalleen.
 - **Metrixin ratasivu ei vastaa tai sen rakenne muuttuu:** väylätilastot jäävät ennalleen, ja syy näkyy `/paivita`-komennon vastauksessa.
 - **Ennustetta ei ole (esim. illalla):** sääkentät tyhjennetään, jotta sivu ei näytä vanhaa säätä.
 
-- **Kisa poistetaan Metrixistä:** kisa jää sivulle ja kalentereihin alkamispäiväänsä asti.
+- **Kisa poistetaan Metrixistä:** kisa jää sivulle ja kalentereihin alkamispäiväänsä asti. Välilehdeltä `PdgaKisat` tuleva kisa poistuu, kun se on puuttunut Metrixin listalta 3 päivää.
 
 ## Kenttien muoto
 
@@ -54,6 +56,7 @@ Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä bo
 - `vaylatilastot`: `{"paivitetty": "2026-12-23", "kierroksia": 875, "par": 61, "keskitulos": 67.6, "par_rating": 980, "heiton_arvo": 11.52, "vaylat": [{"vayla": 1, "keskitulos": 2.8, "vaikeus": 18, "birdie": 269, "par": 497, "bogi": 94, "tupla": 15}, …]}`. `vaikeus` 1 = vaikein, `birdie` = birdie tai parempi, `tupla` = tuplabogi tai enemmän.
 - `rataennatys_tulos`: `−10 (51)`, `rataennatys_pvm`: `2026-09-08`.
 - `logo_tiedosto`: jos väylällä on useampi isäntä, tiedostot erotetaan merkillä `|`.
+- `ilmo_auki` (`PdgaKisat`): `TRUE`, kun ilmoittautuminen oli auki viime haussa. `ilmo_alkaa` ja `ilmo_paattyy`: `2027-04-01 18:00` tai tyhjä.
 - `paivitetty` (`Kisat`): milloin ilmoittautuneiden määrä on haettu Metrixistä. Tyhjä, jos määrää ei tiedetä.
 
 ## Asetukset
@@ -63,4 +66,4 @@ Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä bo
 | `SITE_SHEET_ID` | Taulukon tunnus. Tyhjä = botti ei päivitä nettisivua |
 | `GOOGLE_SERVICE_ACCOUNT_FILE` | Palvelutilin avain, sama kuin kisakalentereilla |
 
-Koodi: `lakeusbot/site_data.py` (rivien sisältö), `lakeusbot/services/site_sync.py` (Google Sheets), `lakeusbot/cogs/site.py` (ajastus ja kytkennät) ja `lakeusbot/cogs/news.py` (`/uutinen`).
+Koodi: `lakeusbot/site_data.py` ja `lakeusbot/pdga_map.py` (rivien sisältö), `lakeusbot/services/metrix_courses.py` (ratojen koordinaatit), `lakeusbot/services/site_sync.py` (Google Sheets), `lakeusbot/cogs/site.py` (ajastus ja kytkennät) ja `lakeusbot/cogs/news.py` (`/uutinen`).
