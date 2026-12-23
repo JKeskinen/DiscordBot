@@ -57,6 +57,7 @@ Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä bo
 - `rataennatys_tulos`: `−10 (51)`, `rataennatys_pvm`: `2026-09-08`.
 - `logo_tiedosto`: jos väylällä on useampi isäntä, tiedostot erotetaan merkillä `|`.
 - `ilmo_auki` (`PdgaKisat`): `TRUE`, kun ilmoittautuminen oli auki viime haussa. `ilmo_alkaa` ja `ilmo_paattyy`: `2027-04-01 18:00` tai tyhjä.
+- `kategoria` (`Kisat`): kotiradan kisoilla `koti_viikkarit`, `koti_pdga` tai `koti` (muut), muilla radoilla `pdga`, `isot` tai `viikkarit`. Käsin lisätylle kotiradan kisalle riittää `koti`.
 - `paivitetty` (`Kisat`): milloin ilmoittautuneiden määrä on haettu Metrixistä. Tyhjä, jos määrää ei tiedetä.
 
 ## Asetukset

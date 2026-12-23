@@ -8,6 +8,7 @@ from lakeusbot.calendar_sync import (
     category,
     event_body,
     event_id,
+    home_kind,
     parse_calendars,
     plan,
     split,
@@ -44,6 +45,19 @@ def test_categories():
     assert tier_letter("XM - PDGA") == "XM" and tier_letter("") == ""
     groups = split([comp("5", "Seinäjoki Cup"), comp("2", "Lakeus Open", tier="A - PDGA")], HOME, REGION)
     assert [r.id for r in groups["pdga"]] == ["5"] and [r.id for r in groups["isot"]] == ["2"] and groups["koti"] == []
+
+
+def test_home_kind():
+    """Nimet ja tyypit Metrixistä (Ahonkylä, kesä 2026)."""
+    def kind(name, tier="", k=Kind.VIIKKOKISA):
+        return home_kind(comp("1", name, k, tier, HOME))
+    assert kind("Ahonkylä Open 2026", "C - PDGA", Kind.PDGA) == "koti_pdga"
+    assert kind("Viikkokisat → Ahonkylän viikkarit #5", "Weekly") == "koti_viikkarit"
+    assert kind("Viikkokisat → Ahonkylän Parikisat #2", "Double", Kind.PARIKISA) == "koti_viikkarit"
+    assert kind("Ahonkylän viikkarit #1") == "koti_viikkarit"
+    assert kind("Lakeus Disc Golf ry SEURANMESTARUUSKISAT", "Weekly") == "koti"
+    assert kind("Amatöörien SM-osakilpailu") == "koti"
+    assert kind("Aamun virkku") == kind("Opetan poikia pelaamaan") == ""
 
 
 def test_parse_calendars():

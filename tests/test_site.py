@@ -175,7 +175,7 @@ def test_competition_rows():
         "2026-12-22", "2026-12-24", "", "")                           # määrä ei tiedossa: ei päivitysaikaa
     assert rows[1] == {
         "metrix_id": "2", "pvm": "2026-12-26", "loppu_pvm": "", "kello": "12:00", "nimi": "Ahonkylän viikkarit #1",
-        "kategoria": "koti", "rata": "Ahonkylä Disc Golf", "ilmoittautuneet": 20, "maksimi": 72,
+        "kategoria": "koti_viikkarit", "rata": "Ahonkylä Disc Golf", "ilmoittautuneet": 20, "maksimi": 72,
         "paivitetty": "2026-12-23 12:00", "metrix_url": "https://discgolfmetrix.com/2"}
 
 
