@@ -53,12 +53,12 @@ class CmdResult:
     output: str
 
 
-async def run(args: list[str], timeout: float = 300) -> CmdResult:
-    """Ajaa komennon botin kansiossa ja palauttaa onnistumisen ja tulosteen."""
+async def run(args: list[str], timeout: float = 300, env: dict[str, str] | None = None) -> CmdResult:
+    """Ajaa komennon botin kansiossa ja palauttaa onnistumisen ja tulosteen (env: ympäristö, oletus botin oma)."""
     try:
         proc = await asyncio.create_subprocess_exec(
             *args, cwd=REPO_DIR, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
-            stdin=asyncio.subprocess.DEVNULL,
+            stdin=asyncio.subprocess.DEVNULL, env=env,
         )
     except OSError as exc:   # esim. git puuttuu PATHista
         return CmdResult(False, f"{args[0]}: {exc}")
@@ -228,7 +228,8 @@ async def update_code() -> UpdateResult:
     if not changed:
         return UpdateResult(True, False, old, new, "\n".join(lines))
 
-    check = await run([sys.executable, "-c", CHECK_CODE], timeout=120)
+    # Sama ympäristö kuin uudella kopiolla: päivityksessä muuttunut asetus on mukana tarkistuksessa.
+    check = await run([sys.executable, "-c", CHECK_CODE], timeout=120, env=successor_env())
     if not check.ok:
         lines.append(f"Uusi koodi ei käynnisty, joten vanha versio jää päälle:\n{check.output[-800:]}")
         return UpdateResult(False, True, old, new, "\n".join(lines))

@@ -71,6 +71,17 @@ async def test_broken_code_is_not_restarted(repos, monkeypatch):
     assert not res.ok and res.changed and "vanha versio jää päälle" in res.text
 
 
+async def test_check_reads_changed_settings(repos, monkeypatch):
+    """Tarkistus lukee päivityksen uudet asetukset, ei vanhan botin ympäristöön jääneitä arvoja."""
+    dev, _ = repos
+    monkeypatch.setenv("TZ_NAME", "Europe/Helsinki")      # vanha botti on ladannut asetuksen ympäristöönsä
+    push_change(dev, "asetukset.env", "TZ_NAME=Rikki/Vyohyke\n")
+    monkeypatch.setattr(maintenance, "CHECK_CODE",
+                        "import dotenv, os, zoneinfo; dotenv.load_dotenv('asetukset.env'); zoneinfo.ZoneInfo(os.environ['TZ_NAME'])")
+    res = await maintenance.update_code()
+    assert not res.ok and "vanha versio jää päälle" in res.text
+
+
 def test_successor_keeps_options():
     cmd = maintenance.successor_command(["--env", "testi.env", maintenance.WAIT_FLAG])
     assert cmd == [sys.executable, "-m", "lakeusbot", "--env", "testi.env", maintenance.WAIT_FLAG]
