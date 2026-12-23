@@ -27,6 +27,7 @@ from discord.ext import commands, tasks
 from .. import schedule as sched
 from .. import site_data
 from ..calendar_sync import load_groups
+from ..news import row_date
 from ..records import current_record
 from ..services import site_sync
 from ..services.fgr import WINTER_MONTHS
@@ -42,7 +43,7 @@ PENDING_KEY = "site.pending_reports"      # vientiä odottavat raportit (JSON-li
 VISITORS_KEY = "site.visitors_day"        # päivä, jolloin kävijät on viimeksi viety
 
 PARTS = {"tila": "Radan tila, sää ja rataennätys", "kisat": "Kisat", "kiekot": "Löytökiekot",
-         "isannat": "Väyläisännät", "kavijat": "Kävijät", "raportit": "Viikkariraportit"}
+         "isannat": "Väyläisännät", "kavijat": "Kävijät", "raportit": "Uutiset ja viikkariraportit"}
 
 
 class Site(commands.Cog):
@@ -52,6 +53,7 @@ class Site(commands.Cog):
         cfg = bot.config
         self.sheet = site_sync.SiteSheet(bot._session, cfg.site_sheet_id, cfg.google_service_account_file)
         self._lock = asyncio.Lock()       # yksi vienti kerrallaan: rivinumerot eivät muutu kesken kirjoituksen
+        self._gone: set[str] = set()      # muutokset, joiden rivi oli poistettu taulukosta
         self._queue = asyncio.Lock()      # raporttijono: luku ja tallennus yhdessä, ettei uusi raportti katoa
         self._tasks: set[asyncio.Task] = set()
         if cfg.site_sheet_id and not self.sheet.configured:
@@ -137,7 +139,10 @@ class Site(commands.Cog):
         done = []
         while pending := await self._pending():
             report = pending[0]
-            done.append(f"{report['otsikko']} {await self.sheet.upsert_report(report)}")
+            state = await self.sheet.upsert_report(report)
+            if state == site_sync.GONE:
+                self._gone.add(report["id"])
+            done.append(f"{report['id'] if state == site_sync.GONE else report.get('otsikko') or report['id']} {state}")
             async with self._queue:       # jono luetaan uudelleen: viennin aikana on voinut tulla uusi raportti
                 await self._save_pending([r for r in await self._pending() if r != report])
         return ", ".join(done) + "." if done else "ei odottavia raportteja."
@@ -188,8 +193,48 @@ class Site(commands.Cog):
             return
         item = site_data.report_row(row, results, report, hosts)
         async with self._queue:
-            await self._save_pending([r for r in await self._pending() if r["id"] != item["id"]] + [item])
+            pending = await self._pending()
+            # Odottava /uutinen-muutos (esim. piilotus tai kuva) ei katoa, vaikka raportti julkaistaan uudelleen.
+            for old in pending:
+                if old["id"] == item["id"] and old.get(site_sync.OVERWRITE):
+                    item |= {k: old[k] for k in (*site_sync.REPORT_KEEP, site_sync.OVERWRITE) if k in old}
+                    if "kuvat" not in old or "julkaistu" not in old:      # muuttamaton kenttä säilyy taulukossa
+                        item = {k: v for k, v in item.items() if k in old or k not in site_sync.REPORT_KEEP}
+            await self._save_pending([r for r in pending if r["id"] != item["id"]] + [item])
         self.kick("raportit", "tila")
+
+    async def save_news(self, news_id: str, changes: dict) -> str:
+        """Uutinen tai sen muutos (/uutinen) jonoon ja heti taulukkoon. Palauttaa "" tai kertoo, miksi sitä ei viety."""
+        async with self._queue:
+            pending = await self._pending()
+            waiting = next((r for r in pending if r["id"] == news_id), {})
+            item = {**waiting, **changes, "id": news_id, site_sync.OVERWRITE: True}
+            if waiting and not waiting.get(site_sync.OVERWRITE):
+                # Odottavan viikkariraportin kuvat ja julkaistu ovat oletuksia: vain tämän muutoksen arvot korvaavat
+                item = {k: v for k, v in item.items() if k in changes or k not in site_sync.REPORT_KEEP}
+            await self._save_pending([r for r in pending if r["id"] != news_id] + [item])
+            self._gone.discard(news_id)
+        result = (await self.sync("raportit")).get("raportit", "")
+        if any(r["id"] == news_id for r in await self._pending()):
+            return (f"Vienti {result or 'epäonnistui'}\nMuutos on jonossa, ja botti yrittää uudelleen "
+                    f"{SYNC_HOURS} tunnin välein.")
+        if news_id in self._gone:         # myös silloin, kun toinen käynnissä ollut vienti käsitteli jonon
+            return "Uutinen on poistettu taulukosta, joten muutosta ei tallennettu."
+        return ""
+
+    async def news_rows(self) -> list[dict]:
+        """Raportit-välilehden rivit, joilla on id, uusin ensin. Jonossa odottavat muutokset ovat mukana."""
+        header, rows = await self.sheet.table(site_sync.REPORTS)
+        found = {}
+        for row in rows:
+            item = {name: row[i] if i < len(row) else "" for i, name in enumerate(header)}
+            if key := str(item["id"]).strip():
+                found.setdefault(key, item)         # sama id kahdesti: vienti päivittää ensimmäisen rivin
+        for item in await self._pending():
+            old = found.get(item["id"], {})
+            keep = () if item.get(site_sync.OVERWRITE) or not old else site_sync.REPORT_KEEP
+            found[item["id"]] = {**old, **{k: v for k, v in item.items() if k not in keep and k != site_sync.OVERWRITE}}
+        return sorted(found.values(), key=row_date, reverse=True)
 
     async def refresh_text(self) -> str:
         """Kaikki heti (/paivita mita:Nettisivun tiedot)."""

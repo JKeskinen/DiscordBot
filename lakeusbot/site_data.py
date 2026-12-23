@@ -85,7 +85,7 @@ def competition_rows(groups: dict[str, list["CompRow"]], checked: dict[str, date
     return [row for _, _, row in sorted(found, key=lambda x: x[:2])]
 
 
-def _sheet_text(value, fmt: str) -> str:
+def sheet_text(value, fmt: str) -> str:
     """Käsin kirjoitettu päivä tai kellonaika tekstinä. Google antaa päivämääräsolun lukuna: päiviä 30.12.1899:stä.
 
     Muu luku (esim. vuosi 2027 tai tunti 18) jää sellaisenaan tekstiksi.
@@ -96,7 +96,7 @@ def _sheet_text(value, fmt: str) -> str:
     return str("" if value is None else value).strip()
 
 
-def _sheet_date(text: str) -> date | None:
+def sheet_date(text: str) -> date | None:
     for fmt in ("%Y-%m-%d", "%d.%m.%Y"):
         try:
             return datetime.strptime(text, fmt).date()
@@ -118,13 +118,13 @@ def merge_competitions(rows: list[dict], old: list[dict], today: date) -> list[d
             continue                                    # botin rivi
         if not any(str(v).strip() for v in row.values()):
             continue
-        row = {**row, "pvm": _sheet_text(row.get("pvm"), "%Y-%m-%d"),
-               "loppu_pvm": _sheet_text(row.get("loppu_pvm"), "%Y-%m-%d"), "kello": _sheet_text(row.get("kello"), "%H:%M"),
-               "paivitetty": _sheet_text(row.get("paivitetty"), "%Y-%m-%d %H:%M")}
-        dates = [_sheet_date(row[name]) for name in ("pvm", "loppu_pvm") if row[name]]
+        row = {**row, "pvm": sheet_text(row.get("pvm"), "%Y-%m-%d"),
+               "loppu_pvm": sheet_text(row.get("loppu_pvm"), "%Y-%m-%d"), "kello": sheet_text(row.get("kello"), "%H:%M"),
+               "paivitetty": sheet_text(row.get("paivitetty"), "%Y-%m-%d %H:%M")}
+        dates = [sheet_date(row[name]) for name in ("pvm", "loppu_pvm") if row[name]]
         if not dates or None in dates or max(dates) >= today:
             kept.append(row)
-    return sorted(rows + kept, key=lambda r: (_sheet_date(r["pvm"]) or date.max, r["kello"].zfill(5)))
+    return sorted(rows + kept, key=lambda r: (sheet_date(r["pvm"]) or date.max, r["kello"].zfill(5)))
 
 
 # ------------------------------------------------------------------ #

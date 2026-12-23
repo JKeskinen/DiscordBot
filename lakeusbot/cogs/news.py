@@ -1,0 +1,353 @@
+"""/uutinen: uutisen kirjoitus, korjaus ja piilotus nettisivulla (ylläpitäjä).
+
+    /uutinen                      lomake (otsikko, teksti, päivä) → esikatselu → Julkaise
+    /uutinen kuva:<kuva>          sama kuvan kanssa (vaatii kuvarepon, docs/UUTISET.md)
+    /uutinen muokkaa:<uutinen>    julkaistu uutinen tai viikkariraportti: muokkaa, vaihda kuva, piilota tai palauta
+
+Esikatselu näkyy vain komennon käyttäjälle, eikä mitään viedä ennen painallusta. Uutinen menee samaan jonoon
+kuin viikkariraportit (cogs/site.py), joten se ei katoa, vaikka Google ei vastaisi. Sisältö ja tarkistukset: news.py.
+"""
+from __future__ import annotations
+
+import asyncio
+import io
+import logging
+import time
+from typing import TYPE_CHECKING
+
+import aiohttp
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from .. import news
+from ..dates import date_fi
+from ..services.news_images import MAX_BYTES, NewsImageError, NewsImages, prepare
+from ..services.site_sync import SiteSyncError
+
+if TYPE_CHECKING:
+    from ..bot import LakeusBot
+    from .site import Site
+
+log = logging.getLogger(__name__)
+
+VIEW_SECONDS = 14 * 60            # Discordin vastaus vanhenee 15 minuutissa
+CACHE_SECONDS = 60                # ehdotuslista haetaan taulukosta enintään kerran minuutissa
+SUGGEST_SECONDS = 2.5             # Discord odottaa ehdotuksia 3 sekuntia
+TYPE_CHOICES = [app_commands.Choice(name=label, value=key) for key, label in news.TYPES.items()]
+NO_SHEET = "Nettisivun taulukkoa ei ole asetettu, joten uutista ei voi julkaista. Ohje: docs/SIVUSTO.md"
+
+
+class NewsModal(discord.ui.Modal):
+    """Lomake: otsikko, teksti ja päivä."""
+
+    def __init__(self, editor: "NewsEditor"):
+        super().__init__(title="Uutinen nettisivulle", timeout=60 * 60)
+        self.editor = editor
+        draft = editor.draft
+        self.headline = discord.ui.TextInput(label="Otsikko", default=draft.title or None,
+                                             max_length=max(news.TITLE_MAX, len(draft.title)),
+                                             placeholder="Mitä tapahtui: tekijä ja teko")
+        self.body = discord.ui.TextInput(
+            label="Teksti", style=discord.TextStyle.paragraph, default=draft.text or None, max_length=news.TEXT_MAX,
+            placeholder="Tärkein asia ensin. Linkki: [teksti](https://osoite)")
+        self.lead = discord.ui.TextInput(
+            label="Etusivun teksti (tyhjä = 1. kappale)", style=discord.TextStyle.paragraph, required=False,
+            default=draft.lead or None, max_length=max(news.SUMMARY_MAX, len(draft.lead)))
+        self.day = discord.ui.TextInput(label="Päivä", default=date_fi(draft.day) or None, max_length=20)
+        for item in (self.headline, self.body, self.lead, self.day):
+            self.add_item(item)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        if self.editor.draft.busy:        # lomake oli auki, kun Julkaise painettiin
+            await self._return_text(interaction, "Uutinen on jo viety tai sitä viedään parhaillaan, joten tätä muutosta "
+                                                 "ei tallennettu. Tekstisi on tässä.")
+            return
+        self.fill()
+        await self.editor.show(interaction)
+
+    def fill(self) -> None:
+        self.editor.draft.fill(self.headline.value, self.body.value, self.day.value, self.lead.value)
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
+        log.error("Uutislomake epäonnistui", exc_info=error)
+        await self._return_text(interaction, "Lomakkeen käsittely epäonnistui. Tekstisi on tässä.")
+
+    async def _return_text(self, interaction: discord.Interaction, why: str) -> None:
+        send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
+        text = discord.Embed(title=self.headline.value[:256], description=self.body.value[:4096])
+        await send(why, embed=text, ephemeral=True)
+
+
+class NewsEditor(discord.ui.View):
+    """Esikatselu ja napit. Vain komennon käyttäjä näkee ne."""
+
+    def __init__(self, cog: "News", draft: news.Draft):
+        super().__init__(timeout=VIEW_SECONDS)
+        self.cog, self.draft = cog, draft
+        self.last: discord.Interaction | None = None      # viimeisin vastaus, jolla esikatselua voi päivittää
+        self._buttons()
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if self.draft.busy:               # vienti on alkanut: nappi ehti lähteä ennen kuin napit poistuivat
+            await interaction.response.send_message("Uutista viedään jo sivulle.", ephemeral=True)
+        return not self.draft.busy
+
+    async def on_timeout(self) -> None:
+        if self.last is not None and not self.draft.busy:
+            try:
+                await self.last.edit_original_response(
+                    content="Esikatselu vanheni, eikä sitä viety sivulle. Aloita uudelleen: /uutinen", view=None)
+            except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError):
+                pass                      # vastaus ehti vanhentua tai yhteys katkesi
+
+    def _buttons(self) -> None:
+        d = self.draft
+        self.clear_items()
+        new = d.original is None
+        self.publish.label = "Julkaise" if new else "Tallenna muutokset"
+        self.publish.disabled = not d.ready or not (new or d.changes() or d.image)
+        self.add_item(self.publish)
+        self.add_item(self.edit)
+        if d.image or d.images:
+            old = d.picture_count
+            self.no_image.label = f"Poista kuvat ({old})" if old > 1 and not d.image else "Poista kuva"
+            self.add_item(self.no_image)
+        if not new:
+            self.visibility.label = "Palauta sivulle" if news.is_hidden(d.original) else "Piilota sivulta"
+            self.visibility.disabled = not d.ready
+            self.add_item(self.visibility)
+        self.add_item(self.cancel)
+
+    def embed(self) -> discord.Embed:
+        d = self.draft
+        embed = discord.Embed(title=d.title[:256], description=d.text[:4096], colour=0x173326)
+        state = "Esikatselu, ei vielä julkaistu"
+        if d.original is not None:
+            state = "Piilotettu sivulta" if news.is_hidden(d.original) else "Sivulla"
+            if d.changes() or d.image:
+                state += ", muutoksia ei ole tallennettu"
+        embed.set_footer(text=f"{news.TYPES.get(d.kind, d.kind.capitalize())} · {date_fi(d.day)} · {state}")
+        if d.image:
+            embed.set_image(url="attachment://kuva.jpg")
+        elif first := d.images.split("|")[0].strip():
+            if not first.startswith("https://"):
+                first = f"{self.cog.bot.config.site_url}/{first.removeprefix('./')}"
+            embed.set_image(url=first)
+        notes = d.notes + news.warnings(d.title, f"{d.text}\n{d.lead}")
+        if d.image and d.picture_count:
+            notes.append(f"Uusi kuva korvaa uutisen vanhat kuvat ({d.picture_count}).")
+        elif d.picture_count > 1:
+            notes.append(f"Uutisessa on {d.picture_count} kuvaa, joista tässä näkyy ensimmäinen.")
+        if d.lead:
+            embed.add_field(name="Etusivun teksti", value=d.lead[:1024], inline=False)
+        if notes:
+            embed.add_field(name="Huomaa", value="\n".join(f"- {n}" for n in notes)[:1024], inline=False)
+        return embed
+
+    def files(self) -> list[discord.File]:
+        return [discord.File(io.BytesIO(self.draft.image), "kuva.jpg")] if self.draft.image else []
+
+    async def show(self, interaction: discord.Interaction) -> None:
+        """Esikatselu: ensimmäisellä kerralla uusi viesti, sen jälkeen sama viesti päivittyy.
+
+        Napit tehdään aina uudelleen, koska vanhat ovat voineet vanhentua lomakkeen ollessa auki."""
+        if self.last is not None:
+            fresh = NewsEditor(self.cog, self.draft)
+            fresh.last = interaction
+            await interaction.response.edit_message(content=None, embed=fresh.embed(), attachments=fresh.files(), view=fresh)
+            self.stop()                   # vasta nyt: jos päivitys epäonnistuu, vanhat napit toimivat yhä
+            return
+        self._buttons()
+        self.last = interaction
+        send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
+        await send(embed=self.embed(), files=self.files(), view=self, ephemeral=True)
+
+    async def _finish(self, interaction: discord.Interaction, text: str) -> None:
+        self.stop()
+        await interaction.edit_original_response(content=text, embed=None, attachments=[], view=None)
+
+    async def _save(self, interaction: discord.Interaction, extra: dict | None = None) -> None:
+        """Vie muutokset ja kentät `extra` (piilotus tai palautus). Napit ovat poissa viennin ajan."""
+        self.draft.busy = True
+        try:
+            await interaction.response.edit_message(content="Viedään sivulle…", view=None)
+        except Exception:                 # myös verkkovirhe: mitään ei ole viety, joten napit toimivat yhä
+            self.draft.busy = False
+            raise
+        self.last = interaction
+        d = self.draft
+        try:
+            if d.image:
+                d.images = await self.cog.images.upload(d.id, d.image)
+                d.image = b""
+            changes = d.changes() | (extra or {})
+            reason = await self.cog.site.save_news(d.id, changes)
+        except Exception as exc:  # noqa: BLE001 - teksti ei saa kadota: esikatselu jää auki
+            if not isinstance(exc, NewsImageError):
+                log.exception("Uutista ei saatu vietyä (%s)", d.id)
+            d.busy = False
+            d.notes = [str(exc) if isinstance(exc, NewsImageError) else "Vienti epäonnistui. Yritä uudelleen."]
+            self._buttons()
+            await interaction.edit_original_response(content=None, embed=self.embed(), attachments=self.files(), view=self)
+            return
+        self.cog.forget()
+        link = f"{self.cog.bot.config.site_url}/uutiset/#{d.id}"
+        hidden = changes.get("julkaistu", "TRUE" if d.original is None else d.original.get("julkaistu"))
+        what = f"Uutinen on viety sivulle: {link}\nSe näkyy muutaman minuutin sisällä."
+        if news.is_hidden({"julkaistu": hidden}):
+            what = ("Uutinen on piilotettu sivulta." if "julkaistu" in changes
+                    else "Muutokset on tallennettu. Uutinen on yhä piilotettu sivulta.")
+        if reason:
+            what = reason[:1900]
+        await self._finish(interaction, what)
+
+    @discord.ui.button(label="Julkaise", style=discord.ButtonStyle.success)
+    async def publish(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        await self._save(interaction)
+
+    @discord.ui.button(label="Muokkaa", style=discord.ButtonStyle.primary)
+    async def edit(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        if len(self.draft.text) > news.TEXT_MAX:
+            await interaction.response.send_message("Teksti on liian pitkä Discordin lomakkeeseen. Muokkaa sitä "
+                                                    "taulukossa LakeusSiteData, välilehti Raportit.", ephemeral=True)
+            return
+        await interaction.response.send_modal(NewsModal(self))
+
+    @discord.ui.button(label="Poista kuva", style=discord.ButtonStyle.secondary)
+    async def no_image(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        # Ensin pois uusi, vielä viemätön kuva, sitten uutisen vanhat kuvat
+        if self.draft.image:
+            self.draft.image = b""
+        else:
+            self.draft.images = ""
+        await self.show(interaction)
+
+    @discord.ui.button(label="Piilota sivulta", style=discord.ButtonStyle.danger)
+    async def visibility(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        await self._save(interaction, {"julkaistu": "TRUE" if news.is_hidden(self.draft.original) else "FALSE"})
+
+    @discord.ui.button(label="Peruuta", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        await interaction.response.edit_message(content="Peruttu. Sivulle ei viety mitään.", embed=None,
+                                                attachments=[], view=None)
+        self.stop()
+
+
+class News(commands.Cog):
+    def __init__(self, bot: "LakeusBot"):
+        self.bot = bot
+        cfg = bot.config
+        self.images = NewsImages(bot._session, cfg.news_image_repo, cfg.news_image_token)
+        self._rows: list[dict] = []
+        self._read_at = 0.0
+        self._reading: asyncio.Task | None = None
+
+    @property
+    def site(self) -> "Site | None":
+        return self.bot.get_cog("Site")
+
+    def forget(self) -> None:
+        self._read_at = 0.0
+
+    async def rows(self, fresh: bool = False) -> list[dict]:
+        if fresh or not self._read_at or time.monotonic() - self._read_at > CACHE_SECONDS:
+            self._rows = await self.site.news_rows()
+            self._read_at = time.monotonic()
+        return self._rows
+
+    @app_commands.command(name="uutinen", description="Kirjoita uutinen nettisivulle tai korjaa ja piilota vanha (ylläpitäjä)")
+    @app_commands.guild_only()             # yksityisviestissä oikeuksia ei tarkisteta
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.describe(
+        kuva="Uutisen kuva (JPG tai PNG)",
+        muokkaa="Julkaistu uutinen, jota korjataan tai joka piilotetaan. Tyhjä = uusi uutinen",
+        tyyppi="Uuden uutisen tyyppi (oletus Uutinen)",
+    )
+    @app_commands.choices(tyyppi=TYPE_CHOICES)
+    async def uutinen(self, interaction: discord.Interaction, kuva: discord.Attachment | None = None,
+                      muokkaa: str | None = None, tyyppi: app_commands.Choice[str] | None = None) -> None:
+        async def refuse(text: str) -> None:
+            await interaction.response.send_message(text, ephemeral=True)
+
+        if self.site is None or not self.site.sheet.configured:
+            return await refuse(NO_SHEET)
+        if kuva is not None:
+            if not self.images.configured:
+                return await refuse("Kuvien vienti ei ole vielä käytössä (NEWS_IMAGE_REPO ja NEWS_IMAGE_TOKEN). "
+                                    "Uutisen voi julkaista ilman kuvaa. Ohje: docs/UUTISET.md")
+            if not (kuva.content_type or "").startswith("image/") or kuva.size > MAX_BYTES:
+                return await refuse(f"Liitteen pitää olla kuva, enintään {MAX_BYTES // 1_000_000} Mt.")
+        if muokkaa is None:
+            draft = news.Draft.new(self.bot.now(), tyyppi.value if tyyppi else "uutinen")
+            editor = NewsEditor(self, draft)
+            if kuva is None:
+                await interaction.response.send_modal(NewsModal(editor))
+                return
+            # Kuvan haku voi kestää yli 3 sekuntia, eikä lomaketta voi avata sen jälkeen: kuva haetaan rinnalla.
+            loading = asyncio.create_task(self._load(kuva))
+            await interaction.response.send_modal(PictureModal(editor, loading))
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            row = next((r for r in await self.rows(fresh=True) if str(r["id"]).strip() == muokkaa.strip()), None)
+            if row is None:
+                await interaction.followup.send("Uutista ei löytynyt. Valitse se ehdotuksista.", ephemeral=True)
+                return
+            draft = news.Draft.from_row(row)
+            if kuva is not None:
+                draft.image = await self._load(kuva)
+        except (SiteSyncError, NewsImageError) as exc:
+            await interaction.followup.send(str(exc), ephemeral=True)
+            return
+        await NewsEditor(self, draft).show(interaction)
+
+    @staticmethod
+    async def _load(attachment: discord.Attachment) -> bytes:
+        try:
+            data = await attachment.read()
+        except (discord.DiscordException, aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+            raise NewsImageError("Kuvaa ei saatu haettua Discordista. Liitä se uudelleen.") from exc
+        return await asyncio.to_thread(prepare, data)
+
+    @uutinen.autocomplete("muokkaa")
+    async def _suggest(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+        if self.site is None or not self.site.sheet.configured:
+            return []
+        if self._reading is None or self._reading.done():
+            self._reading = asyncio.create_task(self.rows())
+        try:                    # haku jatkuu taustalla, ja seuraava kirjain saa valmiin listan
+            rows = await asyncio.wait_for(asyncio.shield(self._reading), SUGGEST_SECONDS)
+        except (SiteSyncError, asyncio.TimeoutError):
+            rows = self._rows
+        out = []
+        for row in rows:
+            name = f"{date_fi(news.row_date(row))} {row.get('otsikko', '')}"
+            if news.is_hidden(row):
+                name = f"(piilotettu) {name}"
+            if current.lower() in name.lower() and len(str(row["id"])) <= 100:
+                out.append(app_commands.Choice(name=name[:100], value=str(row["id"]).strip()))
+        return out[:25]
+
+
+class PictureModal(NewsModal):
+    """Lomake, jonka aikana kuva haetaan. Kuvan virhe näkyy esikatselussa, eikä teksti katoa."""
+
+    def __init__(self, editor: NewsEditor, loading: asyncio.Task):
+        super().__init__(editor)
+        self.loading = loading
+        loading.add_done_callback(lambda t: t.cancelled() or t.exception())   # lomake suljettu: virhettä ei lue kukaan
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        draft = self.editor.draft
+        self.fill()
+        try:
+            draft.image = await self.loading
+        except NewsImageError as exc:
+            draft.notes.append(str(exc))
+        await self.editor.show(interaction)
+
+
+async def setup(bot: "LakeusBot") -> None:
+    await bot.add_cog(News(bot))

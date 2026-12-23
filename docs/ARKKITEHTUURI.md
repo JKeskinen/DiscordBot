@@ -46,6 +46,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/cogs/social.py` | `/julkaisu`, `/rata`, aamun kelitervehdys, viikkoennuste (ma) ja viikonloppuennuste (ke) |
 | `lakeusbot/calendar_sync.py` · `services/gcal.py` · `cogs/calendar.py` | Nettisivun kisakalenterit Google-kalenteriin (docs/KALENTERI.md) |
 | `lakeusbot/site_data.py` · `services/site_sync.py` · `cogs/site.py` | Uuden nettisivuston tiedot Google-taulukkoon: rivien sisältö, Sheets API ja ajastus (docs/SIVUSTO.md) |
+| `lakeusbot/news.py` · `services/news_images.py` · `cogs/news.py` | `/uutinen`: tekstin siistiminen ja varoitukset, kuvat GitHub-repoon, lomake ja esikatselu (docs/UUTISET.md, tyyliohje docs/UUTISTEN_TYYLI.md) |
 | `lakeusbot/visitors.py` | Kotiradan kävijälaskuri: Google-taulukon luku (gviz), tilastot ja raporttien tekstit |
 | `lakeusbot/cogs/visitors.py` | Kävijälaskurin tila `/rata`-komentoon sekä viikko- ja kuukausiraportin automaattinen julkaisu |
 | `lakeusbot/tulos.py` | Tulosten muoto yhdessä paikassa: ± parista ensin ja heitot suluissa ("−3 (58)"), etumerkit ja järjestysarvot. Kaikki raportit ja komennot käyttävät tätä |
