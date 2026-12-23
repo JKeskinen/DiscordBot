@@ -5,6 +5,7 @@ Botti päivittää Google-taulukon LakeusSiteData (SITE_SHEET_ID) 3 tunnin väle
     kisat       tulevat kisat samoista neljästä ryhmästä kuin Google-kalenterit
     kiekot      palauttamattomat löytökiekot (vain malli, väri, väylä ja päivä)
     isannat     väyläisännät ja logotiedostot
+    vaylat      väylätilastot ja yhden heiton arvo Metrixistä kerran päivässä
     kavijat     kävijälaskurin kooste kerran päivässä (talvitauolla vain marraskuun alussa)
     raportit    raportit, joiden vienti ei ole vielä onnistunut
 
@@ -31,6 +32,8 @@ from ..news import row_date
 from ..records import current_record
 from ..services import site_sync
 from ..services.fgr import WINTER_MONTHS
+from ..services.http import FetchError
+from ..services.metrix_course import CourseStatsError, fetch_course_stats
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -41,11 +44,12 @@ SYNC_HOURS = 3
 RUNNING_DAYS = 7                          # näin monta päivää sitten alkanut kisa voi olla vielä käynnissä
 PENDING_KEY = "site.pending_reports"      # vientiä odottavat raportit (JSON-lista)
 VISITORS_KEY = "site.visitors_day"        # päivä, jolloin kävijät on viimeksi viety
+HOLES_KEY = "site.hole_stats_day"         # päivä, jolloin väylätilastot on viimeksi viety
 
 REMOVED = "Uutinen on poistettu, joten muutosta ei tallennettu."
 
 PARTS = {"tila": "Radan tila, sää ja rataennätys", "kisat": "Kisat", "kiekot": "Löytökiekot",
-         "isannat": "Väyläisännät", "kavijat": "Kävijät", "raportit": "Uutiset ja viikkariraportit"}
+         "isannat": "Väyläisännät", "vaylat": "Väylätilastot", "kavijat": "Kävijät", "raportit": "Uutiset ja viikkariraportit"}
 
 
 class Site(commands.Cog):
@@ -118,6 +122,22 @@ class Site(commands.Cog):
             return "isäntiä ei löytynyt kansiosta, taulukkoa ei muutettu."
         changed = await self.sheet.sync_sponsors(site_data.sponsor_cells(folder.holes))
         return f"{len(folder.holes)} isännöityä väylää, {changed} muuttui."
+
+    async def _vaylat(self, force: bool) -> str:
+        layouts = self.bot.config.record_layouts
+        if not layouts:
+            return "radan layoutia ei ole asetettu."
+        today = self.bot.now().date()
+        if not force and await self.db.get_setting(HOLES_KEY) == today.isoformat():
+            return "jo viety."
+        try:
+            stats = await fetch_course_stats(self.bot.http_client, layouts[0])
+        except (FetchError, CourseStatsError) as exc:      # vanhat tilastot jäävät sivulle
+            log.warning("Väylätilastoja ei saatu Metrixistä: %s", exc)
+            return f"Metrixistä ei saatu tilastoja, taulukkoa ei muutettu ({exc})."
+        await self.sheet.sync_status(site_data.hole_stats_values(stats, today), site_data.stamp(self.bot.now()))
+        await self.db.set_setting(HOLES_KEY, today.isoformat())
+        return f"{stats.rounds} kisakierrosta viety."
 
     async def _kavijat(self, force: bool) -> str:
         visitors = self.bot.get_cog("Visitors")

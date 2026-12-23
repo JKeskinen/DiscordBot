@@ -285,4 +285,5 @@ STATUS_HELP = {
     "rataennatys_tulos": "Rataennätys (botti)",
     "rataennatys_pelaaja": "Rataennätyksen tekijä (botti)",
     "rataennatys_pvm": "Rataennätyksen päivä (botti)",
+    "vaylatilastot": "Väylätilastot ja heiton arvo Metrixistä JSON-muodossa, ei muokata käsin (botti)",
 }
