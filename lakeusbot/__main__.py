@@ -59,6 +59,7 @@ async def scrape_only(config: Config) -> None:
     from datetime import datetime, timedelta
 
     from .db import Database
+    from .jobs import MANUAL_PAUSE_S
     from .services import metrix_lists
     from .services.http import HttpClient, new_session
     from .services.metrix_competition import parse_competition_page
@@ -72,9 +73,9 @@ async def scrape_only(config: Config) -> None:
 
             sources = metrix_lists.build_sources(
                 config.country, config.watched_regions,
-                config.pdga_lookahead_days, config.area_lookahead_days, config.finland_lookahead_days,
+                config.pdga_lookahead_days, config.area_lookahead_days, config.finland_lookahead_days, config.home_region,
             )
-            report = await metrix_lists.fetch_all(http, sources, now.date(), config.timezone)
+            report = await metrix_lists.fetch_all(http, sources, now.date(), config.timezone, MANUAL_PAUSE_S)
             new = await db.upsert_competitions(report.competitions, now, mark_announced=True)
             print(f"Kisoja haettu: {len(report.competitions)} (uusia {len(new)})")
             if report.failed_sources:

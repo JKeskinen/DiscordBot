@@ -17,7 +17,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import formatting as fmt
-from ..complist import drop_event_rounds
+from ..complist import SERIES_DAYS, drop_event_rounds, drop_rounds_from
 from ..config import REGIONS
 from ..dates import discord_relative
 from ..models import Kind
@@ -124,9 +124,9 @@ class Competitions(commands.Cog):
             return
 
         # Rajaus tehdään tietokannassa, ettei kesän satojen kisojen raja katkaise listaa.
-        rows = await self.db.upcoming(start, end, kinds, regions or None,
+        rows = await self.db.upcoming(start - timedelta(days=SERIES_DAYS), end, kinds, regions or None,
                                       pdga_or_regions=None if alue is not None else sorted(watched))
-        rows = drop_event_rounds(r for r in rows if keep(r))
+        rows = drop_rounds_from((r for r in rows if keep(r)), start)
         await send_pages(interaction, fmt.comp_pages(title, rows, color, show_kind=kinds is None, show_spots=True), piilota)
 
     # -------------------------------------------------------------- #

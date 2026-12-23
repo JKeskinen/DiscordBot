@@ -30,7 +30,7 @@ import re
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
-from .complist import drop_event_rounds
+from .complist import SERIES_DAYS, drop_rounds_from, is_series
 from .models import Kind
 from .names import comp_name
 
@@ -101,9 +101,13 @@ async def load_groups(db, cfg, start: datetime, now: datetime) -> tuple[dict[str
     """(kisat ryhmittäin, aikavälin kisoja tietokannassa yhteensä). Google-kalenterit ja nettisivun taulukko
     käyttävät samaa listaa. Yhteismäärä 0 = haku ei ole tuottanut mitään: silloin ei poisteta mitään."""
     # Kaikki aikavälin kisat ilman rajaa: kesällä niitä on yli tuhat, ja raja tyhjensi kalenterit.
-    rows = await db.upcoming(start, now + timedelta(days=cfg.calendar_days), limit=100_000)
-    # Kierrokset pois, kun pääkisa on listalla.
-    return split(drop_event_rounds(rows), cfg.home_course, cfg.home_region, tuple(cfg.big_names)), len(rows)
+    rows = await db.upcoming(start - timedelta(days=SERIES_DAYS), now + timedelta(days=cfg.calendar_days), limit=100_000)
+    names = tuple(cfg.big_names)
+    # Sarjan pääkisa peittäisi koko kesän: sen osakisat ovat kalenterissa omina kisoinaan. Kierrokset ja lohkot
+    # pois vain, kun pääkisa itse tulee kalenteriin.
+    events = [r for r in rows if not is_series(r) and category(r, cfg.home_course, cfg.home_region, names)]
+    return (split(drop_rounds_from(events, start), cfg.home_course, cfg.home_region, names),
+            sum(r.start_at >= start for r in rows))
 
 
 def parse_calendars(spec: str) -> dict[str, str]:
@@ -137,10 +141,13 @@ def event_body(row: "CompRow", tz_name: str = "Europe/Helsinki") -> dict:
     """Googlen kalenteritapahtuma kisasta.
 
     Kellonajaton kisa (00.00) on koko päivän tapahtuma; monipäiväinen kisa kattaa kaikki päivänsä.
+    Jos monipäiväisen kisan päättymisaikaa ei tiedetä, se on koko päivän tapahtuma ja alkamisaika on kuvauksessa.
     """
     start: datetime = row.start_at
     end: datetime | None = row.end_at if row.end_at and row.end_at > start else None
-    if (start.hour, start.minute) == (0, 0):
+    timed = (start.hour, start.minute) != (0, 0)
+    open_end = end is not None and end.date() > start.date() and (end.hour, end.minute) == (0, 0)
+    if not timed or open_end:
         last = (end or start).date()
         when = {"start": {"date": start.date().isoformat()},
                 "end": {"date": (last + timedelta(days=1)).isoformat()}}
@@ -153,7 +160,7 @@ def event_body(row: "CompRow", tz_name: str = "Europe/Helsinki") -> dict:
     body = {
         "summary": _title(row),
         "location": ", ".join(p for p in (row.course, row.city) if p),
-        "description": _description(row),
+        "description": (f"Alkaa klo {start:%H.%M}\n" if timed and open_end else "") + _description(row),
         "source": {"title": "Disc Golf Metrix", "url": row.url},
         "transparency": "transparent",          # ei näy varattuna tilaajien omissa kalentereissa
         "status": "confirmed",

@@ -2,11 +2,12 @@
 
 | Tehtävä              | Milloin (oletus)     | Mitä tekee                                                |
 |----------------------|----------------------|-----------------------------------------------------------|
-| fetch_competitions   | ti ja pe klo 9.30    | hakee Metrixistä kisalistat ja kisasivut (ilmoittautumis- |
-|                      | (FETCH_DAYS,         | ajat, paikat, luokat); ilmoittaa vähissä olevat paikat.   |
-|                      | FETCH_HOUR/MINUTE)   | Muulloin kisalistoja ja -sivuja EI haeta.                 |
-| morning_announcements| joka päivä klo 10.00 | tekstiviestit: uudet kisat (käytännössä hakupäivinä) ja   |
-|                      | (ANNOUNCE_HOUR)      | "rekisteröinti aukeaa pian" (REG_SOON_DAYS = 7 pv ennen)  |
+| fetch_competitions   | kerran päivässä klo 3| hakee Metrixistä kisalistat ja kisasivut (ilmoittautumis- |
+|                      | (FETCH_TIME)         | ajat, paikat, luokat), yksi haku 10 sekunnissa. Muulloin  |
+|                      |                      | kisalistoja ja -sivuja EI haeta. Ei lähetä viestejä.      |
+| morning_announcements| joka päivä klo 10.00 | tekstiviestit: "rekisteröinti aukeaa pian" (REG_SOON_DAYS |
+|                      | (ANNOUNCE_HOUR)      | = 7 pv ennen). Ti ja pe (ANNOUNCE_DAYS) myös uudet kisat  |
+|                      |                      | ja vähissä olevat paikat.                                 |
 | registration_opened  | 15 min välein        | "Rekisteröityä voit näihin kilpailuihin" heti kun         |
 |                      |                      | ilmoittautuminen aukeaa. Vain tietokannasta, EI verkkoa.  |
 | refresh_results      | kerran päivässä      | hakee pelattujen viikkareiden ja PDGA-kisojen tulokset,   |
@@ -27,10 +28,9 @@
 Päivittäistä koostetta (sama lista joka aamu) ei ole: uusista kisoista ilmoitetaan kerran
 otsikolla "Uudet kisat", ja koko listan saa komennolla /kisat.
 
-Metrixin kisasivustoa ei siis "haistella" jatkuvasti: kisat haetaan kahdesti viikossa,
+Metrixin kisasivustoa ei siis "haistella" jatkuvasti: kisat haetaan kerran yössä,
 ja ilmoittautumisten avautumiset lasketaan tallennetuista ajoista. Jos botti on ollut
-kiinni hakuhetkellä tai tietokanta on tyhjä, haku tehdään käynnistyksen yhteydessä
-(myös silloin, kun tämän viikon hakuhetki on jäänyt väliin).
+kiinni hakuhetkellä tai tietokanta on tyhjä, haku tehdään käynnistyksen yhteydessä.
 
 Ensimmäisellä käynnistyksellä (tyhjä tietokanta) kaikki tallennetaan hiljaa,
 ettei kanavalle tule satoja vanhoja ilmoituksia.
@@ -61,10 +61,12 @@ from .services import metrix_lists, pdga_cache, pdga_discs
 from .services.metrix_club import fetch_club_members
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
-from .services.metrix_results import fetch_results, fetch_results_with_rounds, in_progress
+from .services.metrix_results import fetch_end_date, fetch_results, fetch_results_with_rounds, in_progress
 from . import bagtag, dbfiles, records
 from .names import player_name
-from .complist import drop_event_rounds, is_home_weekly
+from .calendar_sync import category
+from .config import WEEKDAY_NAMES
+from .complist import SERIES_DAYS, drop_event_rounds, is_home_weekly
 from .records import RecordNews
 from .weekly_report import clean_title
 
@@ -79,9 +81,18 @@ log = logging.getLogger(__name__)
 
 DETAILS_HORIZON_DAYS = 120       # kuinka pitkälle eteenpäin kisasivuja tarkistetaan
 DETAILS_RECHECK_S = 12 * 3600    # samaa kisasivua ei haeta uudelleen 12 tunnin sisällä
-DETAILS_PER_RUN = 300            # kisasivuja enintään yhdellä hakukerralla
-FETCH_CATCHUP_DAYS = 4           # käynnistyksessä haetaan heti, jos edellisestä hausta on näin kauan
+ENDS_PER_RUN = 50                # loppupäiviä haetaan enintään näin monta yhdellä hakukerralla
+ENDS_RECHECK_DAYS = 14           # sama loppupäivä tarkistetaan uudelleen aikaisintaan näin monen päivän päästä
+ENDS_MAX_FAILURES = 3            # näin monta epäonnistunutta hakua peräkkäin: Metrix ei vastaa, yritetään ensi kerralla
+ENDS_RUNNING_DAYS = 7            # näin monta päivää sitten alkanut kisa voi olla vielä käynnissä
+DETAILS_PER_RUN = 300            # kisasivuja enintään ilmoituspäivän yönä (muina öinä vain uudet kisat)
+MANUAL_DETAILS = 100             # kisasivuja enintään /paivita-komennolla
+LATE_OPEN_S = 13 * 3600          # yöllä löytynyt, illalla tai yöllä auennut ilmoittautuminen kerrotaan vasta aamulla
+METRIX_PAUSE_S = 10              # yöhaun tauko kahden Metrix-haun välissä (s)
+MANUAL_PAUSE_S = 3               # sama, kun ylläpitäjä hakee komennolla /paivita (vastaus 15 minuutissa)
+MANUAL_ENDS = 20                 # loppupäiviä enintään /paivita-komennolla, loput yöllä
 LAST_FETCH_KEY = "metrix.last_fetch"
+LAST_ANNOUNCE_KEY = "competitions.last_announce"   # milloin uudet kisat viimeksi ilmoitettiin aamulla
 LAST_CLUB_KEY = "club.last_run"   # seuran jäsenlistan viimeisin onnistunut haku
 CLUB_CATCHUP_HOURS = 24           # käynnistyksessä haetaan heti, jos edellisestä on näin kauan
 PROFILE_DELAY_S = 3              # tuntemattomien palkintosijoittuneiden profiilihakujen väli (s)
@@ -108,7 +119,7 @@ class Jobs(commands.Cog):
         self.bot = bot
         self.db = bot.db
         cfg = bot.config
-        self.fetch_competitions.change_interval(time=dtime(cfg.fetch_hour, cfg.fetch_minute, tzinfo=cfg.timezone))
+        self.fetch_competitions.change_interval(time=cfg.fetch_time.replace(tzinfo=cfg.timezone))
         self.morning_announcements.change_interval(
             time=dtime(cfg.announce_hour, cfg.announce_minute, tzinfo=cfg.timezone)
         )
@@ -116,6 +127,7 @@ class Jobs(commands.Cog):
         self.refresh_club_members.change_interval(time=dtime(CLUB_MEMBERS_HOUR, 0, tzinfo=cfg.timezone))
         self.nightly_backup.change_interval(time=dtime(BACKUP_HOUR, 0, tzinfo=cfg.timezone))
         self._lists_lock = asyncio.Lock()
+        self.metrix_lock = asyncio.Lock()     # yön kisahaku, jäsenlista ja /paivita-haut eivät ole käynnissä yhtä aikaa
         self._pdga_lock = asyncio.Lock()
 
     def _loops(self) -> tuple:
@@ -127,10 +139,12 @@ class Jobs(commands.Cog):
     def schedule(self, now: datetime) -> list[sched.Entry]:
         """Ajastetut haut ja ilmoitukset /tila-komentoa varten."""
         cfg = self.bot.config
-        days = ", ".join(("ma", "ti", "ke", "to", "pe", "la", "su")[d] for d in sorted(cfg.fetch_days))
+        days = " ja ".join(WEEKDAY_NAMES[d] for d in cfg.announce_days)
         return [
-            (f"Kisahaku Metrixistä ({days})", sched.next_at(now, cfg.fetch_hour, cfg.fetch_minute, sched.weekdays(*cfg.fetch_days))),
-            ("Uudet kisat ja aukeavat ilmoittautumiset", sched.next_at(now, cfg.announce_hour, cfg.announce_minute)),
+            ("Kisahaku Metrixistä", sched.next_at(now, cfg.fetch_time.hour, cfg.fetch_time.minute)),
+            (f"Uudet kisat ja vähät paikat ({days})",
+             sched.next_at(now, cfg.announce_hour, cfg.announce_minute, sched.weekdays(*cfg.announce_days))),
+            ("Pian aukeavat ilmoittautumiset", sched.next_at(now, cfg.announce_hour, cfg.announce_minute)),
             ("Tulokset Metrixistä", sched.next_at(now, cfg.results_hour, cfg.results_minute)),
             ("Seuran jäsenlista (ma myös ratingit)", sched.next_at(now, CLUB_MEMBERS_HOUR)),
             ("Tietokannan varmuuskopio", sched.next_at(now, BACKUP_HOUR)),
@@ -147,20 +161,21 @@ class Jobs(commands.Cog):
             loop.cancel()
 
     # ------------------------------------------------------------------ #
-    # 1. Haku Metrixistä (kahdesti viikossa)
+    # 1. Haku Metrixistä (kerran yössä)
     # ------------------------------------------------------------------ #
-    async def update_competitions(self) -> tuple[int, int]:
+    async def update_competitions(self, pause: float = METRIX_PAUSE_S, ends: int = ENDS_PER_RUN) -> tuple[int, int]:
         """Hakee kaikki kisalistat ja tallentaa ne. Palauttaa (kisoja yhteensä, uusia).
 
-        Uusia kisoja ei ilmoiteta tässä, vaan seuraavassa aamun julkaisussa (klo 10).
+        Uusia kisoja ei ilmoiteta tässä, vaan seuraavassa aamun julkaisussa (ti ja pe klo 10).
         """
         cfg = self.bot.config
         async with self._lists_lock:
             now = self.bot.now()
             sources = metrix_lists.build_sources(
-                cfg.country, cfg.watched_regions, cfg.pdga_lookahead_days, cfg.area_lookahead_days, cfg.finland_lookahead_days
+                cfg.country, cfg.watched_regions, cfg.pdga_lookahead_days, cfg.area_lookahead_days, cfg.finland_lookahead_days,
+                cfg.home_region,
             )
-            report = await metrix_lists.fetch_all(self.bot.http_client, sources, now.date(), cfg.timezone)
+            report = await metrix_lists.fetch_all(self.bot.http_client, sources, now.date(), cfg.timezone, pause)
             if not report.competitions:
                 log.warning("Metrix ei palauttanut kisoja (epäonnistuneet lähteet: %s)", report.failed_sources)
                 return 0, 0
@@ -169,13 +184,50 @@ class Jobs(commands.Cog):
             new_ids = await self.db.upsert_competitions(report.competitions, now, mark_announced=silent)
             await self.db.set_setting(LAST_FETCH_KEY, now.isoformat())
             log.info("Kisalistat päivitetty: %d kisaa, %d uutta", len(report.competitions), len(new_ids))
+            await self.update_end_dates(ends, pause)
             return len(report.competitions), len(new_ids)
 
-    async def update_details(self, limit: int = DETAILS_PER_RUN) -> int:
-        """Hakee kisasivuja ja tallentaa ilmoittautumis- ja paikkatiedot. Palauttaa haettujen määrän."""
+    async def update_end_dates(self, limit: int = ENDS_PER_RUN, pause: float = METRIX_PAUSE_S) -> int:
+        """Hakee monipäiväisten kisojen viimeisen päivän, kun kisalista antoi vain alkupäivän. Palauttaa haettujen määrän.
+
+        Mukana ovat kalenterien ja nettisivun kisat sekä PDGA-kisat. Kalenterien kisat haetaan ensin.
+        """
+        cfg, now = self.bot.config, self.bot.now()
+        rows = await self.db.needs_end(now - timedelta(days=ENDS_RUNNING_DAYS), now + timedelta(days=cfg.calendar_days),
+                                       now - timedelta(days=ENDS_RECHECK_DAYS))
+        shown = [r for r in rows if category(r, cfg.home_course, cfg.home_region, tuple(cfg.big_names))]
+        ids = {r.id for r in shown}
+        todo = shown + [r for r in rows if r.kind is Kind.PDGA and r.id not in ids]
+        # Viikkosarjan osakisa on lähes aina yhden päivän kisa, joten ne tarkistetaan viimeisenä.
+        todo.sort(key=lambda r: r.kind is not Kind.PDGA and "→" in r.name)
+        done = failures = 0
+        for row in [r for r in todo if not records.is_round(r.name)][:limit]:     # kierros on aina yksi päivä
+            try:
+                last = await fetch_end_date(self.bot.http_client, row.id)
+            except (FetchError, ValueError) as exc:
+                log.warning("Kisan %s loppupäivän haku epäonnistui: %s", row.id, exc)
+                failures = failures + 1 if isinstance(exc, FetchError) else 0
+                if failures >= ENDS_MAX_FAILURES:
+                    break
+                await asyncio.sleep(pause)
+                continue
+            failures = 0
+            end = datetime.combine(last, dtime(), cfg.timezone) if last and last > row.start_at.date() else None
+            await self.db.save_end(row, end, now)
+            done += 1
+            await asyncio.sleep(pause)
+        return done
+
+    async def update_details(self, limit: int = DETAILS_PER_RUN, pause: float = METRIX_PAUSE_S,
+                             recheck_s: int | None = DETAILS_RECHECK_S) -> int:
+        """Hakee kisasivuja ja tallentaa ilmoittautumis- ja paikkatiedot. Palauttaa haettujen määrän.
+
+        `recheck_s` None = vain sivut, joita ei ole haettu kertaakaan.
+        """
         now = self.bot.now()
         todo = await self.db.needs_details(
-            now, now + timedelta(days=DETAILS_HORIZON_DAYS), DETAILS_RECHECK_S, limit, self.bot.config.watched_regions
+            now, now + timedelta(days=DETAILS_HORIZON_DAYS), int(now.timestamp()) if recheck_s is None else recheck_s,
+            limit, self.bot.config.watched_regions
         )
         done = 0
         for row in todo:
@@ -183,59 +235,54 @@ class Jobs(commands.Cog):
                 page = parse_competition_page(await self.bot.http_client.get_text(row.url), self.bot.config.timezone)
             except FetchError as exc:
                 log.warning("Kisasivun %s haku epäonnistui: %s", row.id, exc)
+                await asyncio.sleep(pause)
                 continue
             await self.db.save_details(row.id, page.details, page.classes, now)
             done += 1
-            await asyncio.sleep(1)  # kohtelias tahti Metrixille
+            await asyncio.sleep(pause)
         return done
 
     async def fetch_all(self) -> tuple[int, int, int]:
-        """Koko haku: kisalistat, kisasivut ja paikkahälytykset. Palauttaa (kisoja, uusia, kisasivuja)."""
-        total, new = await self.update_competitions()
-        pages = await self.update_details()
-        await self.announce_low_spots()
+        """Koko haku: kisalistat ja kisasivut. Ei lähetä viestejä. Palauttaa (kisoja, uusia, kisasivuja)."""
+        async with self.metrix_lock:
+            total, new = await self.update_competitions()
+            # Paikkatilanne päivitetään ilmoituspäivän yönä. Muina öinä haetaan vain uusien kisojen sivut.
+            recheck = DETAILS_RECHECK_S if await self.is_announce_day() else None
+            pages = await self.update_details(recheck_s=recheck)
         kick_site(self.bot, "kisat")   # uudet kisat ja paikkatilanne myös nettisivulle
         return total, new, pages
 
-    def is_fetch_day(self) -> bool:
-        return self.bot.now().weekday() in self.bot.config.fetch_days
-
-    def last_fetch_slot(self, now: datetime) -> datetime | None:
-        """Viimeisin ajastettu hakuhetki (hakupäivä klo FETCH_HOUR:FETCH_MINUTE), joka on jo ohitettu."""
-        cfg = self.bot.config
-        for back in range(8):
-            day = now - timedelta(days=back)
-            slot = day.replace(hour=cfg.fetch_hour, minute=cfg.fetch_minute, second=0, microsecond=0)
-            if day.weekday() in cfg.fetch_days and slot <= now:
-                return slot
-        return None
-
     async def needs_catchup(self) -> bool:
-        """Pitääkö hakea heti: hakua ei ole tehty koskaan, edellisestä on yli FETCH_CATCHUP_DAYS päivää
-        tai viimeisin ajastettu hakuhetki jäi väliin (botti oli kiinni)."""
-        last = await self.db.get_setting(LAST_FETCH_KEY)
-        if not last:
-            return True
-        now = self.bot.now()
+        """Pitääkö hakea heti: hakua ei ole tehty koskaan tai viimeisin yöhaku jäi väliin (botti oli kiinni)."""
+        now, at = self.bot.now(), self.bot.config.fetch_time
+        slot = now.replace(hour=at.hour, minute=at.minute, second=0, microsecond=0)
+        if slot > now:
+            slot -= timedelta(days=1)
         try:
-            done = datetime.fromisoformat(last)
+            return datetime.fromisoformat(await self.db.get_setting(LAST_FETCH_KEY) or "") < slot
         except ValueError:
             return True
-        slot = self.last_fetch_slot(now)
-        return now - done > timedelta(days=FETCH_CATCHUP_DAYS) or (slot is not None and done < slot)
 
-    @tasks.loop(time=dtime(9, 30))
+    @tasks.loop(time=dtime(3, 0))
     async def fetch_competitions(self) -> None:
-        """Hakupäivinä (oletus ti ja pe) haetaan kisat. Muina päivinä ei tehdä mitään."""
+        """Kisat haetaan kerran päivässä (FETCH_TIME, oletus klo 3)."""
         try:
-            if self.is_fetch_day():
-                await self.fetch_all()
+            await self.fetch_all()
         except Exception:
             log.exception("Kisojen haku epäonnistui")
 
     # ------------------------------------------------------------------ #
     # 2. Tekstimuotoiset ilmoitukset: uudet kisat ja ilmoittautumiset
     # ------------------------------------------------------------------ #
+    async def _to_announce(self, now: datetime) -> list["CompRow"]:
+        """Ilmoittamatta olevat kisat.
+
+        Oman maakunnan viikkarit haetaan koko kaudeksi kalenteria varten, mutta ilmoitetaan vasta lähempänä.
+        Raja on keskiyö, jotta saman päivän kierrokset käsitellään yhdessä.
+        """
+        far = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=self.bot.config.area_lookahead_days + 2)
+        return [r for r in await self.db.unannounced() if r.kind is Kind.PDGA or r.start_at is None or r.start_at < far]
+
     async def announce_new_competitions(self) -> int:
         """Ilmoittaa uudet PDGA-kisat (koko Suomi) ja oman maakunnan viikko- ja parikisat.
 
@@ -244,7 +291,7 @@ class Jobs(commands.Cog):
         "aukeaa pian"- tai "voit rekisteröityä" -viestiä.
         """
         now = self.bot.now()
-        all_rows = await self.db.unannounced()
+        all_rows = await self._to_announce(now)
         # Monikierroksisen kisan kierrokset ("Kinkkukisa → Round 1") merkitään hiljaa: pääkisa riittää.
         rows = await self._without_event_rounds(all_rows, new_only=True)
         pdga = [r for r in rows if r.kind is Kind.PDGA and r.start_at and r.start_at > now]
@@ -283,17 +330,30 @@ class Jobs(commands.Cog):
         return await self._announce_grouped(rows, fmt.reg_soon_text, "reg_soon_notified")
 
     async def announce_registrations_open(self) -> int:
-        """"Rekisteröityä voit näihin kilpailuihin": juuri auenneet ilmoittautumiset."""
-        rows = await self.db.registrations_opened_unnotified(self.bot.now())
+        """"Rekisteröityä voit näihin kilpailuihin": juuri auenneet ilmoittautumiset.
+
+        Yöhaku voi löytää jo aiemmin auenneen ilmoittautumisen. Se kerrotaan vasta aamulla (ANNOUNCE_HOUR).
+        """
+        now, morning = self.bot.now(), self.bot.config.announce_hour
+        age = 1800 if now.hour < morning else LATE_OPEN_S if now.hour == morning else 6 * 3600
+        rows = await self.db.registrations_opened_unnotified(now, age)
         return await self._announce_grouped(rows, fmt.reg_open_text, "reg_open_notified")
 
     async def _without_event_rounds(self, rows: list["CompRow"], new_only: bool = False) -> list["CompRow"]:
-        """Jättää pois monikierroksisen kisan kierrokset, joiden pääkisa on listalla tai tietokannassa.
+        """Jättää pois monikierroksisen kisan kierrokset ja lohkot, joiden pääkisa on listalla tai tietokannassa.
 
         Jos pääkisaa ei ole lainkaan, tapahtuma ilmoitetaan sen päivän ensimmäisellä kierroksella.
         """
+        mains = []       # lohkot tulevat Metrixiin usein vasta pääkisan ilmoittamisen jälkeen
+        for r in rows:
+            parts = [p.strip() for p in r.name.split("→")]
+            if r.start_at is None or len(parts) < 2 or records.is_round(r.name):
+                continue
+            for i in range(1, len(parts)):
+                mains.append(await self.db.find_by_name(" → ".join(parts[:i]), r.start_at - timedelta(days=SERIES_DAYS),
+                                                        r.start_at + timedelta(days=2)))
         out = []
-        for r in drop_event_rounds(rows):
+        for r in drop_event_rounds(rows, also=[m for m in mains if m is not None]):
             if r.start_at is not None and records.is_round(r.name):
                 day = r.start_at.replace(hour=0, minute=0, second=0, microsecond=0)
                 from .services.competition_day import ROUND_GAP_DAYS
@@ -364,11 +424,26 @@ class Jobs(commands.Cog):
     def _channel_for(row: "CompRow") -> str:
         return "pdga" if row.kind is Kind.PDGA else "weekly"
 
+    async def is_announce_day(self) -> bool:
+        """Ilmoitetaanko tänään uudet kisat: ilmoituspäivä (ANNOUNCE_DAYS) tai edellinen ilmoituspäivä jäi väliin."""
+        days, now = self.bot.config.announce_days, self.bot.now()
+        if now.weekday() in days:
+            return True
+        previous = now.date() - timedelta(days=min((now.weekday() - d) % 7 for d in days))
+        last = await self.db.get_setting(LAST_ANNOUNCE_KEY)
+        return bool(last) and datetime.fromisoformat(last).date() < previous
+
     @tasks.loop(time=dtime(10, 0))
     async def morning_announcements(self) -> None:
-        """Klo 10: uudet kisat (hakupäivän haun tulokset) ja lähipäivinä aukeavat ilmoittautumiset."""
+        """Klo 10: lähipäivinä aukeavat ilmoittautumiset, ti ja pe myös uudet kisat ja vähissä olevat paikat."""
         try:
-            await self.announce_new_competitions()
+            if await self.is_announce_day():
+                async with self.metrix_lock:       # käynnistyksessä alkanut haku ensin loppuun
+                    await self.announce_new_competitions()
+                    await self.announce_low_spots()
+                now = self.bot.now()
+                if not await self._to_announce(now):     # jos viesti ei mennyt perille, yritetään huomenna uudelleen
+                    await self.db.set_setting(LAST_ANNOUNCE_KEY, now.isoformat())
             await self.announce_registrations_soon()
         except Exception:
             log.exception("Aamun kisailmoitukset epäonnistuivat")
@@ -726,23 +801,24 @@ class Jobs(commands.Cog):
 
     @tasks.loop(time=dtime(CLUB_MEMBERS_HOUR, 0))
     async def refresh_club_members(self) -> None:
-        try:
-            await self.update_club_members()
-        except Exception:
-            log.exception("Seuran jäsenlistan päivitys epäonnistui")
-        if self.bot.now().weekday() == CLUB_RATINGS_WEEKDAY and self.bot.metrix is not None:
-            # Kerran viikossa kaikkien nykyisten jäsenten ratingit (seuran keskiarvo ja sijat).
+        async with self.metrix_lock:
             try:
-                ids = [i for i in (await self.db.get_setting("club.metrix_members") or "").split(",") if i]
-                await self.update_ratings(ids)
+                await self.update_club_members()
             except Exception:
-                log.exception("Seuran ratingien päivitys epäonnistui")
+                log.exception("Seuran jäsenlistan päivitys epäonnistui")
+            if self.bot.now().weekday() == CLUB_RATINGS_WEEKDAY and self.bot.metrix is not None:
+                # Kerran viikossa kaikkien nykyisten jäsenten ratingit (seuran keskiarvo ja sijat).
+                try:
+                    ids = [i for i in (await self.db.get_setting("club.metrix_members") or "").split(",") if i]
+                    await self.update_ratings(ids)
+                except Exception:
+                    log.exception("Seuran ratingien päivitys epäonnistui")
 
     # ------------------------------------------------------------------ #
     @fetch_competitions.before_loop
     async def _wait_ready_and_catch_up(self) -> None:
         """Ennen ensimmäistä ajastettua hakua: jos tietokanta on tyhjä tai haku on jäänyt väliin
-        (botti kiinni hakupäivänä), haetaan kerran heti käynnistyksessä."""
+        (botti kiinni yöllä), haetaan kerran heti käynnistyksessä."""
         await self.bot.wait_until_ready()
         try:
             if await self.needs_catchup():
@@ -760,7 +836,8 @@ class Jobs(commands.Cog):
             old = not last or self.bot.now() - datetime.fromisoformat(last) > timedelta(hours=CLUB_CATCHUP_HOURS)
             if old and self.bot.config.metrix_club_id:
                 log.info("Seuran jäsenlistan haku jäi väliin: haetaan nyt")
-                await self.update_club_members()
+                async with self.metrix_lock:
+                    await self.update_club_members()
         except Exception:
             log.exception("Käynnistyksen jäsenlistan haku epäonnistui")
 

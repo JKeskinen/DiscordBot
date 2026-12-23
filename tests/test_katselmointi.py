@@ -58,7 +58,7 @@ def test_lists_have_no_arrows(now):
 # T2: kierrosrivit pois listoista, kun pääkisa on listalla
 # --------------------------------------------------------------------------- #
 def _row(id_, name, start, **kw):
-    return SimpleNamespace(id=id_, name=name, start_at=start, **kw)
+    return SimpleNamespace(id=id_, name=name, start_at=start, end_at=None, **kw)
 
 
 def test_drop_event_rounds(now):
@@ -285,13 +285,13 @@ def test_home_weekly_shared():
 # P2: väliin jääneet ajot
 # --------------------------------------------------------------------------- #
 async def test_fetch_catchup_after_missed_slot(db, monkeypatch):
-    friday = datetime(2026, 12, 18, 12, 0, tzinfo=TZ)        # pe, hakuhetki klo 9.30 ohitettu
+    friday = datetime(2026, 12, 18, 12, 0, tzinfo=TZ)        # hakuhetki klo 3 ohitettu
     jobs, bot = make_jobs(db, friday, monkeypatch)
-    await db.set_setting("metrix.last_fetch", datetime(2026, 12, 15, 9, 30, tzinfo=TZ).isoformat())   # ti haku tehty
+    await db.set_setting("metrix.last_fetch", datetime(2026, 12, 17, 3, 0, tzinfo=TZ).isoformat())   # edellisen yön haku tehty
     assert await jobs.needs_catchup()
-    await db.set_setting("metrix.last_fetch", datetime(2026, 12, 18, 9, 31, tzinfo=TZ).isoformat())
+    await db.set_setting("metrix.last_fetch", datetime(2026, 12, 18, 3, 1, tzinfo=TZ).isoformat())
     assert not await jobs.needs_catchup()
-    bot.clock = datetime(2026, 12, 20, 12, 0, tzinfo=TZ)      # su: edellinen hakuhetki pe tehty
+    bot.clock = datetime(2026, 12, 19, 2, 59, tzinfo=TZ)      # seuraava haku vasta klo 3
     assert not await jobs.needs_catchup()
 
 
