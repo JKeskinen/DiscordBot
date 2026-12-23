@@ -56,6 +56,7 @@ def test_home_kind():
     assert kind("Viikkokisat → Ahonkylän Parikisat #2", "Double", Kind.PARIKISA) == "koti_viikkarit"
     assert kind("Ahonkylän viikkarit #1") == "koti_viikkarit"
     assert kind("Lakeus Disc Golf ry SEURANMESTARUUSKISAT", "Weekly") == "koti"
+    assert kind("Lakeus Seuranmestaruuskisat 2027") == "koti"
     assert kind("Amatöörien SM-osakilpailu") == "koti"
     assert kind("Aamun virkku") == kind("Opetan poikia pelaamaan") == ""
 

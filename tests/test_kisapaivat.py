@@ -165,9 +165,11 @@ async def test_end_dates_stop_when_metrix_is_down(db, now, monkeypatch):
 async def test_own_rounds_at_home_course_stay_out(db, now, monkeypatch):
     """Porukan oma kierros kotiradalla (ei tyyppiä Metrixissä) ei tule kalenteriin eikä nettisivulle."""
     jobs, bot = make_jobs(db, now, monkeypatch)
-    rows = [comp("1", "Aamun virkku", now + timedelta(days=5)), comp("2", "Ahonkylän viikkarit #1", now + timedelta(days=6))]
+    rows = [comp("1", "Aamun virkku", now + timedelta(days=5)), comp("2", "Ahonkylän viikkarit #1", now + timedelta(days=6)),
+            comp("3", "Aamun virkku → Kierros 1", now + timedelta(days=5))]
     for r in rows:
         r.course, r.tier = bot.config.home_course, ""
+    rows[2].tier = "Weekly"
     await db.upsert_competitions(rows, now)
     groups, total = await load_groups(db, bot.config, now, now)
-    assert [r.id for r in groups["koti"]] == ["2"] and total == 2
+    assert [r.id for r in groups["koti"]] == ["2"] and total == 3

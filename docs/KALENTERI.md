@@ -4,7 +4,7 @@ Botti pitää ajan tasalla neljää julkista Google-kalenteria. Jokainen voi til
 
 | Kalenteri | Sisältö |
 |---|---|
-| **koti** | Kotiradan kisat (esim. Ahonkylän viikkarit). Kisa, jolla ei ole Metrixissä tyyppiä, jää pois, ellei nimessä ole viikkari, viikkokisa, parikisa tai SM |
+| **koti** | Kotiradan kisat (esim. Ahonkylän viikkarit). Kisa, jolla ei ole Metrixissä tyyppiä, jää pois, ellei nimessä ole viikkari, viikkokisa, parikisa, mestaruuskisa tai SM |
 | **pdga** | Oman maakunnan PDGA-kisat |
 | **viikkarit** | Oman maakunnan muiden ratojen viikko- ja parikisat |
 | **isot** | Isot kisat koko Suomesta: PDGA A-, M-, XM-, ES- ja NT-kisat, SM-kisat ja `BIG_NAMES`-nimet (esim. European Open, Nokia Open) |

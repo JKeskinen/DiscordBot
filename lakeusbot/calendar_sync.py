@@ -78,13 +78,13 @@ def home_kind(row: "CompRow") -> str:
     """Kotiradan kisan ryhmä nettisivulla: "koti_pdga", "koti_viikkarit", "koti" (muu kisa) tai "" (ei näytetä).
 
     Metrixissä kisa ilman tyyppiä on yleensä porukan oma kierros (esim. "Aamun virkku"): se jätetään pois,
-    ellei nimi kerro viikko-, pari- tai SM-kisasta.
+    ellei nimi kerro viikko-, pari-, SM- tai mestaruuskisasta.
     """
     if row.kind == Kind.PDGA:
         return "koti_pdga"
     if row.kind == Kind.PARIKISA or _WEEKLY_RE.search(row.name or ""):
         return "koti_viikkarit"
-    return "koti" if (row.tier or "").strip() or is_big(row) else ""
+    return "koti" if (row.tier or "").strip() or is_big(row) or "mestaruu" in (row.name or "").lower() else ""
 
 
 def category(row: "CompRow", home_course: str, home_region: str, names: tuple[str, ...] = BIG_NAMES) -> str | None:
@@ -121,9 +121,10 @@ async def load_groups(db, cfg, start: datetime, now: datetime) -> tuple[dict[str
     names = tuple(cfg.big_names)
     # Sarjan pääkisa peittäisi koko kesän: sen osakisat ovat kalenterissa omina kisoinaan. Kierrokset ja lohkot
     # pois vain, kun pääkisa itse tulee kalenteriin.
-    events = [r for r in rows if not is_series(r) and category(r, cfg.home_course, cfg.home_region, names)
-              and (not is_home(r, cfg.home_course) or home_kind(r))]
-    return (split(drop_rounds_from(events, start), cfg.home_course, cfg.home_region, names),
+    events = [r for r in rows if not is_series(r) and category(r, cfg.home_course, cfg.home_region, names)]
+    # Porukan oma kierros pois vasta tässä, jotta sen osakierros ei jää listalle ilman pääkisaa
+    shown = [r for r in drop_rounds_from(events, start) if not is_home(r, cfg.home_course) or home_kind(r)]
+    return (split(shown, cfg.home_course, cfg.home_region, names),
             sum(r.start_at >= start for r in rows))
 
 
