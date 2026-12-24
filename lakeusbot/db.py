@@ -212,7 +212,8 @@ CREATE TABLE IF NOT EXISTS raffles (
     ends_at       INTEGER NOT NULL,
     status        TEXT NOT NULL DEFAULT 'open',   -- open | drawn (arvottu, ei vielä ilmoitettu) | done | cancelled
     winner_id     TEXT,
-    participants  INTEGER NOT NULL DEFAULT 0
+    participants  INTEGER NOT NULL DEFAULT 0,
+    members_only  INTEGER NOT NULL DEFAULT 1      -- 1 = vain seuran jäsenet, 0 = kaikki palvelimella olevat
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -397,6 +398,9 @@ class Database:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         self._db = await aiosqlite.connect(self.path)
         await self._db.executescript(SCHEMA)
+        async with self._db.execute("PRAGMA table_info(raffles)") as cur:
+            if "members_only" not in [r[1] for r in await cur.fetchall()]:     # taulu ajalta ennen Jäsenet/Kaikki-valintaa
+                await self._db.execute("ALTER TABLE raffles ADD COLUMN members_only INTEGER NOT NULL DEFAULT 1")
         await self._db.commit()
 
     async def backup_to(self, target: Path) -> None:
@@ -1344,21 +1348,25 @@ class Database:
     # Arvonnat (cogs/raffle.py)
     # ------------------------------------------------------------------ #
     async def add_raffle(self, text: str, creator_id: int, channel_id: int, message_id: int,
-                         ends_at: datetime, now: datetime) -> int:
+                         ends_at: datetime, now: datetime, members_only: bool = True) -> int:
         cur = await self.db.execute(
-            "INSERT INTO raffles(text, creator_id, channel_id, message_id, created_at, ends_at) VALUES(?, ?, ?, ?, ?, ?)",
-            (text, str(creator_id), str(channel_id), str(message_id), _ts(now), _ts(ends_at)),
+            "INSERT INTO raffles(text, creator_id, channel_id, message_id, created_at, ends_at, members_only)"
+            " VALUES(?, ?, ?, ?, ?, ?, ?)",
+            (text, str(creator_id), str(channel_id), str(message_id), _ts(now), _ts(ends_at), int(members_only)),
         )
         await self.db.commit()
         return cur.lastrowid
 
-    async def is_open_raffle(self, message_id: int) -> bool:
-        async with self.db.execute("SELECT 1 FROM raffles WHERE message_id = ? AND status = 'open'", (str(message_id),)) as cur:
+    async def is_open_members_raffle(self, message_id: int) -> bool:
+        """Onko viesti avoin arvonta, joka on vain seuran jäsenille?"""
+        async with self.db.execute(
+            "SELECT 1 FROM raffles WHERE message_id = ? AND status = 'open' AND members_only = 1", (str(message_id),)
+        ) as cur:
             return await cur.fetchone() is not None
 
     async def due_raffles(self, now: datetime) -> list[dict]:
         """Päättyneet arvonnat, joiden voittajaa ei ole vielä ilmoitettu."""
-        keys = ("id", "channel_id", "message_id", "status", "winner_id", "participants")
+        keys = ("id", "channel_id", "message_id", "status", "winner_id", "participants", "members_only")
         async with self.db.execute(
             f"SELECT {', '.join(keys)} FROM raffles WHERE status IN ('open', 'drawn') AND ends_at <= ? ORDER BY ends_at, id",
             (_ts(now),),
