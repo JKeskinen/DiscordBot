@@ -80,7 +80,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/seura lisaa · /seura poista", "hallitse seuran pelaajia (ylläpitäjä)"),
         ("/rataennatys aseta · /rataennatys poista", "syötä vanha rataennätys käsin tai poista käsin syötetyt (ylläpitäjä)"),
         ("/lentonumerot", "tallenna kiekon lentonumerot (ylläpitäjä)"),
-        ("/arvonta", "uusi arvonta seuran jäsenille: kuvaus, päättymisaika ja kanava (ylläpitäjä)"),
+        ("/arvonta", "uusi arvonta seuran jäsenille: lomake, esikatselu ja julkaisu (ylläpitäjä)"),
         ("/infopaketti", "lähetä kanavalle infopaketti toiminnoista ja säännöistä (ylläpitäjä)"),
     ]),
 ]

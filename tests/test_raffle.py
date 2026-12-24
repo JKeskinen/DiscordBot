@@ -1,5 +1,6 @@
 """Arvonnat. Komento, lomake, reaktiot ja arvonta ajetaan oikealla discord.py:llä, vain Discordin palvelin on korvattu."""
 import asyncio
+import io
 import json
 import sqlite3
 from dataclasses import replace
@@ -7,13 +8,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+import aiohttp
 import discord
 import pytest
 from discord import app_commands
 from discord.webhook.async_ import AsyncWebhookAdapter
+from PIL import Image
 
 from lakeusbot.bot import LakeusBot
-from lakeusbot.cogs.raffle import Raffles
+from lakeusbot.cogs.raffle import INTRO, Raffles
 from lakeusbot.config import Config
 from lakeusbot.dates import parse_deadline
 
@@ -51,6 +54,17 @@ class FakeDiscord:
         self.messages, self.reactions, self.dms, self.responses = {}, {}, [], []
         self.fail: dict[tuple[str, str], int] = {}
         self.next_id = 1000
+        self.cdn = b""
+        self.shown = {}                          # esikatselu sellaisena kuin käyttäjä sen näkee
+
+    def preview(self):
+        return {"id": "5", "channel_id": str(HERE), "author": user_data(BOT, True), "content": self.shown.get("content") or "",
+                "timestamp": "2026-12-24T10:00:00+00:00", "edited_timestamp": None, "tts": False, "mention_everyone": False,
+                "mentions": [], "mention_roles": [], "attachments": [], "embeds": self.shown.get("embeds") or [], "pinned": False,
+                "type": 0, "flags": 64}
+
+    async def get_from_cdn(self, _url):
+        return self.cdn
 
     def member(self, uid):
         return {"user": user_data(uid, uid == BOT), "roles": [str(r) for r in self.members[uid]], "joined_at": "2026-01-01T00:00:00+00:00",
@@ -125,10 +139,11 @@ class FakeDiscord:
             payload = json.loads(next(p for p in multipart if p["name"] == "payload_json")["value"])
         self.responses.append(payload)
         if "/callback" in route.path:
+            if payload["type"] == 7:
+                self.shown = {**self.shown, **payload["data"]}
             return {"interaction": {"id": "1", "type": 2}}
-        return {"id": "1", "channel_id": str(HERE), "author": user_data(BOT, True), "content": payload.get("content", ""),
-                "timestamp": "2026-12-24T10:00:00+00:00", "edited_timestamp": None, "tts": False, "mention_everyone": False,
-                "mentions": [], "mention_roles": [], "attachments": [], "embeds": [], "pinned": False, "type": 0}
+        self.shown = {**self.shown, **payload}
+        return self.preview()
 
 
 def _unquote(text):
@@ -146,6 +161,7 @@ async def env(monkeypatch):
     bot.clock = NOW
     monkeypatch.setattr(bot, "now", lambda: bot.clock)
     monkeypatch.setattr(bot.http, "request", fake.request)
+    monkeypatch.setattr(bot.http, "get_from_cdn", fake.get_from_cdn)
     monkeypatch.setattr(AsyncWebhookAdapter, "request", fake.webhook)
     state = bot._connection
     state.user = discord.ClientUser(state=state, data=user_data(BOT, True))
@@ -169,36 +185,73 @@ async def env(monkeypatch):
     await bot.close()
 
 
-async def interact(env, kind, data):
-    """Discordin lähettämä tapahtuma: 2 = komento, 4 = ehdotukset, 5 = lomake."""
+async def interact(env, kind, data, message=False):
+    """Discordin lähettämä tapahtuma: 2 = komento, 3 = nappi, 5 = lomake. message = esikatselusta lähtöisin."""
     before = asyncio.all_tasks()
     env.fake.next_id += 1
+    extra = {"message": env.fake.preview()} if message else {}
     env.state.parse_interaction_create({
         "id": str(env.fake.next_id), "application_id": str(BOT), "type": kind, "token": "t", "version": 1, "data": data,
         "guild_id": str(GUILD), "channel": {"id": str(HERE), "type": 0, "name": "komennot", "position": 1, "guild_id": str(GUILD),
                                             "permissions": ALL},
         "member": {**env.fake.member(OWNER), "permissions": ALL}, "locale": "fi", "app_permissions": ALL, "entitlements": [],
-        "authorizing_integration_owners": {}, "attachment_size_limit": 1000, "context": 0})
-    await asyncio.gather(*(asyncio.all_tasks() - before))
+        "authorizing_integration_owners": {}, "attachment_size_limit": 1000, "context": 0, **extra})
+    # Napit ajetaan omina tehtävinään, ja näkymän ajastimet jäävät odottamaan: odotetaan vain komentojen tehtäviä.
+    for _ in range(20):
+        tasks = [t for t in asyncio.all_tasks() - before if "timeout" not in t.get_coro().__qualname__]
+        if not tasks:
+            return
+        await asyncio.gather(*tasks)
 
 
-async def command(env, paattyy, channel=None, kind=2):
-    options = [{"name": "paattyy", "type": 3, "value": paattyy, "focused": kind == 4}]
-    resolved = {}
-    if channel:
-        options.append({"name": "kanava", "type": 7, "value": str(channel)})
-        resolved = {"channels": {str(channel): {"id": str(channel), "type": 0, "name": "yleinen", "permissions": ALL}}}
-    await interact(env, kind, {"id": "7", "name": "arvonta", "type": 1, "options": options, "resolved": resolved})
+def fields(modal):
+    return {c["label"]: c["component"] for c in modal["components"]}
+
+
+async def fill(env, text, when=None, channel=None, image=None, message=False):
+    """Täyttää viimeksi avatun lomakkeen kuten käyttäjä: tyhjäksi jätetty kohta pitää valmiin arvon."""
+    modal = env.fake.responses[-1]["data"]
+    form = fields(modal)
+    where = str(channel) if channel else form["Kanava"]["default_values"][0]["id"]
+    values = {"Kuvaus": {"value": text}, "Päättyy": {"value": when or form["Päättyy"]["value"]},
+              "Kanava": {"values": [where]}, "Kuva (valinnainen)": {"values": ["77"] if image else []}}
+    resolved = {"channels": {where: {"id": where, "type": 0, "name": "x", "permissions": ALL}}}
+    if image:
+        env.fake.cdn = image
+        resolved["attachments"] = {"77": {"id": "77", "filename": "IMG_1.jpg", "size": len(image), "content_type": "image/jpeg",
+                                          "url": "https://cdn.discordapp.com/a", "proxy_url": "https://cdn.discordapp.com/a"}}
+    await interact(env, 5, {"custom_id": modal["custom_id"], "resolved": resolved, "components": [
+        {"type": 18, "id": n, "component": {"type": form[label]["type"], "id": 10 + n, "custom_id": form[label]["custom_id"], **v}}
+        for n, (label, v) in enumerate(values.items())]}, message=message)
+    return env.fake.responses[-1]
+
+
+async def command(env):
+    await interact(env, 2, {"id": "7", "name": "arvonta", "type": 1})
     return env.fake.responses[-1]["data"]
 
 
-async def create(env, text="Destroyer, tähtimuovi\nNouto Ahonkylästä", paattyy="31.12.2026 klo 20:00", channel=GENERAL):
-    modal = await command(env, paattyy, channel)
-    assert modal["title"] == "Uusi arvonta"
-    row = modal["components"][0]
-    field = row["components"][0]
-    await interact(env, 5, {"custom_id": modal["custom_id"], "components": [
-        {"type": 1, "id": 1, "components": [{"type": 4, "id": 2, "custom_id": field["custom_id"], "value": text}]}]})
+def buttons(response):
+    return {b["label"]: b for row in response.get("components") or [] for b in row["components"]}
+
+
+async def press(env, label, response=None):
+    button = buttons(response or env.fake.shown)[label]
+    assert not button["disabled"]
+    await interact(env, 3, {"custom_id": button["custom_id"], "component_type": 2}, message=True)
+    return env.fake.responses[-1]
+
+
+def picture():
+    out = io.BytesIO()
+    Image.new("RGB", (40, 30), "green").save(out, "JPEG")
+    return out.getvalue()
+
+
+async def create(env, text="Destroyer, tähtimuovi\nNouto Ahonkylästä", when="31.12.2026 klo 20:00", channel=GENERAL, image=None):
+    await command(env)
+    await fill(env, text, when, channel, image)
+    await press(env, "Julkaise")
     return max(env.fake.messages, default=None)
 
 
@@ -231,9 +284,11 @@ async def test_whole_raffle(env):
     post = env.fake.messages[mid]
     assert post["channel_id"] == str(GENERAL)
     embed = post["embeds"][0]
-    assert embed["description"] == "Destroyer, tähtimuovi\nNouto Ahonkylästä" and "CLUB" in embed["footer"]["text"]
+    assert embed["title"] == "ARVONTA!" and "CLUB" in embed["footer"]["text"]
+    assert embed["description"] == ("Reagoi viestiin osallistuaksesi arvontaan. Onnea kaikille!\n\n"
+                                    "Destroyer, tähtimuovi\nNouto Ahonkylästä")
     end = int(datetime(2026, 12, 31, 20, tzinfo=TZ).timestamp())
-    assert embed["fields"][1]["value"] == f"<t:{end}:f> (<t:{end}:R>)"
+    assert embed["fields"][0]["value"] == f"<t:{end}:f> (<t:{end}:R>)"
     assert f"channels/{GUILD}/{GENERAL}/{mid}" in env.fake.responses[-1]["content"]
     assert env.fake.reactions == {(mid, "🎟️"): ([BOT], [])}
 
@@ -260,7 +315,7 @@ async def test_whole_raffle(env):
     assert result["channel_id"] == str(GENERAL) and result["_sent"]["message_reference"]["message_id"] == mid
     assert result["_sent"]["allowed_mentions"]["parse"] == ["users"]
     closed = env.fake.messages[mid]["embeds"][0]
-    assert closed["title"] == "🎁 Arvonta päättynyt" and closed["description"] == embed["description"]
+    assert closed["title"] == "Arvonta päättynyt" and closed["description"] == "Destroyer, tähtimuovi\nNouto Ahonkylästä"
     assert [f["value"] for f in closed["fields"]] == [f"<@{winner}>", "2"] and "footer" not in closed
     total = len(env.fake.messages)
     await tick(env)
@@ -339,33 +394,176 @@ async def test_member_lookup_error_does_not_drop_anyone(env):
     assert await status(env) == [("done", "201", 1)]
 
 
+async def test_menu_opens_without_options(env):
+    """Pelkkä /arvonta ja Enter: lomakkeessa on kaikki kohdat, aika ja kanava valmiina."""
+    assert Raffles.arvonta.parameters == []
+    modal = await command(env)
+    form = fields(modal)
+    assert modal["title"] == "Uusi arvonta" and list(form) == ["Kuvaus", "Päättyy", "Kanava", "Kuva (valinnainen)"]
+    assert form["Päättyy"]["value"] == "31.12.2026 klo 20:00"
+    assert form["Kanava"]["default_values"] == [{"id": HERE, "type": "channel"}]
+    shown = await fill(env, "Kiekko")
+    assert list(buttons(shown)) == ["Julkaise", "Muokkaa", "Peruuta"] and f"<#{HERE}>" in shown["content"]
+    assert not env.fake.messages                 # mitään ei julkaista ennen painallusta
+    await press(env, "Julkaise")
+    assert env.fake.messages[max(env.fake.messages)]["channel_id"] == str(HERE)
+
+
+async def test_text_and_image_in_same_message(env):
+    """Kuvaus ja kuva ovat samassa viestissä esikatselussa, kanavalla ja arvonnan päätyttyä."""
+    await command(env)
+    shown = await fill(env, "Rivi 1\nRivi 2", channel=GENERAL, image=picture())
+    assert "Poista kuva" in buttons(shown) and shown["embeds"][0]["image"]["url"] == "attachment://arvonta.jpg"
+    await press(env, "Julkaise")
+    mid = max(env.fake.messages)
+    post = env.fake.messages[mid]
+    assert post["embeds"] == shown["embeds"] and post["_sent"]["files"] == 1
+    assert post["embeds"][0]["description"] == f"{INTRO}\n\nRivi 1\nRivi 2"
+    await tick(env)
+    closed = env.fake.messages[mid]["embeds"][0]
+    assert closed["description"] == "Rivi 1\nRivi 2" and closed["image"] == post["embeds"][0]["image"]
+
+
+async def test_edit_keeps_everything_and_remove_image(env):
+    await command(env)
+    await fill(env, "Kiekko", "1.1.2027 klo 12", GENERAL, picture())
+    modal = (await press(env, "Muokkaa"))["data"]
+    form = fields(modal)
+    assert (form["Kuvaus"]["value"], form["Päättyy"]["value"]) == ("Kiekko", "1.1.2027 klo 12")
+    assert form["Kanava"]["default_values"][0]["id"] == GENERAL
+    shown = await fill(env, "Kaksi kiekkoa", message=True)
+    assert "Kaksi kiekkoa" in shown["embeds"][0]["description"] and "image" in shown["embeds"][0]
+    shown = await press(env, "Poista kuva")
+    assert "image" not in shown["embeds"][0] and "Poista kuva" not in buttons(shown)
+    await press(env, "Julkaise")
+    assert len(env.fake.messages) == 1 and env.fake.messages[max(env.fake.messages)]["_sent"]["files"] == 0
+
+
+async def test_old_buttons_wait_while_image_loads(env):
+    """Julkaise tai Peruuta kesken kuvan haun ei julkaise vanhaa versiota eikä sotke esikatselua."""
+    await command(env)
+    await fill(env, "Vanha")
+    old = dict(env.fake.shown)
+    await press(env, "Muokkaa")
+    ready = asyncio.Event()
+    data = picture()
+
+    async def slow(_url):
+        await ready.wait()
+        return data
+    env.bot.http.get_from_cdn = slow
+    saving = asyncio.create_task(fill(env, "Uusi", image=data, message=True))
+    await asyncio.sleep(0.05)
+    for label in ("Julkaise", "Peruuta"):
+        assert "käsitellään parhaillaan" in (await press(env, label, old))["data"]["content"]
+    ready.set()
+    await saving
+    assert not env.fake.messages and "Uusi" in env.fake.shown["embeds"][0]["description"]
+    await press(env, "Julkaise")
+    assert env.fake.messages[max(env.fake.messages)]["_sent"]["files"] == 1
+
+
+async def test_failed_edit_publishes_what_preview_shows(env, monkeypatch):
+    await command(env)
+    await fill(env, "Vanha")
+    old = dict(env.fake.shown)
+    real = env.fake.webhook
+
+    async def broken(_adapter, route, *args, **kw):
+        if route.method == "PATCH":
+            env.fake.error(500)
+        return await real(route, *args, **kw)
+    await press(env, "Muokkaa")
+    monkeypatch.setattr(AsyncWebhookAdapter, "request", broken)
+    await fill(env, "Uusi", image=picture(), message=True)
+    monkeypatch.setattr(AsyncWebhookAdapter, "request", real)
+    await press(env, "Julkaise", old)
+    post = env.fake.messages[max(env.fake.messages)]
+    assert "Vanha" in post["embeds"][0]["description"] and post["_sent"]["files"] == 0
+
+
+async def test_channel_is_required(env):
+    modal = await command(env)
+    form = fields(modal)
+    assert form["Kanava"]["required"] is True
+    await interact(env, 5, {"custom_id": modal["custom_id"], "components": [
+        {"type": 18, "id": 1, "component": {"type": c["type"], "id": 2, "custom_id": c["custom_id"], **v}}
+        for c, v in zip(form.values(), ({"value": "Kiekko"}, {"value": "31.12.2026"}, {"values": []}, {"values": []}))]})
+    assert "Valitse kanava" in env.fake.shown["content"]
+
+
+async def test_lost_connection_after_publishing_does_not_duplicate(env):
+    real = env.fake.request
+
+    async def broken(route, **kw):
+        if route.method == "PUT":
+            raise aiohttp.ServerDisconnectedError
+        return await real(route, **kw)
+    env.bot.http.request = broken
+    await create(env)
+    assert "Arvonta on julkaistu" in env.fake.shown["content"] and len(await status(env)) == 1
+
+
+async def test_only_newest_preview_times_out(env):
+    await command(env)
+    await fill(env, "Kiekko")
+    old = env.bot._connection._view_store._views
+    first = next(iter({id(v.view): v.view for d in old.values() for v in d.values()}.values()))
+    await press(env, "Muokkaa")
+    await fill(env, "Kiekko 2", message=True)
+    assert first.is_finished()
+
+
 @pytest.mark.parametrize("when, text", [
     ("joskus", "31.12.2026 klo 20:00"), ("23.12.2026", "on jo mennyt"), ("23.12.", "yli 180 päivän")])
-async def test_bad_time(env, when, text):
-    assert text in (await command(env, when))["content"]
+async def test_bad_time_can_be_fixed(env, when, text):
+    await command(env)
+    shown = await fill(env, "Kiekko", when, GENERAL)
+    assert text in shown["content"] and buttons(shown)["Julkaise"]["disabled"]
+    assert fields((await press(env, "Muokkaa"))["data"])["Päättyy"]["value"] == when
+    shown = await fill(env, "Kiekko", "5.1.2027 klo 0:00", message=True)
+    assert "⚠️" not in shown["content"]
+    assert "ti 5.1.2027 klo 0:00" in (await press(env, "Julkaise"))["content"]
+
+
+async def test_time_passes_during_preview(env):
+    await command(env)
+    await fill(env, "Kiekko", "24.12.2026 klo 12:05")
+    env.bot.clock = NOW + timedelta(minutes=6)
+    assert "on jo mennyt" in (await press(env, "Julkaise"))["content"] and not env.fake.messages
 
 
 async def test_missing_role_and_permission(env):
     env.guild.get_channel(GENERAL)._overwrites = [discord.abc._Overwrites(
         {"id": str(EVERYONE), "type": 0, "allow": "0", "deny": str(discord.Permissions(add_reactions=True).value)})]
-    assert "Lisää reaktioita" in (await command(env, "31.12.2026", GENERAL))["content"]
+    await command(env)
+    shown = await fill(env, "Kiekko", channel=GENERAL)
+    assert "Lisää reaktioita" in shown["content"] and buttons(shown)["Julkaise"]["disabled"]
     env.guild._roles.pop(CLUB)
-    assert "ei löydy roolia CLUB" in (await command(env, "31.12.2026", HERE))["content"]
+    await command(env)
+    assert "ei löydy roolia CLUB" in (await fill(env, "Kiekko"))["content"]
 
 
-async def test_default_channel_and_suggestions(env):
-    mid = await create(env, channel=None)
-    assert env.fake.messages[mid]["channel_id"] == str(HERE)
-    choices = (await command(env, "", kind=4))["choices"]
-    assert choices[0] == {"name": "pe 25.12.2026 klo 20:00", "value": "25.12.2026 klo 20:00"} and len(choices) == 4
-    assert [c["value"] for c in (await command(env, "31.12. klo 18", kind=4))["choices"]] == ["31.12.2026 klo 18:00"]
-    assert (await command(env, "31", kind=4))["choices"] == []
+async def test_broken_image_and_cancel(env):
+    await command(env)
+    shown = await fill(env, "Kiekko", image=b"ei kuva")
+    assert "Kuvaa ei voitu avata" in shown["content"] and "Kiekko" in shown["embeds"][0]["description"]
+    await press(env, "Muokkaa")
+    form = env.fake.responses[-1]
+    await press(env, "Peruuta")
+    assert env.fake.shown["content"] == "Peruttu. Arvontaa ei julkaistu."
+    env.fake.responses.append(form)              # lomake jäi auki, kun arvonta peruttiin
+    assert "jo julkaistu tai peruttu" in (await fill(env, "Kiekko", message=True))["data"]["content"]
+    assert not env.fake.messages and await status(env) == []
 
 
-async def test_failed_publish_returns_text(env):
+async def test_failed_publish_keeps_preview(env):
     env.fake.fail[("POST", "/channels/{channel_id}/messages")] = 500
     await create(env, text="Pitkä kuvaus")
-    assert "Pitkä kuvaus" in env.fake.responses[-1]["content"] and await status(env) == []
+    assert "Julkaisu epäonnistui" in env.fake.shown["content"] and await status(env) == []
+    env.fake.fail.clear()
+    await press(env, "Julkaise")
+    assert "Pitkä kuvaus" in env.fake.messages[max(env.fake.messages)]["embeds"][0]["description"]
 
 
 async def test_unsaved_raffle_is_removed(env, monkeypatch):
@@ -374,7 +572,7 @@ async def test_unsaved_raffle_is_removed(env, monkeypatch):
         raise sqlite3.OperationalError("database is locked")
     monkeypatch.setattr(env.bot.db, "add_raffle", broken)
     await create(env, text="Pitkä kuvaus")
-    assert not env.fake.messages and "Pitkä kuvaus" in env.fake.responses[-1]["content"]
+    assert not env.fake.messages and "Pitkä kuvaus" in env.fake.shown["embeds"][0]["description"]
 
 
 async def test_reaction_listing_404_is_not_cancellation(env):
@@ -410,20 +608,6 @@ async def test_winner_is_announced_once_when_saving_fails(env, monkeypatch):
     await tick(env)
     posts = [m for m in env.fake.messages.values() if m["content"].startswith("Arvonta päättyi")]
     assert len(posts) == 1 and (await status(env))[0][0] == "done"
-
-
-async def test_midnight_is_shown(env):
-    assert (await command(env, "5.1.2027 klo 0:00", kind=4))["choices"][0]["name"] == "ti 5.1.2027 klo 0:00"
-
-
-async def test_image(env):
-    async def to_file(filename):
-        import io
-        return discord.File(io.BytesIO(b"x"), filename=filename)
-    image = SimpleNamespace(content_type="image/jpeg", to_file=to_file)
-    await env.cog.publish(env.guild.get_channel(GENERAL), "Kiekko", NOW + timedelta(days=1), OWNER, image)
-    post = env.fake.messages[max(env.fake.messages)]
-    assert post["embeds"][0]["image"]["url"] == "attachment://arvonta.jpg" and post["_sent"]["files"] == 1
 
 
 def test_only_admins_see_command():
