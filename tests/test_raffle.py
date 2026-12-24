@@ -19,6 +19,7 @@ from lakeusbot.bot import LakeusBot
 from lakeusbot.cogs.raffle import INTRO, Raffles
 from lakeusbot.config import Config
 from lakeusbot.dates import parse_deadline
+from lakeusbot.db import Database
 
 from .conftest import TZ
 
@@ -208,12 +209,13 @@ def fields(modal):
     return {c["label"]: c["component"] for c in modal["components"]}
 
 
-async def fill(env, text, when=None, channel=None, image=None, message=False):
+async def fill(env, text, when=None, channel=None, image=None, message=False, who=None):
     """Täyttää viimeksi avatun lomakkeen kuten käyttäjä: tyhjäksi jätetty kohta pitää valmiin arvon."""
     modal = env.fake.responses[-1]["data"]
     form = fields(modal)
     where = str(channel) if channel else form["Kanava"]["default_values"][0]["id"]
     values = {"Kuvaus": {"value": text}, "Päättyy": {"value": when or form["Päättyy"]["value"]},
+              "Osallistujat": {"value": who or next(o["value"] for o in form["Osallistujat"]["options"] if o.get("default"))},
               "Kanava": {"values": [where]}, "Kuva (valinnainen)": {"values": ["77"] if image else []}}
     resolved = {"channels": {where: {"id": where, "type": 0, "name": "x", "permissions": ALL}}}
     if image:
@@ -248,9 +250,9 @@ def picture():
     return out.getvalue()
 
 
-async def create(env, text="Destroyer, tähtimuovi\nNouto Ahonkylästä", when="31.12.2026 klo 20:00", channel=GENERAL, image=None):
+async def create(env, text="Destroyer, tähtimuovi\nNouto Ahonkylästä", when="31.12.2026 klo 20:00", channel=GENERAL, image=None, who=None):
     await command(env)
-    await fill(env, text, when, channel, image)
+    await fill(env, text, when, channel, image, who=who)
     await press(env, "Julkaise")
     return max(env.fake.messages, default=None)
 
@@ -284,11 +286,10 @@ async def test_whole_raffle(env):
     post = env.fake.messages[mid]
     assert post["channel_id"] == str(GENERAL)
     embed = post["embeds"][0]
-    assert embed["title"] == "ARVONTA!" and "CLUB" in embed["footer"]["text"]
+    assert embed["title"] == "ARVONTA!" and "fields" not in embed
+    assert embed["footer"]["text"] == "Päättyy to 31.12.2026 klo 20:00"
     assert embed["description"] == ("Reagoi viestiin osallistuaksesi arvontaan. Onnea kaikille!\n\n"
                                     "Destroyer, tähtimuovi\nNouto Ahonkylästä")
-    end = int(datetime(2026, 12, 31, 20, tzinfo=TZ).timestamp())
-    assert embed["fields"][0]["value"] == f"<t:{end}:f> (<t:{end}:R>)"
     assert f"channels/{GUILD}/{GENERAL}/{mid}" in env.fake.responses[-1]["content"]
     assert env.fake.reactions == {(mid, "🎟️"): ([BOT], [])}
 
@@ -301,7 +302,8 @@ async def test_whole_raffle(env):
     await reacted(env, mid, 204)
     await reacted(env, mid, 205)
     assert not any(203 in n + b for n, b in env.fake.reactions.values())
-    assert [uid for uid, _ in env.fake.dms] == [203] and "/pelaaja linkita" in env.fake.dms[0][1]
+    assert env.fake.dms == [(203, "Tämä arvonta on seuran jäsenille. Jos olet jäsen, linkitä Metrix-numerosi komennolla "
+                                  "/pelaaja linkita ja reagoi sitten uudelleen.")]
     env.fake.members[204] = []                   # rooli poistui ennen arvontaa
     del env.fake.members[205]                    # lähti palvelimelta
 
@@ -311,12 +313,12 @@ async def test_whole_raffle(env):
     state, winner, count = (await status(env))[0]
     assert (state, count) == ("done", 2) and winner in ("201", "202")
     result = env.fake.messages[max(env.fake.messages)]
-    assert result["content"] == f"🎉 Arvonnan voittaja on <@{winner}>, onnea! Arvonnassa oli mukana 2 seuran jäsentä."
+    assert result["content"] == f"🎉 Voittaja on <@{winner}>. Onnea!"
     assert result["channel_id"] == str(GENERAL) and result["_sent"]["message_reference"]["message_id"] == mid
     assert result["_sent"]["allowed_mentions"]["parse"] == ["users"]
     closed = env.fake.messages[mid]["embeds"][0]
-    assert closed["title"] == "Arvonta päättynyt" and closed["description"] == "Destroyer, tähtimuovi\nNouto Ahonkylästä"
-    assert [f["value"] for f in closed["fields"]] == [f"<@{winner}>", "2"] and "footer" not in closed
+    assert closed["title"] == "ARVONTA PÄÄTTYNYT" and closed["description"] == "Destroyer, tähtimuovi\nNouto Ahonkylästä"
+    assert not closed.get("fields") and "footer" not in closed
     total = len(env.fake.messages)
     await tick(env)
     assert len(env.fake.messages) == total       # ei toista arvontaa
@@ -348,8 +350,49 @@ async def test_no_participants(env):
     mid = await create(env)
     await tick(env)
     assert await status(env) == [("done", None, 0)]
-    assert "ei ollut yhtään seuran jäsentä" in env.fake.messages[max(env.fake.messages)]["content"]
-    assert env.fake.messages[mid]["embeds"][0]["fields"][0]["value"] == "Ei osallistujia"
+    assert env.fake.messages[max(env.fake.messages)]["content"] == "Arvontaan ei tullut osallistujia."
+    assert env.fake.messages[mid]["embeds"][0]["title"] == "ARVONTA PÄÄTTYNYT"
+
+
+async def test_open_for_everyone(env):
+    """Kaikki: rooli ei ratkaise, eikä kenenkään reaktiota poisteta. Toimii myös ilman CLUB-roolia."""
+    env.guild._roles.pop(CLUB)
+    mid = await create(env, who="kaikki")
+    assert env.fake.messages[mid]["embeds"][0]["footer"]["text"] == "Päättyy to 31.12.2026 klo 20:00"
+    env.fake.members |= {201: [CLUB], 202: [], 203: []}
+    for uid in (201, 202, 203):
+        await reacted(env, mid, uid)
+    assert not env.fake.dms and env.fake.reactions[(mid, "🎟️")][0] == [BOT, 201, 202, 203]
+    del env.fake.members[203]                    # lähti palvelimelta
+    await tick(env)
+    state, winner, count = (await status(env))[0]
+    assert (state, count) == ("done", 2) and winner in ("201", "202")
+
+
+async def test_edit_remembers_participants(env):
+    form = fields(await command(env))
+    assert [(o["label"], o.get("default", False)) for o in form["Osallistujat"]["options"]] == [("Jäsenet", True), ("Kaikki", False)]
+    await fill(env, "Kiekko", who="kaikki")
+    form = fields((await press(env, "Muokkaa"))["data"])
+    assert [o.get("default", False) for o in form["Osallistujat"]["options"]] == [False, True]
+    assert env.fake.shown["content"].endswith("Osallistujat: Kaikki")
+    assert (await fill(env, "Kiekko", message=True, who="jasenet"))["content"].endswith("Osallistujat: Jäsenet")
+
+
+async def test_old_database_gets_new_column(tmp_path):
+    """Tietokanta PR 132:n ajalta: avoin arvonta säilyy ja on vain jäsenille."""
+    path = tmp_path / "vanha.sqlite3"
+    with sqlite3.connect(path) as old:
+        old.execute("CREATE TABLE raffles (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, creator_id TEXT NOT NULL,"
+                    " channel_id TEXT NOT NULL, message_id TEXT NOT NULL, created_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,"
+                    " status TEXT NOT NULL DEFAULT 'open', winner_id TEXT, participants INTEGER NOT NULL DEFAULT 0)")
+        old.execute("INSERT INTO raffles(text, creator_id, channel_id, message_id, created_at, ends_at) VALUES('x', '1', '2', '3', 0, 0)")
+    old.close()
+    for _ in range(2):                           # toinen avaus ei yritä lisätä saraketta uudelleen
+        db = Database(path, TZ)
+        await db.open()
+        assert (await db.due_raffles(NOW))[0]["members_only"] == 1 and await db.is_open_members_raffle(3)
+        await db.close()
 
 
 async def test_deleted_message_cancels(env):
@@ -399,7 +442,7 @@ async def test_menu_opens_without_options(env):
     assert Raffles.arvonta.parameters == []
     modal = await command(env)
     form = fields(modal)
-    assert modal["title"] == "Uusi arvonta" and list(form) == ["Kuvaus", "Päättyy", "Kanava", "Kuva (valinnainen)"]
+    assert modal["title"] == "Uusi arvonta" and list(form) == ["Kuvaus", "Päättyy", "Kanava", "Osallistujat", "Kuva (valinnainen)"]
     assert form["Päättyy"]["value"] == "31.12.2026 klo 20:00"
     assert form["Kanava"]["default_values"] == [{"id": HERE, "type": "channel"}]
     shown = await fill(env, "Kiekko")
@@ -488,7 +531,7 @@ async def test_channel_is_required(env):
     assert form["Kanava"]["required"] is True
     await interact(env, 5, {"custom_id": modal["custom_id"], "components": [
         {"type": 18, "id": 1, "component": {"type": c["type"], "id": 2, "custom_id": c["custom_id"], **v}}
-        for c, v in zip(form.values(), ({"value": "Kiekko"}, {"value": "31.12.2026"}, {"values": []}, {"values": []}))]})
+        for c, v in zip(form.values(), ({"value": "Kiekko"}, {"value": "31.12.2026"}, {"values": []}, {"value": "jasenet"}, {"values": []}))]})
     assert "Valitse kanava" in env.fake.shown["content"]
 
 
@@ -606,7 +649,7 @@ async def test_winner_is_announced_once_when_saving_fails(env, monkeypatch):
     await tick(env)
     monkeypatch.setattr(env.bot.db, "set_raffle_status", real)
     await tick(env)
-    posts = [m for m in env.fake.messages.values() if m["content"].startswith("Arvonta päättyi")]
+    posts = [m for m in env.fake.messages.values() if m["content"].startswith("Arvontaan ei tullut")]
     assert len(posts) == 1 and (await status(env))[0][0] == "done"
 
 

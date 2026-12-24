@@ -1,14 +1,15 @@
 """Arvonnat Discordissa.
 
-    /arvonta     lomake (kuvaus, päättymisaika, kanava ja kuva) → esikatselu → Julkaise   (ylläpitäjä)
+    /arvonta     lomake (kuvaus, aika, kanava, osallistujat ja kuva) → esikatselu → Julkaise   (ylläpitäjä)
 
 Esikatselu näkyy vain komennon käyttäjälle, kuten uutisissa (cogs/news.py). Arvonta julkaistaan valitulla kanavalla
 (oletus: kanava, jolla komento annettiin) vakiotekstillä (TITLE, INTRO), ja botti lisää viestiin valmiin reaktion.
 
-Arvontaan osallistuu reagoimalla viestiin millä tahansa emojilla. Mukana ovat vain vahvistetut seuran
-jäsenet eli CLUB-roolin saaneet (cogs/club.py). Jokaisella on yksi arpa, vaikka reaktioita olisi useita.
-Jos joku muu reagoi, botti poistaa reaktion (tarvitsee oikeuden "Hallitse viestejä") ja kertoo
-yksityisviestillä, miten mukaan pääsee. Rooli tarkistetaan uudelleen arvontahetkellä.
+Arvontaan osallistuu reagoimalla viestiin millä tahansa emojilla. Jokaisella on yksi arpa, vaikka reaktioita
+olisi useita. Osallistujat valitaan lomakkeessa: Jäsenet = vahvistetut seuran jäsenet eli CLUB-roolin saaneet
+(cogs/club.py), Kaikki = kaikki palvelimella olevat.
+Jos jäsenten arvontaan reagoi joku muu, botti poistaa reaktion (tarvitsee oikeuden "Hallitse viestejä") ja
+kertoo yksityisviestillä, miten mukaan pääsee. Rooli tarkistetaan uudelleen arvontahetkellä.
 
 Kun aika päättyy, botti arpoo voittajan ja ilmoittaa hänet samalla kanavalla. Voittaja tallennetaan ennen
 ilmoitusta, joten arvontaa ei tehdä kahdesti, vaikka botti käynnistyisi välissä uudelleen. Jos botti on
@@ -61,32 +62,26 @@ def time_text(dt: datetime) -> str:
     return f"{fmt_date(dt, with_time=False)} klo {dt.hour}:{dt.minute:02d}"
 
 
-def raffle_embed(text: str, ends_at: datetime | None, role: str) -> discord.Embed:
+def raffle_embed(text: str, ends_at: datetime | None) -> discord.Embed:
     embed = discord.Embed(title=TITLE, description=f"{INTRO}\n\n{text}", color=COLOR_OPEN)
     if ends_at:
-        embed.add_field(name="Päättyy", value=f"{discord.utils.format_dt(ends_at, 'f')} ({discord.utils.format_dt(ends_at, 'R')})")
-    embed.set_footer(text=f"Mukana arvonnassa ovat vahvistetut seuran jäsenet ({role}-rooli).")
+        embed.set_footer(text=f"Päättyy {time_text(ends_at)}")
     return embed
 
 
-def closed_embed(embed: discord.Embed, winner_id: str | None, participants: int) -> discord.Embed:
-    """Sama viesti arvonnan jälkeen: kuvaus ja kuva jäävät, osallistumisohjeen tilalle tulee tulos."""
+def closed_embed(embed: discord.Embed) -> discord.Embed:
+    """Sama viesti arvonnan jälkeen: vain otsikko, kuvaus ja kuva. Voittaja kerrotaan omassa viestissään."""
     done = embed.copy()
-    done.title = "Arvonta päättynyt"
+    done.title = "ARVONTA PÄÄTTYNYT"
     done.description = (embed.description or "").removeprefix(INTRO).strip()
     done.color = COLOR_DONE
     done.clear_fields()
-    done.add_field(name="Voittaja", value=f"<@{winner_id}>" if winner_id else "Ei osallistujia", inline=True)
-    done.add_field(name="Osallistujia", value=str(participants), inline=True)
     done.remove_footer()
     return done
 
 
-def result_text(winner_id: str | None, participants: int) -> str:
-    if not winner_id:
-        return "Arvonta päättyi. Mukana ei ollut yhtään seuran jäsentä, joten voittajaa ei arvottu."
-    count = "1 seuran jäsen" if participants == 1 else f"{participants} seuran jäsentä"
-    return f"🎉 Arvonnan voittaja on <@{winner_id}>, onnea! Arvonnassa oli mukana {count}."
+def result_text(winner_id: str | None) -> str:
+    return f"🎉 Voittaja on <@{winner_id}>. Onnea!" if winner_id else "Arvontaan ei tullut osallistujia."
 
 
 def missing_permissions(channel: discord.TextChannel | discord.Thread, image: bool) -> list[str]:
@@ -106,6 +101,7 @@ class RaffleDraft:
     when: str
     channel: discord.TextChannel | discord.Thread | None
     text: str = ""
+    members_only: bool = True
     image: bytes = b""
     notes: list[str] = field(default_factory=list)      # kuvan tai julkaisun virhe
     busy: bool = False                                  # käsitellään, julkaistu tai peruttu: napit eivät toimi
@@ -116,12 +112,12 @@ class RaffleDraft:
 def editing(draft: RaffleDraft):
     """Muutoksen ajan napit eivät toimi. Jos muutos ei näy käyttäjälle asti, luonnos palaa ennalleen,
     jotta Julkaise vie aina sen, mitä esikatselussa näkyy."""
-    before = (draft.when, draft.channel, draft.text, draft.image, draft.notes)
+    before = (draft.when, draft.channel, draft.text, draft.members_only, draft.image, draft.notes)
     draft.busy = True
     try:
         yield
     except BaseException:
-        draft.when, draft.channel, draft.text, draft.image, draft.notes = before
+        draft.when, draft.channel, draft.text, draft.members_only, draft.image, draft.notes = before
         raise
     finally:
         draft.busy = False
@@ -138,12 +134,17 @@ class RaffleModal(discord.ui.Modal):
         self.when = discord.ui.TextInput(max_length=40, default=draft.when or None)
         self.where = discord.ui.ChannelSelect(channel_types=CHANNEL_TYPES, required=True, placeholder="Valitse kanava",
                                               default_values=[draft.channel] if draft.channel else [])
+        self.who = discord.ui.RadioGroup(options=[
+            discord.RadioGroupOption(label="Jäsenet", value="jasenet", default=draft.members_only,
+                                     description=f"Seuran jäsenet ({cog.bot.config.club_role}-rooli)"),
+            discord.RadioGroupOption(label="Kaikki", value="kaikki", default=not draft.members_only)])
         self.picture = discord.ui.FileUpload(required=False, max_values=1)
         self.add_item(discord.ui.Label(text="Kuvaus", description="Mitä arvotaan?", component=self.text))
         self.add_item(discord.ui.Label(text="Päättyy", component=self.when,
                                        description=f"Esim. 31.12.2026 klo 20:00. Pelkkä päivä = klo {DEFAULT_HOUR}."))
         self.add_item(discord.ui.Label(text="Kanava", description="Arvonta julkaistaan ja voittaja kerrotaan täällä.",
                                        component=self.where))
+        self.add_item(discord.ui.Label(text="Osallistujat", component=self.who))
         self.add_item(discord.ui.Label(text="Kuva (valinnainen)", component=self.picture,
                                        description="Uusi kuva korvaa edellisen." if draft.image else None))
 
@@ -163,6 +164,7 @@ class RaffleModal(discord.ui.Modal):
         else:
             await interaction.response.defer()                                   # sama esikatselu päivittyy
         draft.text, draft.when, draft.notes = self.text.value.strip(), self.when.value.strip(), []
+        draft.members_only = self.who.value != "kaikki"
         try:
             chosen = next(iter(self.where.values), None)
             draft.channel = (chosen.resolve() or await chosen.fetch()) if chosen else None
@@ -213,7 +215,8 @@ class RafflePreview(discord.ui.View):
         draft = self.draft
         embed, files = self.cog.build(draft)
         where = f" Kanava: {draft.channel.mention}" if draft.channel else ""
-        lines = [f"Esikatselu, ei vielä julkaistu.{where}"] + [f"⚠️ {n}" for n in draft.notes + self.cog.problems(draft)]
+        who = "Jäsenet" if draft.members_only else "Kaikki"
+        lines = [f"Esikatselu, ei vielä julkaistu.{where} · Osallistujat: {who}"] + [f"⚠️ {n}" for n in draft.notes + self.cog.problems(draft)]
         await interaction.edit_original_response(content="\n".join(lines), embed=embed, attachments=files, view=self)
         if draft.view is not None:        # vasta nyt: jos päivitys epäonnistuu, vanhat napit toimivat yhä
             draft.view.stop()
@@ -282,7 +285,7 @@ class Raffles(commands.Cog):
     # -------------------------------------------------------------- #
     # Uusi arvonta
     # -------------------------------------------------------------- #
-    @app_commands.command(name="arvonta", description="Uusi arvonta seuran jäsenille (ylläpitäjä)")
+    @app_commands.command(name="arvonta", description="Uusi arvonta (ylläpitäjä)")
     @app_commands.guild_only()
     @app_commands.default_permissions(manage_guild=True)
     async def arvonta(self, interaction: discord.Interaction) -> None:
@@ -307,7 +310,7 @@ class Raffles(commands.Cog):
             out.append(f"Päättymisaika {time_text(ends_at)} on yli {MAX_DAYS} päivän päässä.")
         if draft.channel is None:
             out.append("Valitse kanava, jonka botti näkee.")
-        elif self._role(draft.channel.guild) is None:
+        elif draft.members_only and self._role(draft.channel.guild) is None:
             out.append(f"Palvelimelta ei löydy roolia {self.bot.config.club_role}, jolla seuran jäsenet tunnistetaan.")
         elif missing := missing_permissions(draft.channel, bool(draft.image)):
             out.append(f"Botilta puuttuu oikeuksia kanavalla {draft.channel.mention}: {', '.join(missing)}.")
@@ -315,7 +318,7 @@ class Raffles(commands.Cog):
 
     def build(self, draft: RaffleDraft) -> tuple[discord.Embed, list[discord.File]]:
         """Arvontaviesti: sama esikatselussa ja kanavalla."""
-        embed = raffle_embed(draft.text, self.deadline(draft), self.bot.config.club_role)
+        embed = raffle_embed(draft.text, self.deadline(draft))
         if not draft.image:
             return embed, []
         embed.set_image(url=f"attachment://{IMAGE_NAME}")
@@ -336,14 +339,15 @@ class Raffles(commands.Cog):
         embed, files = self.build(draft)
         msg = await draft.channel.send(embed=embed, files=files)
         try:
-            await self.db.add_raffle(draft.text, creator_id, draft.channel.id, msg.id, self.deadline(draft), self.bot.now())
+            await self.db.add_raffle(draft.text, creator_id, draft.channel.id, msg.id, self.deadline(draft), self.bot.now(),
+                                     draft.members_only)
         except Exception:
             await msg.delete()          # tallentamatonta arvontaa ei koskaan arvottaisi
             raise
         try:
             await msg.add_reaction(EMOJI)
         except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError, OSError):
-            log.warning("Arvontaviestiin %s ei voitu lisätä reaktiota", msg.id)     # jäsenet voivat silti reagoida
+            log.warning("Arvontaviestiin %s ei voitu lisätä reaktiota", msg.id)     # viestiin voi silti reagoida
         return msg.jump_url
 
     # -------------------------------------------------------------- #
@@ -352,7 +356,7 @@ class Raffles(commands.Cog):
     @commands.Cog.listener()
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
         member = payload.member          # tuoreet roolit suoraan tapahtumasta
-        if member is None or member.bot or not await self.db.is_open_raffle(payload.message_id):
+        if member is None or member.bot or not await self.db.is_open_members_raffle(payload.message_id):
             return
         role = self._role(member.guild)
         if role is None or role in member.roles:
@@ -369,9 +373,8 @@ class Raffles(commands.Cog):
         self._told.add(key)
         try:
             await member.send(
-                f"Arvontaan voivat osallistua vain vahvistetut seuran jäsenet ({role.name}-rooli). Jos olet seuran "
-                f"{self.bot.config.club_name} jäsen, linkitä Metrix-numerosi palvelimella komennolla /pelaaja linkita "
-                "ja reagoi arvontaan sen jälkeen uudelleen.")
+                "Tämä arvonta on seuran jäsenille. Jos olet jäsen, linkitä Metrix-numerosi komennolla /pelaaja linkita "
+                "ja reagoi sitten uudelleen.")
         except discord.HTTPException:
             log.info("Yksityisviesti käyttäjälle %s ei mennyt perille", member.id)
 
@@ -409,33 +412,35 @@ class Raffles(commands.Cog):
             return
         winner, participants = row["winner_id"], row["participants"]
         if message is not None:
-            members = await self.participants(message)
+            members = await self.participants(message, row["members_only"])
             winner = str(secrets.choice(members)) if members else None
             participants = len(members)
             await self.db.set_raffle_winner(row["id"], winner, participants)
         original = channel.get_partial_message(int(row["message_id"]))
         if row["id"] not in self._announced:
             await channel.send(
-                result_text(winner, participants), reference=original.to_reference(fail_if_not_exists=False),
+                result_text(winner), reference=original.to_reference(fail_if_not_exists=False),
                 allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True, replied_user=False))
             self._announced.add(row["id"])
         await self.db.set_raffle_status(row["id"], "done")
         try:
             message = await original.fetch()
             if message.embeds:
-                await message.edit(embed=closed_embed(message.embeds[0], winner, participants))
+                await message.edit(embed=closed_embed(message.embeds[0]))
         except Exception as exc:                 # voittaja on jo ilmoitettu
             log.warning("Arvontaviestiä %s ei voitu merkitä päättyneeksi: %s", row["message_id"], exc)
 
-    async def participants(self, message: discord.Message) -> list[int]:
-        """Viestiin reagoineet seuran jäsenet, jokainen kerran. Roolit haetaan Discordista arvontahetkellä.
+    async def participants(self, message: discord.Message, members_only: bool) -> list[int]:
+        """Viestiin reagoineet, jokainen kerran. Vain palvelimella olevat, ja jäsenten arvonnassa vain jäsenet.
+
+        Roolit haetaan Discordista arvontahetkellä.
 
         Jos jonkun tietoja ei saada haettua, virhe nousee ja arvonta yritetään uudelleen: ketään ei jätetä pois
         yhteysvirheen takia.
         """
         guild = message.guild
         role = self._role(guild)
-        if role is None:
+        if members_only and role is None:
             raise RuntimeError(f"roolia {self.bot.config.club_role} ei löydy palvelimelta")
         users: set[int] = set()
         for reaction in message.reactions:
@@ -449,7 +454,7 @@ class Raffles(commands.Cog):
                 member = await guild.fetch_member(user_id)
             except discord.NotFound:             # lähtenyt palvelimelta
                 continue
-            if role in member.roles:
+            if not members_only or role in member.roles:
                 members.append(user_id)
         return members
 
