@@ -302,7 +302,8 @@ async def test_whole_raffle(env):
     await reacted(env, mid, 204)
     await reacted(env, mid, 205)
     assert not any(203 in n + b for n, b in env.fake.reactions.values())
-    assert [uid for uid, _ in env.fake.dms] == [203] and "/pelaaja linkita" in env.fake.dms[0][1]
+    assert env.fake.dms == [(203, "Tämä arvonta on seuran jäsenille. Jos olet jäsen, linkitä Metrix-numerosi komennolla "
+                                  "/pelaaja linkita ja reagoi sitten uudelleen.")]
     env.fake.members[204] = []                   # rooli poistui ennen arvontaa
     del env.fake.members[205]                    # lähti palvelimelta
 

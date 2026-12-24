@@ -373,9 +373,8 @@ class Raffles(commands.Cog):
         self._told.add(key)
         try:
             await member.send(
-                f"Arvontaan voivat osallistua vain vahvistetut seuran jäsenet ({role.name}-rooli). Jos olet seuran "
-                f"{self.bot.config.club_name} jäsen, linkitä Metrix-numerosi palvelimella komennolla /pelaaja linkita "
-                "ja reagoi arvontaan sen jälkeen uudelleen.")
+                "Tämä arvonta on seuran jäsenille. Jos olet jäsen, linkitä Metrix-numerosi komennolla /pelaaja linkita "
+                "ja reagoi sitten uudelleen.")
         except discord.HTTPException:
             log.info("Yksityisviesti käyttäjälle %s ei mennyt perille", member.id)
 
