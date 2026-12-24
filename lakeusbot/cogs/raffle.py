@@ -1,9 +1,9 @@
 """Arvonnat Discordissa.
 
-    /arvonta paattyy:<aika> [kanava] [kuva]     (ylläpitäjä)
+    /arvonta     lomake (kuvaus, päättymisaika, kanava ja kuva) → esikatselu → Julkaise   (ylläpitäjä)
 
-Komento avaa lomakkeen, johon kirjoitetaan kuvaus (mitä arvotaan). Botti julkaisee arvonnan valitulla
-kanavalla (oletus: kanava, jolla komento annettiin) ja lisää viestiin valmiin reaktion.
+Esikatselu näkyy vain komennon käyttäjälle, kuten uutisissa (cogs/news.py). Arvonta julkaistaan valitulla kanavalla
+(oletus: kanava, jolla komento annettiin) vakiotekstillä (TITLE, INTRO), ja botti lisää viestiin valmiin reaktion.
 
 Arvontaan osallistuu reagoimalla viestiin millä tahansa emojilla. Mukana ovat vain vahvistetut seuran
 jäsenet eli CLUB-roolin saaneet (cogs/club.py). Jokaisella on yksi arpa, vaikka reaktioita olisi useita.
@@ -19,16 +19,22 @@ Arvonnan voi perua poistamalla arvontaviestin.
 """
 from __future__ import annotations
 
+import asyncio
+import io
 import logging
 import secrets
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
 from ..dates import fmt_date, parse_deadline
+from ..services.news_images import MAX_BYTES, NewsImageError, prepare
 
 if TYPE_CHECKING:
     from ..bot import LakeusBot
@@ -36,14 +42,18 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 EMOJI = "🎟️"
+TITLE = "ARVONTA!"               # Juhon vakioteksti jokaisessa arvonnassa
+INTRO = "Reagoi viestiin osallistuaksesi arvontaan. Onnea kaikille!"
 MAX_DAYS = 180                   # arvonta voi päättyä enintään näin monen päivän päästä
 DEFAULT_HOUR = 20                # päättymisaika, jos annetaan pelkkä päivä
-SUGGEST_DAYS = (1, 3, 7, 14)     # valmiit ehdotukset päättymisajaksi
+DEFAULT_DAYS = 7                 # lomakkeen valmis päättymisaika
+VIEW_SECONDS = 14 * 60           # Discordin vastaus vanhenee 15 minuutissa
 TEXT_MAX = 1500
 COLOR_OPEN = 0xFFCD00            # seuran kulta
 COLOR_DONE = 0x5C5C5C
-IMAGE_EXT = {"image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp"}
-TIME_HELP = "Anna päättymisaika muodossa 31.12.2026 klo 20:00."
+IMAGE_NAME = "arvonta.jpg"
+CHANNEL_TYPES = [discord.ChannelType.text, discord.ChannelType.news, discord.ChannelType.public_thread,
+                 discord.ChannelType.private_thread, discord.ChannelType.news_thread]
 
 
 def time_text(dt: datetime) -> str:
@@ -51,11 +61,10 @@ def time_text(dt: datetime) -> str:
     return f"{fmt_date(dt, with_time=False)} klo {dt.hour}:{dt.minute:02d}"
 
 
-def raffle_embed(text: str, ends_at: datetime, role: str) -> discord.Embed:
-    embed = discord.Embed(title="🎁 Arvonta", description=text, color=COLOR_OPEN)
-    embed.add_field(name="Osallistu", value=f"Reagoi tähän viestiin {EMOJI}", inline=True)
-    embed.add_field(name="Päättyy", inline=True,
-                    value=f"{discord.utils.format_dt(ends_at, 'f')} ({discord.utils.format_dt(ends_at, 'R')})")
+def raffle_embed(text: str, ends_at: datetime | None, role: str) -> discord.Embed:
+    embed = discord.Embed(title=TITLE, description=f"{INTRO}\n\n{text}", color=COLOR_OPEN)
+    if ends_at:
+        embed.add_field(name="Päättyy", value=f"{discord.utils.format_dt(ends_at, 'f')} ({discord.utils.format_dt(ends_at, 'R')})")
     embed.set_footer(text=f"Mukana arvonnassa ovat vahvistetut seuran jäsenet ({role}-rooli).")
     return embed
 
@@ -63,7 +72,8 @@ def raffle_embed(text: str, ends_at: datetime, role: str) -> discord.Embed:
 def closed_embed(embed: discord.Embed, winner_id: str | None, participants: int) -> discord.Embed:
     """Sama viesti arvonnan jälkeen: kuvaus ja kuva jäävät, osallistumisohjeen tilalle tulee tulos."""
     done = embed.copy()
-    done.title = "🎁 Arvonta päättynyt"
+    done.title = "Arvonta päättynyt"
+    done.description = (embed.description or "").removeprefix(INTRO).strip()
     done.color = COLOR_DONE
     done.clear_fields()
     done.add_field(name="Voittaja", value=f"<@{winner_id}>" if winner_id else "Ei osallistujia", inline=True)
@@ -89,36 +99,167 @@ def missing_permissions(channel: discord.TextChannel | discord.Thread, image: bo
     return [name for ok, name in needed if not ok]
 
 
+@dataclass
+class RaffleDraft:
+    """Keskeneräinen arvonta. Aika säilyy myös sellaisena kuin se kirjoitettiin, jotta virheen voi korjata."""
+
+    when: str
+    channel: discord.TextChannel | discord.Thread | None
+    text: str = ""
+    image: bytes = b""
+    notes: list[str] = field(default_factory=list)      # kuvan tai julkaisun virhe
+    busy: bool = False                                  # käsitellään, julkaistu tai peruttu: napit eivät toimi
+    view: "RafflePreview | None" = None                 # näkyvissä oleva esikatselu
+
+
+@contextmanager
+def editing(draft: RaffleDraft):
+    """Muutoksen ajan napit eivät toimi. Jos muutos ei näy käyttäjälle asti, luonnos palaa ennalleen,
+    jotta Julkaise vie aina sen, mitä esikatselussa näkyy."""
+    before = (draft.when, draft.channel, draft.text, draft.image, draft.notes)
+    draft.busy = True
+    try:
+        yield
+    except BaseException:
+        draft.when, draft.channel, draft.text, draft.image, draft.notes = before
+        raise
+    finally:
+        draft.busy = False
+
+
 class RaffleModal(discord.ui.Modal):
-    def __init__(self, cog: "Raffles", channel, ends_at: datetime, image: discord.Attachment | None):
-        super().__init__(title="Uusi arvonta")
-        self.cog, self.channel, self.ends_at, self.image = cog, channel, ends_at, image
-        self.text = discord.ui.TextInput(label="Mitä arvotaan?", style=discord.TextStyle.paragraph,
-                                         max_length=TEXT_MAX, placeholder="Palkinto ja muut tiedot")
-        self.add_item(self.text)
+    """Uuden arvonnan tiedot yhdellä lomakkeella."""
+
+    def __init__(self, cog: "Raffles", draft: RaffleDraft):
+        super().__init__(title="Uusi arvonta", timeout=60 * 60)
+        self.cog, self.draft = cog, draft
+        self.text = discord.ui.TextInput(style=discord.TextStyle.paragraph, max_length=TEXT_MAX,
+                                         default=draft.text or None, placeholder="Palkinto ja muut tiedot")
+        self.when = discord.ui.TextInput(max_length=40, default=draft.when or None)
+        self.where = discord.ui.ChannelSelect(channel_types=CHANNEL_TYPES, required=True, placeholder="Valitse kanava",
+                                              default_values=[draft.channel] if draft.channel else [])
+        self.picture = discord.ui.FileUpload(required=False, max_values=1)
+        self.add_item(discord.ui.Label(text="Kuvaus", description="Mitä arvotaan?", component=self.text))
+        self.add_item(discord.ui.Label(text="Päättyy", component=self.when,
+                                       description=f"Esim. 31.12.2026 klo 20:00. Pelkkä päivä = klo {DEFAULT_HOUR}."))
+        self.add_item(discord.ui.Label(text="Kanava", description="Arvonta julkaistaan ja voittaja kerrotaan täällä.",
+                                       component=self.where))
+        self.add_item(discord.ui.Label(text="Kuva (valinnainen)", component=self.picture,
+                                       description="Uusi kuva korvaa edellisen." if draft.image else None))
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        text = self.text.value.strip()
-        problem = ""
-        if not text:
-            problem = "Kuvaus puuttuu."
-        elif self.ends_at <= self.cog.bot.now():
-            problem = "Päättymisaika ehti mennä ohi."
-        else:
-            try:
-                url = await self.cog.publish(self.channel, text, self.ends_at, interaction.user.id, self.image)
-            except Exception:
-                log.exception("Arvonnan julkaisu epäonnistui")
-                problem = "Julkaisu epäonnistui. Yritä uudelleen."
-        if problem:
-            # Kirjoitettu kuvaus takaisin, jotta sitä ei tarvitse kirjoittaa uudelleen
-            await interaction.followup.send(f"Arvontaa ei julkaistu: {problem}\n\n{text}", ephemeral=True,
-                                            allowed_mentions=discord.AllowedMentions.none())
+        draft = self.draft
+        if draft.busy:                    # lomake oli auki, kun Julkaise painettiin
+            await interaction.response.send_message(
+                "Arvonta on jo julkaistu tai peruttu, tai sitä käsitellään parhaillaan, joten muutosta ei tallennettu.", ephemeral=True)
             return
-        await interaction.followup.send(
-            f"Arvonta on julkaistu: {url}\nVoittaja arvotaan {time_text(self.ends_at)}. "
-            "Voit perua arvonnan poistamalla viestin.", ephemeral=True)
+        with editing(draft):
+            await self._save(interaction)
+
+    async def _save(self, interaction: discord.Interaction) -> None:
+        draft = self.draft
+        if interaction.message is None:
+            await interaction.response.defer(ephemeral=True, thinking=True)      # uusi esikatselu
+        else:
+            await interaction.response.defer()                                   # sama esikatselu päivittyy
+        draft.text, draft.when, draft.notes = self.text.value.strip(), self.when.value.strip(), []
+        try:
+            chosen = next(iter(self.where.values), None)
+            draft.channel = (chosen.resolve() or await chosen.fetch()) if chosen else None
+        except discord.HTTPException:
+            draft.channel = None
+            draft.notes.append("Botti ei näe valittua kanavaa.")
+        if self.picture.values:
+            try:
+                draft.image = await self.cog.load_image(self.picture.values[0])
+            except NewsImageError as exc:
+                draft.notes.append(str(exc))
+        await RafflePreview(self.cog, draft).show(interaction)
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
+        log.error("Arvontalomake epäonnistui", exc_info=error)
+        send = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
+        await send(f"Lomakkeen käsittely epäonnistui. Tekstisi on tässä:\n\n{self.text.value}", ephemeral=True,
+                   allowed_mentions=discord.AllowedMentions.none())
+
+
+class RafflePreview(discord.ui.View):
+    """Esikatselu ja napit. Vain komennon käyttäjä näkee ne, eikä mitään julkaista ennen painallusta."""
+
+    def __init__(self, cog: "Raffles", draft: RaffleDraft):
+        super().__init__(timeout=VIEW_SECONDS)
+        self.cog, self.draft = cog, draft
+        self.last: discord.Interaction | None = None
+        self.publish.disabled = bool(cog.problems(draft))
+        if not draft.image:
+            self.remove_item(self.no_image)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if self.draft.busy:
+            await interaction.response.send_message("Arvontaa käsitellään parhaillaan.", ephemeral=True)
+        return not self.draft.busy
+
+    async def on_timeout(self) -> None:
+        if self.last is not None and not self.draft.busy:
+            try:
+                await self.last.edit_original_response(
+                    content="Esikatselu vanheni, eikä arvontaa julkaistu. Aloita uudelleen: /arvonta", view=None)
+            except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError):
+                pass                      # vastaus ehti vanhentua tai yhteys katkesi
+
+    async def show(self, interaction: discord.Interaction) -> None:
+        """Näyttää esikatselun viestissä, johon on jo vastattu (defer)."""
+        self.last = interaction
+        draft = self.draft
+        embed, files = self.cog.build(draft)
+        where = f" Kanava: {draft.channel.mention}" if draft.channel else ""
+        lines = [f"Esikatselu, ei vielä julkaistu.{where}"] + [f"⚠️ {n}" for n in draft.notes + self.cog.problems(draft)]
+        await interaction.edit_original_response(content="\n".join(lines), embed=embed, attachments=files, view=self)
+        if draft.view is not None:        # vasta nyt: jos päivitys epäonnistuu, vanhat napit toimivat yhä
+            draft.view.stop()
+        draft.view = self
+
+    @discord.ui.button(label="Julkaise", style=discord.ButtonStyle.success)
+    async def publish(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        draft = self.draft
+        draft.busy, draft.notes = True, []
+        try:
+            await interaction.response.edit_message(content="Julkaistaan…", view=None)
+        except Exception:                 # mitään ei ole julkaistu, joten napit toimivat yhä
+            draft.busy = False
+            raise
+        url = ""
+        if not self.cog.problems(draft):  # aika tai oikeudet ovat voineet muuttua esikatselun aikana
+            try:
+                url = await self.cog.publish(draft, interaction.user.id)
+            except Exception:             # noqa: BLE001 - tiedot eivät saa kadota: esikatselu jää auki
+                log.exception("Arvonnan julkaisu epäonnistui")
+                draft.notes = ["Julkaisu epäonnistui. Yritä uudelleen."]
+        if not url:
+            draft.busy = False
+            await RafflePreview(self.cog, draft).show(interaction)
+            return
+        self.stop()
+        await interaction.edit_original_response(
+            content=f"Arvonta on julkaistu: {url}\nVoittaja arvotaan {time_text(self.cog.deadline(draft))}. "
+                    "Voit perua arvonnan poistamalla viestin.", embed=None, attachments=[], view=None)
+
+    @discord.ui.button(label="Muokkaa", style=discord.ButtonStyle.primary)
+    async def edit(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        await interaction.response.send_modal(RaffleModal(self.cog, self.draft))
+
+    @discord.ui.button(label="Poista kuva", style=discord.ButtonStyle.secondary)
+    async def no_image(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        with editing(self.draft):
+            await interaction.response.defer()
+            self.draft.image = b""
+            await RafflePreview(self.cog, self.draft).show(interaction)
+
+    @discord.ui.button(label="Peruuta", style=discord.ButtonStyle.secondary)
+    async def cancel(self, interaction: discord.Interaction, _: discord.ui.Button) -> None:
+        self.draft.busy = True            # auki jäänyt lomake ei herätä peruttua arvontaa
+        self.stop()
+        await interaction.response.edit_message(content="Peruttu. Arvontaa ei julkaistu.", embed=None, attachments=[], view=None)
 
 
 class Raffles(commands.Cog):
@@ -144,66 +285,64 @@ class Raffles(commands.Cog):
     @app_commands.command(name="arvonta", description="Uusi arvonta seuran jäsenille (ylläpitäjä)")
     @app_commands.guild_only()
     @app_commands.default_permissions(manage_guild=True)
-    @app_commands.describe(
-        paattyy=f"Päättymisaika, esim. 31.12.2026 klo 20:00 (pelkkä päivä = klo {DEFAULT_HOUR})",
-        kanava="Kanava, jolla arvonta julkaistaan ja voittaja kerrotaan (oletus: tämä kanava)",
-        kuva="Kuva palkinnosta (valinnainen)")
-    async def arvonta(self, interaction: discord.Interaction, paattyy: str,
-                      kanava: discord.TextChannel | discord.Thread | None = None,
-                      kuva: discord.Attachment | None = None) -> None:
-        channel = kanava or interaction.channel
-        ends_at = parse_deadline(paattyy, self.bot.now(), DEFAULT_HOUR)
-        problem = ""
+    async def arvonta(self, interaction: discord.Interaction) -> None:
+        here = interaction.channel if isinstance(interaction.channel, (discord.TextChannel, discord.Thread)) else None
+        end = self.bot.now() + timedelta(days=DEFAULT_DAYS)
+        draft = RaffleDraft(when=f"{end.day}.{end.month}.{end.year} klo {DEFAULT_HOUR}:00", channel=here)
+        await interaction.response.send_modal(RaffleModal(self, draft))
+
+    def deadline(self, draft: RaffleDraft) -> datetime | None:
+        return parse_deadline(draft.when, self.bot.now(), DEFAULT_HOUR)
+
+    def problems(self, draft: RaffleDraft) -> list[str]:
+        """Syyt, joiden takia arvontaa ei voi julkaista. Tyhjä lista = valmis."""
+        now, ends_at, out = self.bot.now(), self.deadline(draft), []
+        if not draft.text:
+            out.append("Kuvaus puuttuu.")
         if ends_at is None:
-            problem = TIME_HELP
-        elif ends_at <= self.bot.now():
-            problem = f"Päättymisaika {time_text(ends_at)} on jo mennyt."
-        elif ends_at > self.bot.now() + timedelta(days=MAX_DAYS):
-            problem = f"Päättymisaika {time_text(ends_at)} on yli {MAX_DAYS} päivän päässä."
-        elif not isinstance(channel, (discord.TextChannel, discord.Thread)):
-            problem = "Valitse arvonnalle tekstikanava tai ketju."
-        elif kuva and kuva.content_type not in IMAGE_EXT:
-            problem = "Kuvan pitää olla JPG, PNG, GIF tai WebP."
-        elif self._role(channel.guild) is None:
-            problem = f"Palvelimelta ei löydy roolia {self.bot.config.club_role}, jolla seuran jäsenet tunnistetaan."
-        elif missing := missing_permissions(channel, kuva is not None):
-            problem = f"Botilta puuttuu oikeuksia kanavalla {channel.mention}: {', '.join(missing)}."
-        if problem:
-            await interaction.response.send_message(problem, ephemeral=True)
-            return
-        await interaction.response.send_modal(RaffleModal(self, channel, ends_at, kuva))
+            out.append(f"Päättymisaikaa \"{draft.when}\" ei voitu lukea. Kirjoita se muodossa 31.12.2026 klo 20:00.")
+        elif ends_at <= now:
+            out.append(f"Päättymisaika {time_text(ends_at)} on jo mennyt.")
+        elif ends_at > now + timedelta(days=MAX_DAYS):
+            out.append(f"Päättymisaika {time_text(ends_at)} on yli {MAX_DAYS} päivän päässä.")
+        if draft.channel is None:
+            out.append("Valitse kanava, jonka botti näkee.")
+        elif self._role(draft.channel.guild) is None:
+            out.append(f"Palvelimelta ei löydy roolia {self.bot.config.club_role}, jolla seuran jäsenet tunnistetaan.")
+        elif missing := missing_permissions(draft.channel, bool(draft.image)):
+            out.append(f"Botilta puuttuu oikeuksia kanavalla {draft.channel.mention}: {', '.join(missing)}.")
+        return out
 
-    @arvonta.autocomplete("paattyy")
-    async def _times(self, _interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
-        """Näyttää, miten kirjoitettu aika tulkitaan. Tyhjään kenttään valmiit ehdotukset."""
-        now = self.bot.now()
-        if current.strip():
-            at = parse_deadline(current, now, DEFAULT_HOUR)
-            times = [at] if at and now < at <= now + timedelta(days=MAX_DAYS) else []
-        else:
-            times = [(now + timedelta(days=d)).replace(hour=DEFAULT_HOUR, minute=0, second=0, microsecond=0)
-                     for d in SUGGEST_DAYS]
-        return [app_commands.Choice(name=time_text(t), value=f"{t.day}.{t.month}.{t.year} klo {t.hour}:{t.minute:02d}")
-                for t in times]
+    def build(self, draft: RaffleDraft) -> tuple[discord.Embed, list[discord.File]]:
+        """Arvontaviesti: sama esikatselussa ja kanavalla."""
+        embed = raffle_embed(draft.text, self.deadline(draft), self.bot.config.club_role)
+        if not draft.image:
+            return embed, []
+        embed.set_image(url=f"attachment://{IMAGE_NAME}")
+        return embed, [discord.File(io.BytesIO(draft.image), IMAGE_NAME)]
 
-    async def publish(self, channel, text: str, ends_at: datetime, creator_id: int,
-                      image: discord.Attachment | None = None) -> str:
-        """Julkaisee arvontaviestin ja tallentaa arvonnan. Palauttaa viestin osoitteen."""
-        embed = raffle_embed(text, ends_at, self.bot.config.club_role)
-        files = []
-        if image:
-            name = f"arvonta.{IMAGE_EXT[image.content_type]}"
-            files = [await image.to_file(filename=name)]
-            embed.set_image(url=f"attachment://{name}")
-        msg = await channel.send(embed=embed, files=files)
+    @staticmethod
+    async def load_image(attachment: discord.Attachment) -> bytes:
+        if attachment.size > MAX_BYTES:
+            raise NewsImageError(f"Kuva saa olla enintään {MAX_BYTES // 1_000_000} Mt.")
         try:
-            await self.db.add_raffle(text, creator_id, channel.id, msg.id, ends_at, self.bot.now())
+            data = await attachment.read()
+        except (discord.DiscordException, aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
+            raise NewsImageError("Kuvaa ei saatu haettua Discordista. Liitä se uudelleen.") from exc
+        return await asyncio.to_thread(prepare, data)
+
+    async def publish(self, draft: RaffleDraft, creator_id: int) -> str:
+        """Julkaisee arvontaviestin ja tallentaa arvonnan. Palauttaa viestin osoitteen."""
+        embed, files = self.build(draft)
+        msg = await draft.channel.send(embed=embed, files=files)
+        try:
+            await self.db.add_raffle(draft.text, creator_id, draft.channel.id, msg.id, self.deadline(draft), self.bot.now())
         except Exception:
             await msg.delete()          # tallentamatonta arvontaa ei koskaan arvottaisi
             raise
         try:
             await msg.add_reaction(EMOJI)
-        except discord.HTTPException:
+        except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError, OSError):
             log.warning("Arvontaviestiin %s ei voitu lisätä reaktiota", msg.id)     # jäsenet voivat silti reagoida
         return msg.jump_url
 

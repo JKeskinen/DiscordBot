@@ -1,4 +1,4 @@
-discord.py>=2.4,<3
+discord.py>=2.7,<3   # 2.7: kanavan valinta ja kuva lomakkeessa (/arvonta)
 aiohttp>=3.9
 truststore>=0.9   # varmenteet käyttöjärjestelmän varastosta (Windows: Ilmatieteen laitos)
 aiosqlite>=0.20
