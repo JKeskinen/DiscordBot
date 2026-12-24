@@ -16,6 +16,7 @@ Taulut lyhyesti:
     club_results         seuran pelaajien kaikki tulokset (pistekisa, /seura pisteet)
     discs, discs_fts     PDGA:n hyväksymät kiekot
     flight_numbers       itse ylläpidetyt lentonumerot
+    raffles              arvonnat (/arvonta)
     settings             palvelimen asetukset (esim. ilmoituskanavat)
     archived_competitions  tulosarkisto: jokainen haettu kisa (rata, layout, par, tyyppi)
     archived_results       tulosarkisto: jokaisen kisan jokainen tulosrivi (tilastot, rataennätykset)
@@ -198,6 +199,20 @@ CREATE TABLE IF NOT EXISTS lost_discs (
     status        TEXT NOT NULL DEFAULT 'open',   -- open | closed
     channel_id    TEXT,                -- julkinen ilmoitus Kadonneet kiekot -kanavalla
     message_id    TEXT
+);
+
+-- Arvonnat (cogs/raffle.py). Osallistujat ovat Discord-viestin reaktioissa, ei tietokannassa.
+CREATE TABLE IF NOT EXISTS raffles (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    text          TEXT NOT NULL,
+    creator_id    TEXT NOT NULL,
+    channel_id    TEXT NOT NULL,
+    message_id    TEXT NOT NULL,
+    created_at    INTEGER NOT NULL,
+    ends_at       INTEGER NOT NULL,
+    status        TEXT NOT NULL DEFAULT 'open',   -- open | drawn (arvottu, ei vielä ilmoitettu) | done | cancelled
+    winner_id     TEXT,
+    participants  INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -1324,3 +1339,37 @@ class Database:
         )
         await self.db.commit()
         return cur.rowcount > 0
+
+    # ------------------------------------------------------------------ #
+    # Arvonnat (cogs/raffle.py)
+    # ------------------------------------------------------------------ #
+    async def add_raffle(self, text: str, creator_id: int, channel_id: int, message_id: int,
+                         ends_at: datetime, now: datetime) -> int:
+        cur = await self.db.execute(
+            "INSERT INTO raffles(text, creator_id, channel_id, message_id, created_at, ends_at) VALUES(?, ?, ?, ?, ?, ?)",
+            (text, str(creator_id), str(channel_id), str(message_id), _ts(now), _ts(ends_at)),
+        )
+        await self.db.commit()
+        return cur.lastrowid
+
+    async def is_open_raffle(self, message_id: int) -> bool:
+        async with self.db.execute("SELECT 1 FROM raffles WHERE message_id = ? AND status = 'open'", (str(message_id),)) as cur:
+            return await cur.fetchone() is not None
+
+    async def due_raffles(self, now: datetime) -> list[dict]:
+        """Päättyneet arvonnat, joiden voittajaa ei ole vielä ilmoitettu."""
+        keys = ("id", "channel_id", "message_id", "status", "winner_id", "participants")
+        async with self.db.execute(
+            f"SELECT {', '.join(keys)} FROM raffles WHERE status IN ('open', 'drawn') AND ends_at <= ? ORDER BY ends_at, id",
+            (_ts(now),),
+        ) as cur:
+            return [dict(zip(keys, r)) for r in await cur.fetchall()]
+
+    async def set_raffle_winner(self, raffle_id: int, winner_id: str | None, participants: int) -> None:
+        await self.db.execute("UPDATE raffles SET status = 'drawn', winner_id = ?, participants = ? WHERE id = ? AND status = 'open'",
+                              (winner_id, participants, raffle_id))
+        await self.db.commit()
+
+    async def set_raffle_status(self, raffle_id: int, status: str) -> None:
+        await self.db.execute("UPDATE raffles SET status = ? WHERE id = ?", (status, raffle_id))
+        await self.db.commit()

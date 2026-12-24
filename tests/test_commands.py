@@ -13,13 +13,14 @@ from lakeusbot.cogs.competitions import Competitions, time_window
 from lakeusbot.cogs.discs import Discs
 from lakeusbot.cogs.found_discs import FoundDiscs
 from lakeusbot.cogs.players import Players
+from lakeusbot.cogs.raffle import Raffles
 from lakeusbot.cogs.records import Records
 from lakeusbot.cogs.results import Results
 from lakeusbot.cogs.social import Social
 from lakeusbot.cogs.visitors import Visitors
 from lakeusbot.cogs.welcome import Welcome
 
-COGS = [Admin, Bagtag, Calendar, Club, CompetitionDay, Competitions, Discs, FoundDiscs, Players, Records, Results, Social, Visitors, Welcome]
+COGS = [Admin, Bagtag, Calendar, Club, CompetitionDay, Competitions, Discs, FoundDiscs, Players, Raffles, Records, Results, Social, Visitors, Welcome]
 
 
 def all_commands() -> dict[str, list[str]]:
@@ -41,6 +42,7 @@ def test_command_tree():
         "pelaaja": ["profiili", "linkita", "poista"],
         "kiekko": [], "lentonumerot": [], "löysin": [], "löytökiekot": [], "kadonnut": ["ilmoita", "löytyi"],
         "ohje": [], "tila": [], "paivita": [], "asetukset": [], "botti": [], "julkaisu": [], "taustavideo": [], "infopaketti": [],
+        "arvonta": [],
     }
 
 

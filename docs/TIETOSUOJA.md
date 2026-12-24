@@ -1,6 +1,6 @@
 # LakeusBotti – tietosuojaseloste
 
-Päivitetty 23.12.2026
+Päivitetty 24.12.2026
 
 Tässä kerrotaan, mitä tietoja LakeusBotti tallentaa, miksi, missä ne näkyvät ja miten ne saa poistettua.
 
@@ -23,6 +23,7 @@ Yhteydenotot: [GitHub-issue](https://github.com/JKeskinen/DiscordBot/issues) tai
 | Seuran Metrix-jäsenlistan numerot | Metrix | Seuran rooli Discordissa niille, jotka ovat linkittäneet Metrix-numeronsa |
 | Löytökiekot: ilmoittajan kirjoittama kuvaus (siinä voi olla kiekkoon kirjoitettu nimi tai puhelinnumero), ilmoittajan ja kiekon omakseen ilmoittaneen Discord-ID | Käyttäjä itse komennolla `/löysin` tai ilmoituskanavalla | Kiekon palautus omistajalle |
 | Kadonneet kiekot: kuvaus ja ilmoittajan Discord-ID | Käyttäjä itse komennolla `/kadonnut` tai Kadonneet kiekot -ketjussa | Yksityisviesti, kun vastaava kiekko löytyy |
+| Arvonnat: kuvaus, osallistujien määrä sekä arvonnan tekijän ja voittajan Discord-ID | Ylläpitäjä komennolla `/arvonta`, osallistujat reagoimalla arvontaviestiin | Voittajan arpominen ja ilmoittaminen |
 | Kotiradan kävijämäärät | Radan kävijälaskuri | Kävijätilastot. Laskuri ei tunnista ketään |
 | Kisojen ja kiekkojen tiedot | Metrix ja PDGA | Kisa- ja kiekkokomennot |
 | Lokitiedot (virheet, ajastettujen hakujen tila) | Botti itse | Vianetsintä |

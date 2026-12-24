@@ -46,6 +46,31 @@ def parse_datetime(text: str, tz: ZoneInfo) -> datetime | None:
     return None
 
 
+# Käyttäjän kirjoittama määräaika: "31.12.2026 klo 20:00", "31.12. klo 20", "to 31.12.26"
+_DEADLINE_RE = re.compile(
+    r"(?:(?:ma|ti|ke|to|pe|la|su)\s+)?(\d{1,2})\.\s*(\d{1,2})(?:\.\s*(\d{4})|\.(\d{2}))?\.?"
+    r"(?:,?\s+(?:klo\s*)?(\d{1,2})(?:[.:](\d{2}))?)?", re.IGNORECASE)
+
+
+def parse_deadline(text: str, now: datetime, default_hour: int) -> datetime | None:
+    """Määräaika suomalaisessa muodossa. Ilman vuotta seuraava sellainen päivä, ilman kellonaikaa klo default_hour."""
+    m = _DEADLINE_RE.fullmatch(" ".join((text or "").split()))
+    if not m:
+        return None
+    day, month, year, short_year, hour, minute = (int(g) if g else None for g in m.groups())
+    if short_year is not None:
+        year = 2000 + short_year
+    for y in (year,) if year else (now.year, now.year + 1):
+        try:
+            at = datetime(y, month, day, default_hour if hour is None else hour, minute or 0, tzinfo=now.tzinfo)
+            at = datetime.fromtimestamp(at.timestamp(), now.tzinfo)     # kesäaikaan siirryttäessä puuttuva tunti
+        except (ValueError, OverflowError, OSError):    # Windowsissa OSError hyvin vanhasta vuodesta
+            continue
+        if year or at > now:
+            return at
+    return None
+
+
 def parse_date_range(text: str, tz: ZoneInfo) -> tuple[datetime | None, datetime | None]:
     """Jäsentää muodon "alku - loppu". Palauttaa (alku, loppu), loppu voi olla None.
 
