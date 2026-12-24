@@ -47,6 +47,7 @@ EXTENSIONS = [
     "lakeusbot.cogs.site",
     "lakeusbot.cogs.news",
     "lakeusbot.cogs.news_drafts",
+    "lakeusbot.cogs.raffle",
     "lakeusbot.jobs",
 ]
 

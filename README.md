@@ -62,6 +62,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/rataennatys aseta` · `/rataennatys poista` | Lisää käsin vanha ennätys (jota Metrix ei enää anna, yli vuoden vanhat tulokset) tai poista käsin lisätyt |
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
+| `/arvonta paattyy [kanava] [kuva]` | Uusi arvonta. Lomakkeeseen kirjoitetaan, mitä arvotaan. Mukaan pääsee reagoimalla viestiin, vain CLUB-roolilla, yksi arpa jäsentä kohti. Ajan päätyttyä botti arpoo voittajan ja kertoo hänet samalla kanavalla. Arvonnan voi perua poistamalla viestin |
 | `/infopaketti` | Lähettää kanavalle infopaketin botin toiminnoista ja säännöistä (säännöt tiedostosta `data/saannot.md`) |
 | `/botti toiminto:<…>` | Päivitä koodi GitHubista (`git pull`) ja käynnistä botti uudelleen, pelkkä päivitys tai pelkkä uudelleenkäynnistys. Vain *Järjestelmänvalvoja*-oikeudella tai botin omistajalle. Ks. alla |
 
@@ -223,7 +224,8 @@ Copy-Item windows\run_lakeusbot.ps1 scripts\run_lakeusbot.ps1 -Force
 2. Välilehti **Bot** → **Reset Token** → kopioi token `.env`-tiedoston kohtaan `DISCORD_TOKEN`.
    Botti ei tarvitse yhtään "Privileged Gateway Intents" -oikeutta.
 3. Välilehti **OAuth2 → URL Generator**: valitse scopet `bot` ja `applications.commands`
-   ja oikeudet *Send Messages*, *Embed Links* ja *View Channels*. Avaa saatu linkki ja
+   ja oikeudet *Send Messages*, *Embed Links* ja *View Channels*. Arvonnat (`/arvonta`) tarvitsevat
+   lisäksi oikeudet *Add Reactions*, *Read Message History*, *Attach Files* ja *Manage Messages*. Avaa saatu linkki ja
    lisää botti palvelimelle.
 4. Aja botti ja aseta ilmoituskanavat Discordissa komennolla `/asetukset`.
 

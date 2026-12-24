@@ -59,6 +59,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/sponsors.py` · `sponsor_stories.py` | Väyläisännät: logot kansiosta `data/vaylaisannat` (`vayla_<numero>_<nimi>.png`), esittelyvuoro, saatetekstit ja tarinat (esittely, vuosikooste, viikkarin isäntä). `/julkaisu formaatti:Yhteistyö …`, ohje docs/YHTEISTYO.md |
 | `lakeusbot/services/gdrive.py` | Google Drive -kansion kopio paikalliseen kansioon palvelutilillä (väyläisäntien logot, `SPONSOR_DRIVE_FOLDER`) |
 | `lakeusbot/bagtag.py` · `bagtag_image.py` · `cogs/bagtag.py` | Bagtag-kilpailu: vaihtosäännöt, tagin kuva (fontit `lakeusbot/assets/fonts/`) ja `/bagtag`. Tagit päivittyvät tulosten haussa (`jobs._bagtag`) |
+| `lakeusbot/cogs/raffle.py` | `/arvonta`: arvonnan julkaisu, osallistujat reaktioista (CLUB-rooli) ja voittajan arpominen |
 | `lakeusbot/cogs/players.py` | `/pelaaja profiili`, `/pelaaja linkita`, `/pelaaja poista` |
 | `lakeusbot/cogs/discs.py` | `/kiekko`, `/lentonumerot` |
 | `lakeusbot/cogs/admin.py` | `/ohje`, `/tila`, `/paivita`, `/asetukset` |
@@ -146,6 +147,7 @@ Rakenne on `db.py`:n alussa (`SCHEMA`). Taulut luodaan automaattisesti käynnist
 | `club_results` | Seuran jäsenten kaikki kisatulokset (pistekisa) |
 | `discs`, `discs_fts` | PDGA-kiekot ja hakuindeksi |
 | `flight_numbers` | Itse tallennetut lentonumerot |
+| `raffles` | Arvonnat: kuvaus, päättymisaika, tila ja voittaja (`/arvonta`) |
 | `settings` | Discordissa muutetut asetukset (esim. `channel.pdga`) |
 
 Ilmoitusten tila on tallennettu kisan riville (`announced`, `reg_soon_notified`,
