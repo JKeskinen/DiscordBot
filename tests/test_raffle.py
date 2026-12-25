@@ -16,7 +16,7 @@ from discord.webhook.async_ import AsyncWebhookAdapter
 from PIL import Image
 
 from lakeusbot.bot import LakeusBot
-from lakeusbot.cogs.raffle import INTRO, Raffles
+from lakeusbot.cogs.raffle import INTRO, OLD_INTRO, Raffles
 from lakeusbot.config import Config
 from lakeusbot.dates import parse_deadline
 from lakeusbot.db import Database
@@ -287,8 +287,9 @@ async def test_whole_raffle(env):
     assert post["channel_id"] == str(GENERAL)
     embed = post["embeds"][0]
     assert embed["title"] == "ARVONTA!" and "fields" not in embed
-    assert embed["footer"]["text"] == "Päättyy to 31.12.2026 klo 20:00"
-    assert embed["description"] == ("Reagoi viestiin osallistuaksesi arvontaan. Onnea kaikille!\n\n"
+    assert embed["footer"]["text"] == "Päättyy to 31.12.2026 klo 20:00\nOsallistujia yht: 0"
+    assert embed["description"] == ("Reagoi viestiin arpalipukkeella 🎟️ osallistuaksesi arvontaan. Botti ei tunnista muita "
+                                    "reaktioita. Onnea kaikille!\n\n"
                                     "Destroyer, tähtimuovi\nNouto Ahonkylästä")
     assert f"channels/{GUILD}/{GENERAL}/{mid}" in env.fake.responses[-1]["content"]
     assert env.fake.reactions == {(mid, "🎟️"): ([BOT], [])}
@@ -296,9 +297,9 @@ async def test_whole_raffle(env):
     env.fake.members |= {201: [CLUB], 202: [CLUB], 203: [], 204: [CLUB], 205: [CLUB]}
     await reacted(env, mid, 201)
     await reacted(env, mid, 201, "🔥")           # toinen reaktio ei anna toista arpaa
-    await reacted(env, mid, 202, "🥏", burst=True)
+    await reacted(env, mid, 202, burst=True)
     await reacted(env, mid, 203)                 # ei seuran jäsen
-    await reacted(env, mid, 203, "🔥")
+    await reacted(env, mid, 203)
     await reacted(env, mid, 204)
     await reacted(env, mid, 205)
     assert not any(203 in n + b for n, b in env.fake.reactions.values())
@@ -318,7 +319,7 @@ async def test_whole_raffle(env):
     assert result["_sent"]["allowed_mentions"]["parse"] == ["users"]
     closed = env.fake.messages[mid]["embeds"][0]
     assert closed["title"] == "ARVONTA PÄÄTTYNYT" and closed["description"] == "Destroyer, tähtimuovi\nNouto Ahonkylästä"
-    assert not closed.get("fields") and "footer" not in closed
+    assert not closed.get("fields") and closed["footer"]["text"] == "Osallistujia yht: 2"
     total = len(env.fake.messages)
     await tick(env)
     assert len(env.fake.messages) == total       # ei toista arvontaa
@@ -358,7 +359,7 @@ async def test_open_for_everyone(env):
     """Kaikki: rooli ei ratkaise, eikä kenenkään reaktiota poisteta. Toimii myös ilman CLUB-roolia."""
     env.guild._roles.pop(CLUB)
     mid = await create(env, who="kaikki")
-    assert env.fake.messages[mid]["embeds"][0]["footer"]["text"] == "Päättyy to 31.12.2026 klo 20:00"
+    assert env.fake.messages[mid]["embeds"][0]["footer"]["text"] == "Päättyy to 31.12.2026 klo 20:00\nOsallistujia yht: 0"
     env.fake.members |= {201: [CLUB], 202: [], 203: []}
     for uid in (201, 202, 203):
         await reacted(env, mid, uid)
@@ -367,6 +368,87 @@ async def test_open_for_everyone(env):
     await tick(env)
     state, winner, count = (await status(env))[0]
     assert (state, count) == ("done", 2) and winner in ("201", "202")
+
+
+def footer(env, mid):
+    return env.fake.messages[mid]["embeds"][0]["footer"]["text"]
+
+
+async def test_count_follows_reactions(env):
+    env.fake.members |= {201: [CLUB], 202: [CLUB], 203: []}
+    mid = await create(env, image=picture())
+    await tick(env, NOW)
+    embed = env.fake.messages[mid]["embeds"][0]
+    await reacted(env, mid, 201)
+    await reacted(env, mid, 202)
+    await reacted(env, mid, 203)                 # ei jäsen: ei laskuun
+    await reacted(env, mid, 202, "🔥")           # väärä reaktio ei vaikuta
+    await tick(env, NOW)
+    assert footer(env, mid) == "Päättyy to 31.12.2026 klo 20:00\nOsallistujia yht: 2"
+    now = env.fake.messages[mid]["embeds"][0]
+    assert {k: v for k, v in now.items() if k != "footer"} == {k: v for k, v in embed.items() if k != "footer"}
+    env.fake.reactions[(mid, "🎟️")][0].remove(202)
+    before = asyncio.all_tasks()
+    env.state.parse_message_reaction_remove({"user_id": "202", "channel_id": str(GENERAL), "message_id": str(mid),
+                                             "guild_id": str(GUILD), "burst": False, "type": 0, "emoji": {"id": None, "name": "🎟️"}})
+    await asyncio.gather(*(asyncio.all_tasks() - before))
+    await tick(env, NOW)
+    assert footer(env, mid).endswith("yht: 1")
+
+
+async def test_count_only_when_changed_and_after_restart(env):
+    env.fake.members[201] = [CLUB]
+    mid = await create(env)
+    env.fake.react(mid, "🎟️", 201)               # botti oli kiinni: tapahtumaa ei tullut
+    await tick(env, NOW)                         # ensimmäinen kierros tarkistaa kaikki
+    assert footer(env, mid).endswith("yht: 1")
+    env.fake.fail[("GET", "/channels/{channel_id}/messages/{message_id}")] = 500
+    await tick(env, NOW)                         # ei muutoksia: ei yhtään hakua
+    assert env.cog._changed == set()
+    await reacted(env, mid, 201)
+    await tick(env, NOW)
+    assert env.cog._changed == {mid}             # yhteysvirhe: yritetään uudelleen
+    env.fake.fail.clear()
+    await tick(env, NOW)
+    assert env.cog._changed == set() and footer(env, mid).endswith("yht: 1")
+
+
+async def test_reactions_during_connection_gap_are_counted(env):
+    env.fake.members[201] = [CLUB]
+    mid = await create(env)
+    await tick(env, NOW)
+    env.fake.react(mid, "🎟️", 201)               # yhteyskatko: tapahtumaa ei tullut
+    before = asyncio.all_tasks()
+    env.bot.dispatch("ready")
+    await asyncio.gather(*(asyncio.all_tasks() - before))
+    await tick(env, NOW)
+    assert footer(env, mid).endswith("yht: 1")
+
+
+async def test_wrong_reaction_is_left_alone(env):
+    """Muu reaktio ei osallista, eikä siitä lähde viestiä tai poisteta mitään."""
+    env.fake.members |= {201: [CLUB], 203: []}
+    mid = await create(env)
+    await reacted(env, mid, 201, "🔥")
+    await reacted(env, mid, 203, "🔥")
+    assert env.fake.reactions[(mid, "🔥")][0] == [201, 203] and not env.fake.dms
+    await tick(env)
+    assert await status(env) == [("done", None, 0)]
+
+
+async def test_old_raffle_keeps_its_promise(env):
+    """Ennen päivitystä julkaistussa arvonnassa mikä tahansa reaktio käy yhä."""
+    env.fake.members[201] = [CLUB]
+    mid = await create(env)
+    embed = env.fake.messages[mid]["embeds"][0]
+    embed["description"] = f"{OLD_INTRO}\n\nKiekko"
+    embed["footer"]["text"] = "Päättyy to 31.12.2026 klo 20:00"
+    env.fake.react(mid, "🔥", 201)
+    await tick(env, NOW)
+    assert footer(env, mid) == "Päättyy to 31.12.2026 klo 20:00\nOsallistujia yht: 1"
+    await tick(env)
+    assert await status(env) == [("done", "201", 1)]
+    assert env.fake.messages[mid]["embeds"][0]["description"] == "Kiekko"
 
 
 async def test_edit_remembers_participants(env):

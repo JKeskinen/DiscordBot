@@ -5,11 +5,12 @@
 Esikatselu näkyy vain komennon käyttäjälle, kuten uutisissa (cogs/news.py). Arvonta julkaistaan valitulla kanavalla
 (oletus: kanava, jolla komento annettiin) vakiotekstillä (TITLE, INTRO), ja botti lisää viestiin valmiin reaktion.
 
-Arvontaan osallistuu reagoimalla viestiin millä tahansa emojilla. Jokaisella on yksi arpa, vaikka reaktioita
-olisi useita. Osallistujat valitaan lomakkeessa: Jäsenet = vahvistetut seuran jäsenet eli CLUB-roolin saaneet
-(cogs/club.py), Kaikki = kaikki palvelimella olevat.
-Jos jäsenten arvontaan reagoi joku muu, botti poistaa reaktion (tarvitsee oikeuden "Hallitse viestejä") ja
-kertoo yksityisviestillä, miten mukaan pääsee. Rooli tarkistetaan uudelleen arvontahetkellä.
+Arvontaan osallistuu reagoimalla viestiin arpalipukkeella (EMOJI), jonka botti on lisännyt valmiiksi. Muita
+reaktioita ei lasketa, ja jokaisella on yksi arpa. Osallistujamäärä päivittyy viestiin muutaman sekunnin viiveellä.
+Osallistujat valitaan lomakkeessa: Jäsenet = vahvistetut seuran jäsenet eli CLUB-roolin saaneet (cogs/club.py),
+Kaikki = kaikki palvelimella olevat. Jos jäsenten arvontaan osallistuu joku muu, botti poistaa reaktion (tarvitsee
+oikeuden "Hallitse viestejä") ja kertoo yksityisviestillä, miten mukaan pääsee. Rooli tarkistetaan uudelleen
+arvontahetkellä.
 
 Kun aika päättyy, botti arpoo voittajan ja ilmoittaa hänet samalla kanavalla. Voittaja tallennetaan ennen
 ilmoitusta, joten arvontaa ei tehdä kahdesti, vaikka botti käynnistyisi välissä uudelleen. Jos botti on
@@ -44,7 +45,8 @@ log = logging.getLogger(__name__)
 
 EMOJI = "🎟️"
 TITLE = "ARVONTA!"               # Juhon vakioteksti jokaisessa arvonnassa
-INTRO = "Reagoi viestiin osallistuaksesi arvontaan. Onnea kaikille!"
+INTRO = f"Reagoi viestiin arpalipukkeella {EMOJI} osallistuaksesi arvontaan. Botti ei tunnista muita reaktioita. Onnea kaikille!"
+OLD_INTRO = "Reagoi viestiin osallistuaksesi arvontaan. Onnea kaikille!"     # vanha arvonta: mikä tahansa reaktio käy
 MAX_DAYS = 180                   # arvonta voi päättyä enintään näin monen päivän päästä
 DEFAULT_HOUR = 20                # päättymisaika, jos annetaan pelkkä päivä
 DEFAULT_DAYS = 7                 # lomakkeen valmis päättymisaika
@@ -62,22 +64,38 @@ def time_text(dt: datetime) -> str:
     return f"{fmt_date(dt, with_time=False)} klo {dt.hour}:{dt.minute:02d}"
 
 
+def is_ticket(emoji) -> bool:
+    return str(emoji).replace("\ufe0f", "") == EMOJI.replace("\ufe0f", "")
+
+
+def any_reaction_counts(message: discord.Message) -> bool:
+    """Ennen arpalipukesääntöä julkaistu arvonta: viestissä luvattiin, että mikä tahansa reaktio käy."""
+    return bool(message.embeds) and not (message.embeds[0].description or "").startswith(INTRO)
+
+
+def with_count(embed: discord.Embed, participants: int) -> discord.Embed:
+    """Osallistujamäärä alareunaan päättymisajan alle."""
+    first = (embed.footer.text or "").split("\n")[0]
+    count = f"Osallistujia yht: {participants}"
+    return embed.copy().set_footer(text=f"{first}\n{count}" if first and not first.startswith("Osallistujia") else count)
+
+
 def raffle_embed(text: str, ends_at: datetime | None) -> discord.Embed:
     embed = discord.Embed(title=TITLE, description=f"{INTRO}\n\n{text}", color=COLOR_OPEN)
     if ends_at:
         embed.set_footer(text=f"Päättyy {time_text(ends_at)}")
-    return embed
+    return with_count(embed, 0)
 
 
-def closed_embed(embed: discord.Embed) -> discord.Embed:
-    """Sama viesti arvonnan jälkeen: vain otsikko, kuvaus ja kuva. Voittaja kerrotaan omassa viestissään."""
+def closed_embed(embed: discord.Embed, participants: int) -> discord.Embed:
+    """Sama viesti arvonnan jälkeen: otsikko, kuvaus, kuva ja osallistujamäärä. Voittaja kerrotaan omassa viestissään."""
     done = embed.copy()
     done.title = "ARVONTA PÄÄTTYNYT"
-    done.description = (embed.description or "").removeprefix(INTRO).strip()
+    done.description = (embed.description or "").removeprefix(INTRO).removeprefix(OLD_INTRO).strip()
     done.color = COLOR_DONE
     done.clear_fields()
     done.remove_footer()
-    return done
+    return with_count(done, participants)
 
 
 def result_text(winner_id: str | None) -> str:
@@ -271,6 +289,8 @@ class Raffles(commands.Cog):
         self.db = bot.db
         self._told: set[tuple[int, int]] = set()     # (viesti, käyttäjä): ohje lähetetty kerran
         self._reported: set[int] = set()             # arvonnat, joiden ongelmasta ylläpito on saanut viestin
+        self._changed: set[int] | None = None        # viestit, joiden reaktiot ovat muuttuneet; None = tarkista kaikki
+        self._is_member: dict[int, bool] = {}        # käyttäjä -> onko CLUB-rooli, vain näytettävää määrää varten
         self._announced: set[int] = set()            # ilmoitetut arvonnat: ei toista viestiä, jos tallennus epäonnistuu
 
     async def cog_load(self) -> None:
@@ -347,18 +367,43 @@ class Raffles(commands.Cog):
         try:
             await msg.add_reaction(EMOJI)
         except (discord.HTTPException, aiohttp.ClientError, asyncio.TimeoutError, OSError):
-            log.warning("Arvontaviestiin %s ei voitu lisätä reaktiota", msg.id)     # viestiin voi silti reagoida
+            log.warning("Arvontaviestiin %s ei voitu lisätä reaktiota", msg.id)     # arpalipukkeen voi lisätä itsekin
         return msg.jump_url
 
     # -------------------------------------------------------------- #
     # Reaktiot: muut kuin seuran jäsenet saavat ohjeen
     # -------------------------------------------------------------- #
     @commands.Cog.listener()
+    async def on_ready(self) -> None:
+        self._changed = None             # yhteys alkoi alusta: katkon aikaisista reaktioista ei tullut tapahtumia
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_remove(self, payload: discord.RawReactionActionEvent) -> None:
+        self._mark(payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_clear(self, payload: discord.RawReactionClearEvent) -> None:
+        self._mark(payload.message_id)
+
+    @commands.Cog.listener()
+    async def on_raw_reaction_clear_emoji(self, payload: discord.RawReactionClearEmojiEvent) -> None:
+        self._mark(payload.message_id)
+
+    def _mark(self, message_id: int) -> None:
+        """Viestin osallistujamäärä lasketaan uudelleen seuraavalla kierroksella."""
+        if self._changed is not None:
+            self._changed.add(message_id)
+
+    @commands.Cog.listener()
     async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
         member = payload.member          # tuoreet roolit suoraan tapahtumasta
-        if member is None or member.bot or not await self.db.is_open_members_raffle(payload.message_id):
+        if member is None or member.bot:
             return
         role = self._role(member.guild)
+        self._is_member[member.id] = role in member.roles
+        self._mark(payload.message_id)
+        if not is_ticket(payload.emoji) or not await self.db.is_open_members_raffle(payload.message_id):
+            return
         if role is None or role in member.roles:
             return
         channel = self.bot.get_channel(payload.channel_id)
@@ -394,6 +439,48 @@ class Raffles(commands.Cog):
             except Exception as exc:             # yritetään uudelleen seuraavalla kierroksella
                 log.exception("Arvonta %s epäonnistui", row["id"])
                 await self._report(row, exc)
+        try:
+            await self.update_counts()
+        except Exception:
+            log.exception("Arvontojen osallistujamäärien päivitys epäonnistui")
+
+    async def update_counts(self) -> None:
+        """Päivittää osallistujamäärän niihin avoimiin arvontoihin, joiden reaktiot ovat muuttuneet."""
+        if self._changed is not None and not self._changed:
+            return
+        rows = await self.db.open_raffles()
+        changed, self._changed = self._changed, set()
+        for row in rows:
+            message_id = int(row["message_id"])
+            if changed is not None and message_id not in changed:
+                continue
+            try:
+                channel = self.bot.get_channel(int(row["channel_id"])) or await self.bot.fetch_channel(int(row["channel_id"]))
+                message = await channel.fetch_message(message_id)
+                if not message.embeds:
+                    continue
+                count = await self.current_count(message, row["members_only"])
+                embed = with_count(message.embeds[0], count)
+                if embed.footer.text != message.embeds[0].footer.text:
+                    await message.edit(embed=embed)
+            except (discord.NotFound, discord.Forbidden) as exc:
+                log.info("Arvonnan %s osallistujamäärää ei voi päivittää: %s", row["id"], exc)
+            except Exception as exc:             # yhteysvirhe: yritetään uudelleen seuraavalla kierroksella
+                log.warning("Arvonnan %s osallistujamäärän päivitys epäonnistui: %s", row["id"], exc)
+                self._mark(message_id)
+
+    async def current_count(self, message: discord.Message, members_only: bool) -> int:
+        """Osallistujia tällä hetkellä. Roolit tulevat reaktiotapahtumista; Discordista haetaan vain tuntemattomat."""
+        users = await self.reacted_users(message)
+        if not members_only:
+            return len(users)
+        for user_id in users - self._is_member.keys():
+            try:
+                member = await message.guild.fetch_member(user_id)
+                self._is_member[user_id] = self._role(message.guild) in member.roles
+            except discord.NotFound:             # lähtenyt palvelimelta
+                self._is_member[user_id] = False
+        return sum(self._is_member[u] for u in users)
 
     @draw_due.before_loop
     async def _before(self) -> None:
@@ -426,12 +513,12 @@ class Raffles(commands.Cog):
         try:
             message = await original.fetch()
             if message.embeds:
-                await message.edit(embed=closed_embed(message.embeds[0]))
+                await message.edit(embed=closed_embed(message.embeds[0], participants))
         except Exception as exc:                 # voittaja on jo ilmoitettu
             log.warning("Arvontaviestiä %s ei voitu merkitä päättyneeksi: %s", row["message_id"], exc)
 
     async def participants(self, message: discord.Message, members_only: bool) -> list[int]:
-        """Viestiin reagoineet, jokainen kerran. Vain palvelimella olevat, ja jäsenten arvonnassa vain jäsenet.
+        """Arvontaan osallistuneet. Vain palvelimella olevat, ja jäsenten arvonnassa vain jäsenet.
 
         Roolit haetaan Discordista arvontahetkellä.
 
@@ -442,14 +529,8 @@ class Raffles(commands.Cog):
         role = self._role(guild)
         if members_only and role is None:
             raise RuntimeError(f"roolia {self.bot.config.club_role} ei löydy palvelimelta")
-        users: set[int] = set()
-        for reaction in message.reactions:
-            for kind in (discord.ReactionType.normal, discord.ReactionType.burst):
-                async for user in reaction.users(type=kind):
-                    if not user.bot:
-                        users.add(user.id)
         members = []
-        for user_id in sorted(users):
+        for user_id in sorted(await self.reacted_users(message)):
             try:
                 member = await guild.fetch_member(user_id)
             except discord.NotFound:             # lähtenyt palvelimelta
@@ -457,6 +538,19 @@ class Raffles(commands.Cog):
             if not members_only or role in member.roles:
                 members.append(user_id)
         return members
+
+    @staticmethod
+    async def reacted_users(message: discord.Message) -> set[int]:
+        """Arpalipukkeella reagoineet, jokainen kerran, ilman botteja."""
+        users: set[int] = set()
+        for reaction in message.reactions:
+            if not is_ticket(reaction.emoji) and not any_reaction_counts(message):
+                continue
+            for kind in (discord.ReactionType.normal, discord.ReactionType.burst):
+                async for user in reaction.users(type=kind):
+                    if not user.bot:
+                        users.add(user.id)
+        return users
 
     async def _report(self, row: dict, exc: Exception) -> None:
         """Ylläpidolle kerran viesti arvonnasta, joka ei onnistu."""

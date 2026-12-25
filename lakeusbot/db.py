@@ -1364,6 +1364,11 @@ class Database:
         ) as cur:
             return await cur.fetchone() is not None
 
+    async def open_raffles(self) -> list[dict]:
+        keys = ("id", "channel_id", "message_id", "members_only")
+        async with self.db.execute(f"SELECT {', '.join(keys)} FROM raffles WHERE status = 'open' ORDER BY id") as cur:
+            return [dict(zip(keys, r)) for r in await cur.fetchall()]
+
     async def due_raffles(self, now: datetime) -> list[dict]:
         """Päättyneet arvonnat, joiden voittajaa ei ole vielä ilmoitettu."""
         keys = ("id", "channel_id", "message_id", "status", "winner_id", "participants", "members_only")
