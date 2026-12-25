@@ -62,7 +62,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/rataennatys aseta` · `/rataennatys poista` | Lisää käsin vanha ennätys (jota Metrix ei enää anna, yli vuoden vanhat tulokset) tai poista käsin lisätyt |
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
-| `/arvonta` | Uusi arvonta: lomake (kuvaus, päättymisaika, kanava, osallistujat ja kuva), esikatselu ja Julkaise. Osallistujat: Jäsenet (CLUB-rooli) tai Kaikki. Mukaan pääsee reagoimalla viestiin arpalipukkeella 🎟️ (muita reaktioita ei lasketa), yksi arpa henkilöä kohti. Osallistujamäärä näkyy viestissä. Ajan päätyttyä botti arpoo voittajan ja kertoo hänet samalla kanavalla. Arvonnan voi perua poistamalla viestin |
+| `/arvonta` | Uusi arvonta: lomake (kuvaus, kanava, osallistujat ja kuva), esikatselu, jossa päättymisaika valitaan valikoista, ja Julkaise. Osallistujat: Jäsenet (CLUB-rooli) tai Kaikki. Mukaan pääsee reagoimalla viestiin millä tahansa emojilla, yksi arpa henkilöä kohti. Osallistujamäärä näkyy viestissä. Ajan päätyttyä botti arpoo voittajan ja kertoo hänet samalla kanavalla. Arvonnan voi perua poistamalla viestin |
 | `/infopaketti` | Lähettää kanavalle infopaketin botin toiminnoista ja säännöistä (säännöt tiedostosta `data/saannot.md`) |
 | `/botti toiminto:<…>` | Päivitä koodi GitHubista (`git pull`) ja käynnistä botti uudelleen, pelkkä päivitys tai pelkkä uudelleenkäynnistys. Vain *Järjestelmänvalvoja*-oikeudella tai botin omistajalle. Ks. alla |
 
