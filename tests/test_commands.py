@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from discord import app_commands
 
 from lakeusbot.cogs.admin import HELP_SECTIONS, Admin
+from lakeusbot.cogs.announcement import Announcements
 from lakeusbot.cogs.bagtag import Bagtag
 from lakeusbot.cogs.calendar import Calendar
 from lakeusbot.cogs.club import Club
@@ -20,7 +21,7 @@ from lakeusbot.cogs.social import Social
 from lakeusbot.cogs.visitors import Visitors
 from lakeusbot.cogs.welcome import Welcome
 
-COGS = [Admin, Bagtag, Calendar, Club, CompetitionDay, Competitions, Discs, FoundDiscs, Players, Raffles, Records, Results, Social, Visitors, Welcome]
+COGS = [Admin, Announcements, Bagtag, Calendar, Club, CompetitionDay, Competitions, Discs, FoundDiscs, Players, Raffles, Records, Results, Social, Visitors, Welcome]
 
 
 def all_commands() -> dict[str, list[str]]:
@@ -42,7 +43,7 @@ def test_command_tree():
         "pelaaja": ["profiili", "linkita", "poista"],
         "kiekko": [], "lentonumerot": [], "löysin": [], "löytökiekot": [], "kadonnut": ["ilmoita", "löytyi"],
         "ohje": [], "tila": [], "paivita": [], "asetukset": [], "botti": [], "julkaisu": [], "taustavideo": [], "infopaketti": [],
-        "arvonta": [],
+        "arvonta": [], "tiedote": [],
     }
 
 
@@ -219,3 +220,9 @@ async def test_visitor_reports_paused_in_winter(db):
         clock["now"] = d
         await Visitors.report_tick.coro(cog)
     assert [r.month for r in reads] == [4]
+
+
+def test_help_fits_discord_limits():
+    """Discord hylkää koko /ohje-vastauksen, jos yhdenkin osion teksti on yli 1024 merkkiä."""
+    for title, rows in HELP_SECTIONS:
+        assert len("\n".join(f"`{c}` – {d}" for c, d in rows)) <= 1024, title

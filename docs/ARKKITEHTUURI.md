@@ -60,6 +60,7 @@ ja komennot lukevat sitä. Siksi vastaukset tulevat heti.
 | `lakeusbot/services/gdrive.py` | Google Drive -kansion kopio paikalliseen kansioon palvelutilillä (väyläisäntien logot, `SPONSOR_DRIVE_FOLDER`) |
 | `lakeusbot/bagtag.py` · `bagtag_image.py` · `cogs/bagtag.py` | Bagtag-kilpailu: vaihtosäännöt, tagin kuva (fontit `lakeusbot/assets/fonts/`) ja `/bagtag`. Tagit päivittyvät tulosten haussa (`jobs._bagtag`) |
 | `lakeusbot/cogs/raffle.py` | `/arvonta`: arvonnan julkaisu, osallistujat reaktioista (jäsenet tai kaikki) ja voittajan arpominen |
+| `lakeusbot/cogs/announcement.py` | `/tiedote`: md-tiedoston lähetys kanavalle yhtenä tai useana viestinä |
 | `lakeusbot/cogs/players.py` | `/pelaaja profiili`, `/pelaaja linkita`, `/pelaaja poista` |
 | `lakeusbot/cogs/discs.py` | `/kiekko`, `/lentonumerot` |
 | `lakeusbot/cogs/admin.py` | `/ohje`, `/tila`, `/paivita`, `/asetukset` |
