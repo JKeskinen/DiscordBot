@@ -63,6 +63,7 @@ Ylläpitäjän komennot (näkyvät käyttäjille, joilla on *Hallitse palvelinta
 | `/seura lisaa` · `/seura poista` | Lisää tai poista seuran pelaaja |
 | `/lentonumerot` | Tallenna kiekon lentonumerot (PDGA ei julkaise niitä) |
 | `/arvonta` | Uusi arvonta: lomake (kuvaus, kanava, osallistujat ja kuva), esikatselu, jossa päättymisaika valitaan valikoista, ja Julkaise. Osallistujat: Jäsenet (CLUB-rooli) tai Kaikki. Mukaan pääsee reagoimalla viestiin millä tahansa emojilla, yksi arpa henkilöä kohti. Osallistujamäärä näkyy viestissä. Ajan päätyttyä botti arpoo voittajan ja kertoo hänet samalla kanavalla. Arvonnan voi perua poistamalla viestin |
+| `/tiedote tiedosto [kanava]` | Lähettää md-tiedoston tekstin botin viestinä: esikatselu ja Julkaise. Rivi `# Viesti` tiedostossa aloittaa uuden viestin, eikä sitä riviä julkaista. Yhteen viestiin mahtuu 2000 merkkiä. Tiedote ei hälytä ketään, vaikka tekstissä olisi maininta |
 | `/infopaketti` | Lähettää kanavalle infopaketin botin toiminnoista ja säännöistä (säännöt tiedostosta `data/saannot.md`) |
 | `/botti toiminto:<…>` | Päivitä koodi GitHubista (`git pull`) ja käynnistä botti uudelleen, pelkkä päivitys tai pelkkä uudelleenkäynnistys. Vain *Järjestelmänvalvoja*-oikeudella tai botin omistajalle. Ks. alla |
 

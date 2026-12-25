@@ -81,6 +81,7 @@ HELP_SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("/rataennatys aseta · /rataennatys poista", "syötä vanha rataennätys käsin tai poista käsin syötetyt (ylläpitäjä)"),
         ("/lentonumerot", "tallenna kiekon lentonumerot (ylläpitäjä)"),
         ("/arvonta", "uusi arvonta jäsenille tai kaikille: lomake, esikatselu ja julkaisu (ylläpitäjä)"),
+        ("/tiedote", "lähetä tiedote md-tiedostosta (ylläpitäjä)"),
         ("/infopaketti", "lähetä kanavalle infopaketti toiminnoista ja säännöistä (ylläpitäjä)"),
     ]),
 ]
