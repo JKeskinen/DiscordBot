@@ -13,6 +13,7 @@ from lakeusbot.names import pretty_name
 from lakeusbot.weekly_report import (
     Host,
     battle_note,
+    class_reports,
     build_report,
     clean_class,
     clean_title,
@@ -237,3 +238,23 @@ def test_tulokset_command_uses_same_top3_rules():
 ])
 def test_host_from_description_sentence(text, host):
     assert [h.name for h in parse_hosts(text)] == ([host] if host else [])
+
+
+def test_battle_note_with_unfinished_rounds():
+    """Tapaninpäivän heittelyt 26.12.2026 (Metrix 3853879): 4. sijalla 6 väylää ja 25 heittoa, voittajalta puuttuu sija."""
+    data = [(None, "27", 9), (2, "28", 9), (3, "31", 9), (4, "25", 6), (5, "21", 4)]
+    res = CompetitionResults("3853879", "Tapaninpäivän heittelyt",
+                             [ResultRow(p, f"Pelaaja {i}", "", t, "", holes=h) for i, (p, t, h) in enumerate(data)])
+    [report] = class_reports(res)
+    assert report.note == "" and [p.total for p in report.placings] == ["28", "31"]
+    assert battle_note([ResultRow(1, "A", "", "50", holes=18), ResultRow(2, "B", "", "30", holes=9)]) == ""
+    assert battle_note([ResultRow(1, "A", "", "50", holes=18), ResultRow(2, "B", "", "52", holes=18),
+                        ResultRow(3, "C", "", "30", holes=9)]) == ""
+
+
+def test_class_without_places_does_not_hide_other_winners():
+    from lakeusbot.formatting import podium_lines
+
+    res = CompetitionResults("1", "Viikkarit", [ResultRow(None, "Kesken", "Naiset", "20", "+1", holes=6),
+                                                ResultRow(1, "Voittaja", "Avoin", "50", "-4", holes=18)])
+    assert len(podium_lines(res)) == 1 and "Voittaja" in podium_lines(res)[0]

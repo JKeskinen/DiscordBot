@@ -534,7 +534,10 @@ class Jobs(commands.Cog):
                     log.exception("Viikkariraportin julkaisu epäonnistui (%s)", row.id)
             elif (row.region == self.bot.config.home_region and row.kind is not Kind.PDGA
                     and (not news_rules.is_away(row.name, row.course, row.kind, self.bot.config.home_course) or on_podium(results, members))):
-                await self.bot.send_to("weekly", embeds=[fmt.results_embed(row, results, members)])
+                try:
+                    await self.bot.send_to("weekly", embeds=[fmt.results_embed(row, results, members)])
+                except Exception:                        # yhden kisan virhe ei estä muiden tulosten julkaisua
+                    log.exception("Kisan tulosten julkaisu epäonnistui (%s)", row.id)
             if drafts := self.bot.get_cog("NewsDrafts"):     # kotiradan viralliset kisat: uutisluonnos ylläpidolle
                 try:
                     await drafts.add(row)

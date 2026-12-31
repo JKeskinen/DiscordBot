@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from lakeusbot import jobs as jobs_module
 from lakeusbot import news_rules
 from lakeusbot.cogs import competition_day as cd
 from lakeusbot.cogs import social as social_module
@@ -335,3 +336,23 @@ async def test_old_name_does_not_match_new_competition(db):
     new = Competition("9", "Pyhäniemen viikkokisat", "https://discgolfmetrix.com/9", "Weekly", Kind.VIIKKOKISA, start_at=NIGHT)
     await db.upsert_competitions([new], NIGHT)
     assert await news_rules.announceable(db, [await db.get_competition("9")], "Ahonkylä Disc Golf") == []
+
+
+async def test_one_failing_result_does_not_stop_others(db, monkeypatch):
+    start = datetime(2026, 12, 29, 11, 35, tzinfo=TZ)
+    await db.upsert_competitions([Competition(i, n, f"https://discgolfmetrix.com/{i}", "Weekly", Kind.VIIKKOKISA, start_at=start,
+                                              region="Etelä-Pohjanmaa") for i, n in (("1", "A viikkarit"), ("2", "B viikkarit"))], NIGHT)
+    await db.add_club_member(HARRI, "Harri Paavola", NIGHT)
+    jobs, bot = jobs_for(db, monkeypatch, NIGHT)
+    bot.http_client = Http(_1=api(1, "A viikkarit", "8", "2026-12-29"), _2=api(2, "B viikkarit", "8", "2026-12-29"))
+    bot.config = replace(bot.config, home_region="Etelä-Pohjanmaa")
+    real = jobs_module.fmt.results_embed
+
+    def embed(row, *a):
+        if row.id == "1":
+            raise KeyError(-3)
+        return real(row, *a)
+
+    monkeypatch.setattr(jobs_module.fmt, "results_embed", embed)
+    assert await jobs.update_results() == 2
+    assert [e[0][0] for k, e in bot.embeds if k == "weekly" and e] == ["Tulokset: B viikkarit"]
