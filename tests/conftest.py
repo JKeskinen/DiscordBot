@@ -42,3 +42,14 @@ def video_cache(tmp_path, monkeypatch):
     monkeypatch.setenv("ICON_CACHE_DIR", str(tmp_path / "ikonit"))
     from lakeusbot import render
     monkeypatch.setattr(render, "USE_PROCESS", False)   # testeissä säikeessä: monkeypatch näkyy
+
+
+@pytest.fixture
+def all_as_home(monkeypatch):
+    """Muualla pelatut kisat julkaistaan kuten kotiradan kisat (muotoilun ja kierrosten testit).
+
+    Sääntö "vain jäsenten kisat ja podium" testataan tiedostossa test_harjoituskierros.py.
+    """
+    from lakeusbot import news_rules
+
+    monkeypatch.setattr(news_rules, "is_away", lambda *a: False)

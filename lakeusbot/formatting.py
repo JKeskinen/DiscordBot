@@ -224,13 +224,13 @@ def podium_lines(results: CompetitionResults, highlight: set[str] | None = None)
     jaettu sija T2, tulos ± parista ensin ja heitot suluissa. Seuran pelaajat lihavoidaan."""
     from .weekly_report import class_reports   # vältetään kehäviittaus
 
-    reports = class_reports(results)
-    podiums = list(results.podium_by_class().values())
+    podiums = results.podium_by_class()
+    reports = [r for r in class_reports(results) if r.key in podiums]     # luokka ilman sijoja (kierrokset kesken) jää pois
     lines = []
-    for report, rows in zip(reports, podiums):
+    for report in reports:
         if len(reports) > 1:
             lines.append(f"__{report.name}__")
-        for p, r in zip(report.placings, rows):
+        for p, r in zip(report.placings, podiums[report.key]):
             name = f"**{escape(p.name)}**" if highlight and r.metrix_id in highlight else escape(p.name)
             tie = f"{p.label} " if p.label.startswith("T") else ""
             lines.append(f"{MEDALS.get(r.place, '•')} {tie}{name} {score_text(p.total, p.to_par)}")

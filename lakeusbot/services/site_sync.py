@@ -30,8 +30,8 @@ API = "https://sheets.googleapis.com/v4/spreadsheets"
 SCOPE = "https://www.googleapis.com/auth/spreadsheets"
 
 # Välilehdet ja niiltä vaadittavat sarakkeet (SITE_SPEC v2.0)
-STATUS, HOLES, REPORTS, COMPETITIONS, DISCS, VISITORS, PDGA = (
-    "Tila_ja_Asetukset", "Vaylat", "Raportit", "Kisat", "Loytokiekot", "Kavijat", "PdgaKisat")
+STATUS, HOLES, REPORTS, COMPETITIONS, DISCS, VISITORS, PDGA, NAMES = (
+    "Tila_ja_Asetukset", "Vaylat", "Raportit", "Kisat", "Loytokiekot", "Kavijat", "PdgaKisat", "Uutisoitavat")
 COLUMNS: dict[str, tuple[str, ...]] = {
     STATUS: ("avain", "arvo", "paivitetty", "lahde", "kuvaus"),
     HOLES: ("vayla", "isanta", "logo_tiedosto"),
@@ -43,6 +43,7 @@ COLUMNS: dict[str, tuple[str, ...]] = {
     VISITORS: ("jakso", "label", "kavijat", "ennatys", "paivitetty"),
     PDGA: ("metrix_id", "pvm", "loppu_pvm", "kello", "nimi", "taso", "rata", "paikkakunta", "maakunta", "lat", "lon",
            "ilmo_auki", "ilmo_alkaa", "ilmo_paattyy"),
+    NAMES: ("nimi", "uutisoidaan"),
 }
 # Raportin kentät, joita ei muuteta, kun raportti on jo taulukossa: hallitus voi piilottaa raportin tai lisätä kuvia.
 REPORT_KEEP = ("kuvat", "julkaistu")
@@ -165,14 +166,19 @@ class SiteSheet:
             await self._call("POST", ":batchUpdate", body={"requests": [{"appendDimension": {
                 "sheetId": sheet, "dimension": "ROWS", "length": needed - have}}]})
 
-    async def ensure_tab(self, tab: str) -> None:
-        """Luo botin oman välilehden otsikkoriveineen, jos sitä ei ole. Puuttuva otsikkorivi kirjoitetaan uudelleen."""
+    async def ensure_tab(self, tab: str, repair: bool = True) -> None:
+        """Luo välilehden otsikkoriveineen, jos sitä ei ole. Puuttuva otsikkorivi kirjoitetaan uudelleen.
+
+        `repair=False`: jos välilehdellä on jo tietoja, siihen ei kosketa (käsin täytettävä välilehti).
+        """
         data = await self._call("GET", "", params={"fields": "sheets.properties(title)"})
         if tab not in (s.get("properties", {}).get("title") for s in data.get("sheets", [])):
             await self._call("POST", ":batchUpdate", body={"requests": [{"addSheet": {"properties": {
                 "title": tab, "gridProperties": {"rowCount": 1000, "columnCount": len(COLUMNS[tab]), "frozenRowCount": 1}}}}]})
         values = await self.read(tab)
         header = values[0] if values else []
+        if values and not repair:
+            return
         if not set(COLUMNS[tab]) <= {str(h).strip() for h in header}:
             extra = [""] * (len(header) - len(COLUMNS[tab]))
             await self.write([(f"{tab}!A1", [[*COLUMNS[tab], *extra]])])

@@ -75,6 +75,7 @@ def test_drop_event_rounds(now):
     assert [r.id for r in drop_event_rounds(far)] == ["1", "2"]
 
 
+@pytest.mark.usefixtures("all_as_home")
 async def test_new_competitions_skip_rounds_silently(db, now, monkeypatch):
     jobs, bot = make_jobs(db, now, monkeypatch)
     await db.upsert_competitions([
@@ -417,6 +418,11 @@ def test_six_nearby_courses(monkeypatch):
 # --------------------------------------------------------------------------- #
 # P1: kotiradan viikkari ei tule klo 21 jäsentarinaan, mutta pisteet kirjataan
 # --------------------------------------------------------------------------- #
+class WeeklyHttp:
+    async def get_text(self, url):
+        return '{"Competition": {"Type": "8"}}'
+
+
 async def test_home_weekly_not_in_evening_story(db, monkeypatch):
     from datetime import date
 
@@ -453,7 +459,7 @@ async def test_home_weekly_not_in_evening_story(db, monkeypatch):
     monkeypatch.setattr(cd.CompetitionDay, "_results", fake_results)
     cog = cd.CompetitionDay.__new__(cd.CompetitionDay)
     cog.db = db
-    cog.bot = SimpleNamespace(config=SimpleNamespace(timezone=TZ, home_course="Ahonkylä Disc Golf"),
+    cog.bot = SimpleNamespace(config=SimpleNamespace(timezone=TZ, home_course="Ahonkylä Disc Golf"), http_client=WeeklyHttp(),
                               get_cog=lambda n: SimpleNamespace(brand=Brand("Lakeus")) if n == "Social" else None)
     stories, missing, finals = await cog.build_evening(date(2026, 6, 8), acts)
     text = "\n".join(s.caption for s in stories)
@@ -529,7 +535,7 @@ async def test_evening_waits_for_multi_round_in_progress(db, monkeypatch):
     monkeypatch.setattr(cd.CompetitionDay, "_results", fake_results)
     cog = cd.CompetitionDay.__new__(cd.CompetitionDay)
     cog.db = db
-    cog.bot = SimpleNamespace(config=SimpleNamespace(timezone=TZ, home_course="Ahonkylä Disc Golf"),
+    cog.bot = SimpleNamespace(config=SimpleNamespace(timezone=TZ, home_course="Ahonkylä Disc Golf"), http_client=WeeklyHttp(),
                               get_cog=lambda n: SimpleNamespace(brand=Brand("Lakeus")) if n == "Social" else None)
     _, _, finals = await cog.build_evening(date(2026, 6, 8), acts)
     assert finals == []

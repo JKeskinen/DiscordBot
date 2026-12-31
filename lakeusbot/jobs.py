@@ -52,7 +52,7 @@ from typing import TYPE_CHECKING
 
 from discord.ext import commands, tasks
 
-from . import schedule as sched
+from . import news_rules, schedule as sched
 from . import formatting as fmt
 from .cogs.site import kick as kick_site
 from .models import Kind
@@ -62,6 +62,7 @@ from .services.metrix_lists import LAST_FETCH_KEY, LAST_PDGA_FETCH_KEY
 from .services.metrix_club import fetch_club_members
 from .services.http import FetchError
 from .services.metrix_competition import parse_competition_page
+from .news_rules import announceable, on_podium
 from .services.metrix_results import fetch_end_date, fetch_results, fetch_results_with_rounds, in_progress
 from . import bagtag, dbfiles, records
 from .names import player_name
@@ -295,7 +296,8 @@ class Jobs(commands.Cog):
         now = self.bot.now()
         all_rows = await self._to_announce(now)
         # Monikierroksisen kisan kierrokset ("Kinkkukisa → Round 1") merkitään hiljaa: pääkisa riittää.
-        rows = await self._without_event_rounds(all_rows, new_only=True)
+        allowed = await announceable(self.db, all_rows, self.bot.config.home_course)
+        rows = await self._without_event_rounds(allowed, new_only=True)
         pdga = [r for r in rows if r.kind is Kind.PDGA and r.start_at and r.start_at > now]
         weekly = [
             r for r in rows
@@ -321,7 +323,11 @@ class Jobs(commands.Cog):
         await self.db.mark([r.id for r in sent if r.reg_opens_at and r.reg_opens_at <= now], "reg_open_notified")
         # Muut (menneet, muiden maakuntien viikkarit) merkitään hiljaa käsitellyiksi.
         posted = {r.id for r in pdga + weekly}
-        rest = [r.id for r in all_rows if r.id not in posted]
+        # Muualla pelattava kisa jää odottamaan: siitä kerrotaan, jos jäsen ilmoittautuu myöhemmin.
+        rules = await news_rules.load(self.db)
+        waiting = {r.id for r in all_rows if r.id not in {x.id for x in allowed} and not rules.row_blocked(r)
+                   and r.region == region and r.start_at and r.start_at > now}
+        rest = [r.id for r in all_rows if r.id not in posted | waiting]
         if rest:
             await self.db.mark(rest, "announced")
         return len(sent)
@@ -377,7 +383,7 @@ class Jobs(commands.Cog):
 
         Monikierroksisen kisan kierroksista ei ilmoiteta erikseen (pääkisa riittää), vaan ne merkitään hiljaa.
         """
-        listed = {r.id for r in await self._without_event_rounds(rows)}
+        listed = {r.id for r in await announceable(self.db, await self._without_event_rounds(rows), self.bot.config.home_course)}
         followed = [r for r in rows if r.id in listed and self._is_followed(r)]
         ignored = [r.id for r in rows if r.id not in {f.id for f in followed}]
         if ignored:
@@ -404,7 +410,11 @@ class Jobs(commands.Cog):
     async def announce_low_spots(self) -> None:
         """Hälyttää, kun kisan vapaat paikat putoavat alle 50/25/10/5 %."""
         alerts: list["CompRow"] = []
-        for row, last_level in await self.db.spots_alert_candidates(self.bot.now()):
+        found = await self.db.spots_alert_candidates(self.bot.now())
+        shown = {r.id for r in await announceable(self.db, [r for r, _ in found], self.bot.config.home_course)}
+        for row, last_level in found:
+            if row.id not in shown:
+                continue
             level = spots_level(row.remaining or 0, row.max_players or 0)
             if level is not None and (last_level is None or level < last_level):
                 alerts.append(row)
@@ -444,7 +454,7 @@ class Jobs(commands.Cog):
                     await self.announce_new_competitions()
                     await self.announce_low_spots()
                 now = self.bot.now()
-                if not await self._to_announce(now):     # jos viesti ei mennyt perille, yritetään huomenna uudelleen
+                if not await announceable(self.db, await self._to_announce(now), self.bot.config.home_course):     # jos viesti ei mennyt perille, yritetään huomenna uudelleen
                     await self.db.set_setting(LAST_ANNOUNCE_KEY, now.isoformat())
             await self.announce_registrations_soon()
         except Exception:
@@ -468,6 +478,7 @@ class Jobs(commands.Cog):
         """
         now = self.bot.now()
         found = 0
+        rules = await news_rules.load(self.db)
         members = await self.db.club_member_ids()
         played: set[str] = set()   # seuran jäsenet, joiden tulokset löytyivät (ratingit päivitetään lopuksi)
         for row in await self.db.needs_results(now, self.bot.config.watched_regions):
@@ -478,6 +489,9 @@ class Jobs(commands.Cog):
                 log.warning("Tulosten haku epäonnistui (%s): %s", row.id, exc)
                 results = None
             await self.db.mark([row.id], "results_checked_at", int(now.timestamp()))
+            if results is not None and rules.blocked(row.name, results.metrix_type, row.kind):
+                await self.db.mark([row.id], "results_posted")   # harjoitus tai hupikisa: ei julkaisuja, arkistoa eikä pisteitä
+                continue
             round_news = await self._archive_rounds(row, rounds, now) if rounds else []
             for news in round_news:
                 await self.bot.send_to("results", content=news)
@@ -518,8 +532,12 @@ class Jobs(commands.Cog):
                     await social.publish_weekly_results(row, results)
                 except Exception:
                     log.exception("Viikkariraportin julkaisu epäonnistui (%s)", row.id)
-            elif row.region == self.bot.config.home_region and row.kind is not Kind.PDGA:
-                await self.bot.send_to("weekly", embeds=[fmt.results_embed(row, results, members)])
+            elif (row.region == self.bot.config.home_region and row.kind is not Kind.PDGA
+                    and (not news_rules.is_away(row.name, row.course, row.kind, self.bot.config.home_course) or on_podium(results, members))):
+                try:
+                    await self.bot.send_to("weekly", embeds=[fmt.results_embed(row, results, members)])
+                except Exception:                        # yhden kisan virhe ei estä muiden tulosten julkaisua
+                    log.exception("Kisan tulosten julkaisu epäonnistui (%s)", row.id)
             if drafts := self.bot.get_cog("NewsDrafts"):     # kotiradan viralliset kisat: uutisluonnos ylläpidolle
                 try:
                     await drafts.add(row)
@@ -568,7 +586,7 @@ class Jobs(commands.Cog):
             except (FetchError, ValueError) as exc:
                 log.warning("Kierroksen tulosten haku epäonnistui (%s): %s", rid, exc)
                 continue
-            if res is None or in_progress(res, now.date()):
+            if res is None or in_progress(res, now.date()) or records.is_practice(res.metrix_type, res.name):
                 continue                       # kesken olevaa kierrosta ei arkistoida (haetaan uudelleen myöhemmin)
             news = await self._archive(row, res, now)
             if news and (news.new or news.tied):
@@ -657,6 +675,8 @@ class Jobs(commands.Cog):
         Palkintosijalle päässeen tuntemattoman pelaajan seura tarkistetaan Metrix-profiilista kerran
         (tieto tallessa tietokannassa) ja seuran pelaaja lisätään jäsenlistaan.
         """
+        if (await news_rules.load(self.db)).blocked(row.name, results.metrix_type, row.kind):
+            return []                    # harjoitus- ja hupikierroksista ei pisteitä, voittoja eikä holareita
         cfg = self.bot.config
         fetched = 0
         for podium in results.podium_by_class().values():

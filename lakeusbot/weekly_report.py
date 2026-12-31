@@ -197,6 +197,7 @@ class ClassReport:
     players: int
     placings: list[Placing] = field(default_factory=list)
     note: str = ""        # kamppailurivi, tyhjä = ei riviä
+    key: str = ""         # luokan nimi kuten tuloksissa (podium_by_class)
 
 
 def place_labels(rows: list["ResultRow"]) -> list[str]:
@@ -218,8 +219,13 @@ def battle_note(rows: list["ResultRow"]) -> str:
     - voitto yhdellä heitolla: "Voitto ratkesi yhdellä heitolla."
     - kolme parasta enintään kolmen heiton sisällä: "Tiukka kärkikamppailu: ..."
     - voitto vähintään viidellä heitolla: "Varma voitto, eroa kakkoseen viisi heittoa."
+
+    Heittoja verrataan vain, kun kärjessä on heitetty yhtä monta väylää (keskeytynyt kierros: ei riviä).
     """
-    scores = [s for s in (_strokes(r) for r in rows) if s is not None]
+    scored = [r for r in rows if _strokes(r) is not None]
+    if len(scored) >= 2 and scored[0].holes != scored[1].holes:
+        return ""
+    scores = [_strokes(r) for r in scored if r.holes == scored[0].holes]
     if len(scores) < 2:
         return ""
     margin = scores[1] - scores[0]
@@ -227,7 +233,7 @@ def battle_note(rows: list["ResultRow"]) -> str:
         return ""
     if margin == 1:
         return "Voitto ratkesi yhdellä heitolla."
-    if len(scores) >= 3 and scores[2] - scores[0] <= CLOSE_SPREAD:
+    if len(scores) >= 3 and 0 < scores[2] - scores[0] <= CLOSE_SPREAD:
         return f"Tiukka kärkikamppailu: kolme parasta {GENITIVE_WORDS[scores[2] - scores[0]]} heiton sisällä."
     if margin >= CLEAR_MARGIN:
         return f"Varma voitto, eroa kakkoseen {NUMBER_WORDS.get(margin, str(margin))} heittoa."
@@ -249,7 +255,8 @@ def class_reports(results: "CompetitionResults", top: int = 3) -> list[ClassRepo
             name=clean_class(class_name),
             players=len(rows),
             placings=[Placing(lbl, r.name, r.total, r.to_par) for lbl, r in zip(labels, podium)],
-            note=battle_note(ranked),
+            note=battle_note(ranked) if ranked and ranked[0].place == 1 else "",
+            key=class_name,
         ))
     return out
 

@@ -98,6 +98,7 @@ async def test_series_and_pools(db, now, monkeypatch):
     assert body["description"].startswith("Alkaa klo 09.00\n")
 
 
+@pytest.mark.usefixtures("all_as_home")
 async def test_far_weeklies_are_announced_later(db, now, monkeypatch):
     jobs, bot = make_jobs(db, now, monkeypatch)
     await db.upsert_competitions([comp("1", "Lähiviikkari", now + timedelta(days=5)),
@@ -134,6 +135,7 @@ async def test_running_event_rounds_stay_out(db, now, monkeypatch):
     assert [r.id for r in groups["isot"]] == ["4"] and total == 3
 
 
+@pytest.mark.usefixtures("all_as_home")
 async def test_far_rounds_of_same_day_are_announced(db, now, monkeypatch):
     """Ilmoitusraja ei osu saman päivän kierrosten väliin (kisa vain kierroksina)."""
     jobs, bot = make_jobs(db, now, monkeypatch)
