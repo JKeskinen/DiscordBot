@@ -54,7 +54,7 @@ def round_json(cid, name, idx, time):
         "Place": pl[p[1]], "DNF": None, "PlayerResults": holes(p[idx]),
     } for p in sorted(PLAYERS, key=lambda p: (p[2] != AVOIN, pl[p[1]]))]
     return json.dumps({"Competition": {
-        "ID": int(cid), "Name": name, "Type": "1", "Date": "2026-12-19", "Time": time,
+        "ID": int(cid), "Name": name, "Type": "2", "Date": "2026-12-19", "Time": time,
         "CourseName": "Kinkkurata &rarr; Main", "CourseID": "99999",
         "Tracks": [{"Number": str(i + 1), "Par": str(p)} for i, p in enumerate(PARS)],
         "Results": results, "SubCompetitions": [], "WeeklyHC": [],
@@ -64,7 +64,7 @@ def round_json(cid, name, idx, time):
 ROUND1 = round_json(R1, "KINKKUKISA 2026 &rarr; Kierros 1", 3, "09:52:00")
 ROUND2 = round_json(R2, "KINKKUKISA 2026 &rarr; 2. Kierros", 4, "12:40:00")
 PARENT_JSON = json.dumps({"Competition": {
-    "ID": int(PARENT), "Name": "KINKKUKISA 2026", "Type": "1", "Date": "2026-12-19", "Time": "09:52:00",
+    "ID": int(PARENT), "Name": "KINKKUKISA 2026", "Type": "2", "Date": "2026-12-19", "Time": "09:52:00",
     "CourseName": "Kinkkurata &rarr; Main", "CourseID": "99999",
     "Tracks": [{"Number": str(i + 1), "Par": str(p)} for i, p in enumerate(PARS)],
     "Results": [], "WeeklyHC": [],

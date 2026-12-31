@@ -126,6 +126,7 @@ def make_cog(db, now, captured, http=None):
     return cog, jobs, bot
 
 
+@pytest.mark.usefixtures("all_as_home")
 @pytest.mark.parametrize("scenario", list(SCENARIOS))
 async def test_2_evening(db, monkeypatch, scenario):
     captured = []
@@ -228,6 +229,7 @@ async def no_list():
     return []
 
 
+@pytest.mark.usefixtures("all_as_home")
 @pytest.mark.parametrize("scenario", ["parent+rounds", "rounds+parent(order)", "parent only", "rounds only"])
 @pytest.mark.parametrize("pretags", [False, True])
 async def test_4_update_results(db, monkeypatch, scenario, pretags):

@@ -193,6 +193,11 @@ def test_finished_events_for_points():
     assert all(e.round_ids != ["705"] for e in finished_events(acts, date(2026, 12, 30)))
 
 
+class WeeklyHttp:
+    async def get_text(self, url):
+        return '{"Competition": {"ID": 900, "Name": "Muu viikkari", "Type": "8"}}'
+
+
 async def test_sync_points_records_feed_results(db, now):
     """Pisteet kirjataan syötteestä, vaikka kisa ei ole kisalistoilla, eikä toista kertaa."""
     from types import SimpleNamespace
@@ -212,7 +217,8 @@ async def test_sync_points_records_feed_results(db, now):
 
     bot = SimpleNamespace(db=db, config=SimpleNamespace(timezone=TZ, club_name="Lakeus", comp_morning_hour=None,
                                                          comp_evening_hour=None),
-                          now=lambda: now, metrix=SimpleNamespace(configured=False), send_to=send_to)
+                          now=lambda: now, metrix=SimpleNamespace(configured=False), send_to=send_to,
+                          http_client=WeeklyHttp())
     jobs = Jobs.__new__(Jobs)
     jobs.bot, jobs.db = bot, db
     bot.get_cog = lambda name: jobs if name == "Jobs" else None

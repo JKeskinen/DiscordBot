@@ -8,6 +8,7 @@ Botti päivittää Google-taulukon LakeusSiteData (SITE_SHEET_ID) 3 tunnin väle
     isannat     väyläisännät ja logotiedostot
     vaylat      väylätilastot ja yhden heiton arvo Metrixistä kerran päivässä
     kavijat     kävijälaskurin kooste kerran päivässä (talvitauolla vain marraskuun alussa)
+    nimet       luetaan taulukosta: mistä kisoista uutisoidaan (news_rules.py)
     raportit    raportit, joiden vienti ei ole vielä onnistunut
 
 Lisäksi heti, kun jokin muuttuu: /rata aseta, /rataennatys aseta ja poista, uusi tai palautettu löytökiekko,
@@ -27,7 +28,7 @@ from typing import TYPE_CHECKING
 from discord.ext import commands, tasks
 
 from .. import schedule as sched
-from .. import pdga_map, site_data
+from .. import news_rules, pdga_map, site_data
 from ..calendar_sync import load_groups
 from ..models import Kind
 from ..news import row_date
@@ -59,7 +60,8 @@ REMOVED = "Uutinen on poistettu, joten muutosta ei tallennettu."
 
 PARTS = {"tila": "Radan tila, sää ja rataennätys", "kisat": "Kisat", "pdga": "PDGA-kisat (fribakalenteri.fi)",
          "kiekot": "Löytökiekot",
-         "isannat": "Väyläisännät", "vaylat": "Väylätilastot", "kavijat": "Kävijät", "raportit": "Uutiset ja viikkariraportit"}
+         "isannat": "Väyläisännät", "vaylat": "Väylätilastot", "kavijat": "Kävijät", "raportit": "Uutiset ja viikkariraportit",
+         "nimet": "Uutisoitavat kisat"}
 
 
 class Site(commands.Cog):
@@ -226,6 +228,24 @@ class Site(commands.Cog):
             async with self._queue:       # jono luetaan uudelleen: viennin aikana on voinut tulla uusi raportti
                 await self._save_pending([r for r in await self._pending() if r != report])
         return ", ".join(done) + "." if done else "ei odottavia raportteja."
+
+    async def _nimet(self, force: bool) -> str:
+        """Lukee välilehden Uutisoitavat. Kun välilehteä ei ole vielä luettu, botti täyttää sen oletuksilla."""
+        await self.sheet.ensure_tab(site_sync.NAMES, repair=False)
+        header, rows = await self.sheet.table(site_sync.NAMES)
+        cells = [[str(row[i]) if i < len(row) else "" for i in map(header.index, site_sync.COLUMNS[site_sync.NAMES])]
+                 for row in rows]
+        cells = [c for c in cells if any(v.strip() for v in c)]
+        if not cells and await self.db.get_setting(news_rules.SETTING_KEY) is None:
+            cells = [list(r) for r in news_rules.DEFAULT]
+            await self.sheet.append(site_sync.NAMES, [[dict(zip(site_sync.COLUMNS[site_sync.NAMES], c)).get(h, "")
+                                                       for h in header] for c in cells])
+        names = news_rules.clean(cells)
+        await self.db.set_setting(news_rules.SETTING_KEY, json.dumps(names, ensure_ascii=False))
+        if not names:
+            return "välilehti on tyhjä, käytössä ovat oletusnimet."
+        bad = len(cells) - len(names)
+        return f"{len(names)} nimeä luettu." + (f" {bad} riviä ohitettu: arvon pitää olla kyllä tai ei." if bad else "")
 
     @staticmethod
     def _done(changed: bool, what: str) -> str:

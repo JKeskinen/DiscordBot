@@ -108,6 +108,7 @@ from ..services.instagram import InstagramClient
 from ..services.metrix_competition import page_lines
 from ..services.metrix_activity import ACTIVITY_URL, build_week, parse_activity, played_between, week_start, winners
 from ..services.metrix_results import fetch_results
+from ..services.practice import drop_practice
 from ..holidays import caption as holiday_caption, holiday_for, holiday_photos, next_holiday
 from ..models import Kind
 from ..services.sun import daylight_note, sun_times, sunset
@@ -116,7 +117,7 @@ from ..services.weather import (Forecast, Observation, day_forecasts, fetch_fore
 from .. import sayings as sayings_mod
 from ..weather_stats import (DayValues, calendar_keys, daylight_text, fill_history, record_line, today_values)
 from ..visitors import VisitorError
-from .. import records
+from .. import news_rules, records
 from ..weekly_report import build_report, parse_hosts, season_hosts, split_message
 from .site import kick as kick_site
 from ..weather_fx import SKIES
@@ -459,8 +460,9 @@ class Social(commands.Cog):
         now = now or self.bot.now()
         start = since or week_start(now)
         week = played_between(parse_activity(text, cfg.timezone), start, now)
+        week = await drop_practice(self.bot.http_client, self.db, week, week)
         if not week:
-            return None, (f"Syöte toimii, mutta seuran jäsenillä ei ole tuloksia {start:%d.%m.} jälkeen "
+            return None, (f"Syöte toimii, mutta seuran jäsenillä ei ole kisatuloksia {start:%d.%m.} jälkeen "
                           "(viikko alkaa maanantaista).")
         results = {}
         for comp_id in {a.competition_id for a in week}:
@@ -468,7 +470,22 @@ class Social(commands.Cog):
                 results[comp_id] = await fetch_results(self.bot.http_client, comp_id)
             except (FetchError, ValueError) as exc:     # sijoitus jää pois, tulos tulee syötteestä
                 log.warning("Kisan %s tulosten haku epäonnistui: %s", comp_id, exc)
-        blocks = build_week(week, results)
+        rules = await news_rules.load(self.db)
+        week = [a for a in week if (r := results.get(a.competition_id)) is None
+                or not rules.blocked(r.name, r.metrix_type)]   # tyyppi vaihdettu listalle tulon jälkeen
+        if not week:
+            return None, "Syöte toimii, mutta seuran jäsenillä on vain harjoituskierroksia."
+        podium_only = set()
+        for a in week:
+            row, res = await self.db.get_competition(a.competition_id), results.get(a.competition_id)
+            kind = row.kind if row else records.kind_from_metrix_type(res.metrix_type if res else "", a.event_name)
+            course = f"{row.course if row else ''} {res.course if res else ''}"
+            if news_rules.is_away(a.event_name, course, kind, cfg.home_course):
+                podium_only.add((a.competition, a.start_at.date()))
+        blocks = [b for b in build_week(week, results)
+                  if (b.name, b.day.date()) not in podium_only or any(p.place and p.place <= 3 for p in b.players)]
+        if not blocks:
+            return None, "Syöte toimii, mutta seuran jäsenillä ei ole julkaistavia tuloksia."
         return await render.run(club_week_story, self.brand, blocks, winners(blocks), now.date()), ""
 
     async def weekly_by_id(self, comp_id: str) -> tuple["CompRow", "CompetitionResults"] | None:

@@ -32,6 +32,7 @@ from datetime import date
 from typing import Any
 
 from ..models import CompetitionResults, HandicapRow, ResultRow
+from ..records import is_practice
 from .http import HttpClient
 
 API_URL = "https://discgolfmetrix.com/api.php?content=result&id={id}"
@@ -147,6 +148,15 @@ def parse_results_json(text: str) -> CompetitionResults | None:
         par=_par(tracks),
         metrix_type=str(comp.get("Type") or ""),
     )
+
+
+def parse_type(text: str) -> str:
+    """Metrixin kisatyyppi numerona ("1" = harjoituskierros). ValueError, jos vastauksessa ei ole kisaa."""
+    data = json.loads(text)
+    comp = data.get("Competition") if isinstance(data, dict) else None
+    if not isinstance(comp, dict):
+        raise ValueError("vastauksessa ei ole kisaa")
+    return str(comp.get("Type") or "")
 
 
 def sub_competition_ids(text: str) -> list[str]:
@@ -287,10 +297,17 @@ async def total_from_rounds(http: HttpClient, text: str, competition_id: str, de
             return None
         if in_progress(res):       # tänään pelattava kierros on vielä kesken: ei vajaata tulosta lopullisena
             return None
+        if is_practice(res.metrix_type, res.name):      # kisan harjoituskierros ei kuulu tulokseen
+            continue
         rounds.append(res)
     if not _within_days(rounds):
         return None
-    return combine_rounds(rounds, competition_id, html.unescape(str(data.get("Name") or "")))
+    total = combine_rounds(rounds, competition_id, html.unescape(str(data.get("Name") or "")))
+    if total is not None:
+        total.rounds = max(total.rounds, 2)            # yhteistulos, vaikka harjoituskierroksen jälkeen jäi yksi kierros
+    if total is not None and data.get("Type"):
+        total.metrix_type = str(data["Type"])      # pääkisan oma tyyppi, ei ensimmäisen kierroksen
+    return total
 
 
 async def fetch_results(http: HttpClient, competition_id: str) -> CompetitionResults | None:

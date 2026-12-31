@@ -456,3 +456,22 @@ async def test_not_configured_is_silent(cog):
     cog.kick("tila")
     assert await cog.sync() == {} and not cog._tasks and await cog._pending() == []
     assert "SITE_SHEET_ID" in await cog.refresh_text()
+
+
+async def test_news_names_tab_is_created_then_only_read(cog, sheets):
+    from lakeusbot import news_rules
+
+    del sheets.tabs[site_sync.NAMES]
+    assert "11 nimeä" in (await cog.sync("nimet"))["nimet"]
+    assert [(r["nimi"], r["uutisoidaan"]) for r in sheets.dicts(site_sync.NAMES)] == news_rules.DEFAULT
+    sheets.tabs[site_sync.NAMES] += [["Iltarinki", "Ei"], ["", ""], ["Puuttuu arvo", "ehkä"]]
+    before, writes = [list(r) for r in sheets.tabs[site_sync.NAMES]], len(sheets.writes)
+    assert "12 nimeä luettu. 1 riviä ohitettu" in (await cog.sync("nimet"))["nimet"]
+    assert sheets.tabs[site_sync.NAMES] == before and len(sheets.writes) == writes
+    assert (await news_rules.load(cog.db)).blocked("Parran iltarinki")
+    del sheets.tabs[site_sync.NAMES][1:]
+    assert "tyhjä" in (await cog.sync("nimet"))["nimet"]
+    assert (await news_rules.load(cog.db)).names == tuple(news_rules.DEFAULT)
+    sheets.tabs[site_sync.NAMES][:] = [["oma rivi", "ei"]]        # otsikkorivi poistettu: riviä ei korvata
+    assert "epäonnistui" in (await cog.sync("nimet"))["nimet"]
+    assert sheets.tabs[site_sync.NAMES] == [["oma rivi", "ei"]]

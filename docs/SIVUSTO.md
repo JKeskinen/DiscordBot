@@ -27,6 +27,20 @@ Jos vastaus on 403, kohta 1 tai 2 puuttuu.
 | `Raportit` | Kotiradan viikkariraportti ja luokkien kolme parasta. Uutiset komennolla `/uutinen` ([UUTISET.md](UUTISET.md)) | Heti, kun botti julkaisee raportin tai ylläpitäjä uutisen |
 | `Vaylat` | Vain sarakkeet `isanta` ja `logo_tiedosto` väyläisäntien kansiosta | 3 h välein |
 | `Kavijat` | Kauden kävijät, ennätykset ja viikot (laskurin luku jaettuna kahdella) | Kerran päivässä 7.11. asti, sen jälkeen talvitauolla (marras–maaliskuu) vain, jos kävijöitä ei ole vielä viety |
+| `Uutisoitavat` | Mistä kisoista botti julkaisee. Botti luo välilehden oletusnimillä ja sen jälkeen vain lukee sen | Luetaan 3 h välein |
+
+## Uutisoitavat kisat
+
+Kirjoita sarakkeeseen `nimi` osa kisan nimestä (isoilla ja pienillä kirjaimilla ei ole väliä) ja sarakkeeseen `uutisoidaan` arvo:
+
+- `ei`: kisasta ei julkaista eikä siitä kirjata seurapisteitä.
+- `kyllä`: kisasta julkaistaan, vaikka nimessä olisi myös `ei`-sana.
+
+Metrixin harjoituskierrokset (Training) jäävät aina pois ja PDGA-kisat julkaistaan aina. Kisa, joka ei osu mihinkään riviin, julkaistaan.
+
+Muualla kuin kotiradalla pelatun kisan (ei PDGA) tulokset julkaistaan vain, kun seuran jäsen on podiumilla. Uudesta kisasta ja ilmoittautumisesta kerrotaan vain, kun jäsen on ilmoittautunut siihen Metrixissä.
+
+Muutokset saa heti käyttöön komennolla `/paivita mita:Nettisivun tiedot`.
 
 ## Mihin botti ei koske
 
@@ -37,7 +51,7 @@ Jos vastaus on 403, kohta 1 tai 2 puuttuu.
 
 `PdgaKisat`, `Loytokiekot` ja `Kavijat` ovat kokonaan botin välilehtiä, samoin `Kisat`-välilehden Metrix-kisat. Käsin tehdyt muutokset korvautuvat niissä.
 
-Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä botti etsii sarakkeet otsikkorivin nimillä. Otsikoita ei saa nimetä uudelleen eikä poistaa, eikä samaa otsikkoa saa olla kahdessa sarakkeessa. Omiin sarakkeisiin kirjoitetut tiedot säilyvät vain välilehdillä `Tila_ja_Asetukset`, `Raportit` ja `Vaylat` sekä käsin lisätyillä kisoilla.
+Sarakkeiden järjestystä saa vaihtaa ja omia sarakkeita saa lisätä, sillä botti etsii sarakkeet otsikkorivin nimillä. Otsikoita ei saa nimetä uudelleen eikä poistaa, eikä samaa otsikkoa saa olla kahdessa sarakkeessa. Omiin sarakkeisiin kirjoitetut tiedot säilyvät vain välilehdillä `Tila_ja_Asetukset`, `Raportit`, `Vaylat` ja `Uutisoitavat` sekä käsin lisätyillä kisoilla.
 
 ## Kun jokin ei vastaa
 

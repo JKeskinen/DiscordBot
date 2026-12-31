@@ -2,6 +2,8 @@
 from datetime import time, timedelta
 from types import SimpleNamespace
 
+import pytest
+
 from lakeusbot import formatting as fmt
 from lakeusbot.config import Config
 from lakeusbot.jobs import Jobs
@@ -173,6 +175,7 @@ def test_text_line_format(now):
     assert len(msgs) == 3 and msgs[0].startswith("**Otsikko**") and all(len(m) <= 2000 for m in msgs)
 
 
+@pytest.mark.usefixtures("all_as_home")
 async def test_new_competitions_text(db, now, monkeypatch):
     jobs, bot = make_jobs(db, now, monkeypatch)
     await db.upsert_competitions([

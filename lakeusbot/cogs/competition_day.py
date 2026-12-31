@@ -30,12 +30,14 @@ from typing import TYPE_CHECKING
 import discord
 from discord.ext import commands, tasks
 
-from .. import render
+from .. import news_rules, render
 from .. import schedule as sched
 from ..complist import is_home_weekly
-from ..models import CompetitionResults
+from ..models import CompetitionResults, Kind
 from ..services.competition_day import (
+    POINTS_DAYS,
     ROUND_GAP_DAYS,
+    UPCOMING_DAYS,
     DayCompetition,
     FinishedEvent,
     ResultBlock,
@@ -51,8 +53,9 @@ from ..services.competition_day import (
 from ..services.http import FetchError
 from ..services.metrix_activity import ACTIVITY_URL, Activity, parse_activity
 from ..services.metrix_lists import classify
-from ..records import is_round
+from ..records import METRIX_TYPE_PDGA, is_round
 from ..services.metrix_results import combine_rounds, fetch_results, in_progress
+from ..services.practice import drop_practice
 from ..services.weather import fetch_forecast
 from ..stories import GREETING_WARM_PER_NIGHT, Story, saavideo_path, warm_backgrounds, competition_evening_story, competition_morning_story, competition_upcoming_story
 
@@ -119,7 +122,25 @@ class CompetitionDay(commands.Cog):
         if not cfg.metrix_club_id or not self.bot.metrix:
             return None
         text = await self.bot.metrix.fetch_page(ACTIVITY_URL.format(id=cfg.metrix_club_id))
-        return parse_activity(text, cfg.timezone) if text is not None else None
+        if text is None:
+            return None
+        acts = parse_activity(text, cfg.timezone)
+        if acts:
+            await news_rules.save_member_events(self.db, acts)
+        return acts
+
+    async def _without_practice(self, acts: list[Activity], first: date, last: date,
+                                skip: set[str] = frozenset()) -> list[Activity]:
+        """Syöte ilman päivien `first`–`last` harjoituskierroksia (`skip`: id:t, joita ei tarkisteta).
+
+        Samojen kisojen lähipäivien kierrokset tarkistetaan myös: ne ratkaisevat, onko kyse kisan
+        ensimmäisestä vai viimeisestä päivästä.
+        """
+        names = {a.competition for a in acts if a.start_at and first <= a.start_at.date() <= last}
+        gap = timedelta(days=ROUND_GAP_DAYS)
+        check = [a for a in acts if a.competition in names and a.start_at and a.competition_id not in skip
+                 and first - gap <= a.start_at.date() <= last + gap]
+        return await drop_practice(self.bot.http_client, self.db, acts, check)
 
     async def _enrich(self, comps: list[DayCompetition], day: date) -> dict[str, "CompRow"]:
         """Täydentää kisojen tyypin, paikkakunnan ja pääkisan tietokannasta.
@@ -175,7 +196,7 @@ class CompetitionDay(commands.Cog):
     # -------------------------------------------------------------- #
     async def build_morning(self, day: date, acts: list[Activity]) -> list[Story]:
         """Aamun "Onnea kisaan!": PDGA-kisat ja viikkarit omina videoinaan."""
-        comps = morning_competitions(competitions_on(acts, day))
+        comps = morning_competitions(competitions_on(await self._without_practice(acts, day, day), day))
         if not comps or self.brand is None:
             return []
         await self._enrich(comps, day)
@@ -186,6 +207,7 @@ class CompetitionDay(commands.Cog):
 
     async def build_upcoming(self, today: date, acts: list[Activity]) -> list[Story]:
         """Tulevat kisat, joihin jäseniä on ilmoittautunut: PDGA-kisat ja viikkarit omina videoinaan."""
+        acts = await self._without_practice([a for a in acts if not a.played], today, today + timedelta(days=UPCOMING_DAYS))
         comps = upcoming_competitions(acts, today)
         if not comps or self.brand is None:
             return []
@@ -203,12 +225,13 @@ class CompetitionDay(commands.Cog):
 
         Palauttaa (videot, kesken olevat pelaajat, lopputulokset pisteitä varten).
         """
-        comps = competitions_on(acts, day)
+        comps = competitions_on(await self._without_practice(acts, day, day), day)
         rows = await self._enrich(comps, day)
         missing: list[str] = []
         finals: list[tuple["CompRow", CompetitionResults]] = []
         stories: list[Story] = []
         home_course = self.bot.config.home_course
+        rules = await news_rules.load(self.db)
         for name, group in split_by_kind(comps):
             blocks: list[ResultBlock] = []
             for c in group:
@@ -216,6 +239,14 @@ class CompetitionDay(commands.Cog):
                 # Pisteet kirjataan silti (finals).
                 home = c.name in rows and is_home_weekly(rows[c.name], home_course)
                 day_rounds = [await self._results(rid) for rid in c.round_ids]
+                kept = [r is None or not rules.blocked(r.name, r.metrix_type, c.kind) for r in day_rounds]
+                if not any(kept):
+                    continue
+                if not all(kept):                       # tyyppi vaihdettu harjoitukseksi listalle tulon jälkeen
+                    day_rounds = [r for r, ok in zip(day_rounds, kept) if ok]
+                    c.round_ids = [rid for rid, ok in zip(c.round_ids, kept) if ok]
+                    if c.name in rows and rows[c.name].id not in (*c.round_ids, c.parent_id):
+                        del rows[c.name]                # rivi oli harjoituskierroksen: pisteet kirjaa yöajo
                 first = next((r for r in day_rounds if r is not None), None)
                 round_res = replace(first, rows=list(first.rows)) if first else None   # kopio: kierrokset ennallaan
                 for more in day_rounds:                 # kaksi kierrosta samana päivänä: kaikki jäsenet mukaan
@@ -223,8 +254,14 @@ class CompetitionDay(commands.Cog):
                         seen = {x.metrix_id for x in round_res.rows}
                         round_res.rows += [r for r in more.rows if r.metrix_id not in seen]
                 waiting = missing_results(c, round_res)
+                courses = [r.course for r in day_rounds if r is not None]
+                if c.name in rows:
+                    courses.append(rows[c.name].course)
+                pdga = c.kind is Kind.PDGA or any(r.metrix_type in METRIX_TYPE_PDGA for r in day_rounds if r is not None)
+                podium_only = not pdga and news_rules.is_away(c.name, " ".join(courses), c.kind, home_course)
+                playing = any(in_progress(r, day) for r in day_rounds if r is not None)
                 if not home:
-                    missing += waiting
+                    missing += waiting or ([c.name] if podium_only and playing else [])   # sija ei ole vielä lopullinen
                 total = await self._results(c.parent_id) if not c.continues and c.parent_id else None
                 if total is None and not c.continues and len(c.round_ids) > 1 and None not in day_rounds:
                     # Yhden päivän monikierroskisa ilman pääkisan yhteistulosta: lasketaan kierroksista,
@@ -240,6 +277,8 @@ class CompetitionDay(commands.Cog):
                         and not in_progress(final_res, day)
                         and not any(in_progress(r, day) for r in day_rounds if r is not None)):
                     finals.append((rows[c.name], final_res))
+                if podium_only and not (block.final and not playing and any(p.place and p.place <= 3 for p in block.players)):
+                    continue                            # tulokset vain, kun jäsen on podiumilla
                 if not home:
                     blocks.append(block)
             if blocks and self.brand is not None:
@@ -274,6 +313,8 @@ class CompetitionDay(commands.Cog):
         members = await self.db.club_member_ids()
         tz = self.bot.config.timezone
         added = 0
+        # Kirjattuja kisoja ei tarkisteta uudelleen.
+        acts = await self._without_practice(acts, now.date() - timedelta(days=POINTS_DAYS), now.date() - timedelta(days=1), done)
         for ev in finished_events(acts, now.date()):
             first = ev.start_at.date()
             parent = await self.db.find_by_name(ev.name, datetime.combine(first - timedelta(days=ROUND_GAP_DAYS), time(), tz),

@@ -26,8 +26,19 @@ from .tulos import par_text, score   # noqa: F401 - muut moduulit käyttävät r
 
 # Metrixin kisatyypit (api.php: Competition.Type), joita tarvitaan kertahaussa, kun kisaa
 # ei ole botin kisalistassa: 6 = parikisa, 10–13 = PDGA-kisa (C, B, A, L).
+METRIX_TYPE_PRACTICE = "1"          # harjoituskierros (kisalistalla "Training")
+METRIX_TYPE_GENERAL = {"", "2"}     # tyyppi puuttuu tai järjestäjä ei ole valinnut sitä
 METRIX_TYPE_DOUBLES = {"6"}
 METRIX_TYPE_PDGA = {"10", "11", "12", "13"}
+
+
+def is_practice(metrix_type: str, name: str) -> bool:
+    """Onko kierros Metrixin harjoituskierros? Oletusnimi ratkaisee, kun tyyppi ei ole tiedossa.
+
+    Muut nimet (treenit, heittelyt ym.): news_rules.py.
+    """
+    return metrix_type == METRIX_TYPE_PRACTICE or (
+        metrix_type in METRIX_TYPE_GENERAL and "harjoituskierro" in (name or "").lower())
 
 
 def kind_from_metrix_type(metrix_type: str, name: str) -> Kind:
